@@ -65,10 +65,12 @@
             "./crates/panel_server" = [ "git_version" "log_directives" "api_docs" ];
           };
         };
+        oldestSupportedVersion = "nightly-2026-06-29";
+        newestSupportedNightly = "nightly-2026-09-03";
         github = v_flakes.github {
           inherit pkgs pname rs;
           enable = true;
-          lastSupportedVersion = "nightly-2026-09-03";
+          inherit oldestSupportedVersion; inherit newestSupportedNightly;
           containerRelease = { registry = "ghcr.io/ev-service-arb"; };
           # ts/sites-contract: `@evinvest/sites-contract-vX.Y.Z` tags publish it
           npmRelease = {
@@ -81,9 +83,9 @@
         readme = v_flakes.readme-fw {
           inherit pkgs pname;
           defaults = true;
-          lastSupportedVersion = "nightly-1.100";
+          inherit oldestSupportedVersion; inherit newestSupportedNightly;
           rootDir = ./.;
-          badges = [ "msrv" "loc" "ci" ];
+          badges = [ "msrv" "newest_nightly" "loc" "ci" ];
         };
         combined = v_flakes.utils.combine { inherit rust; modules = [ rs github readme ]; };
 
