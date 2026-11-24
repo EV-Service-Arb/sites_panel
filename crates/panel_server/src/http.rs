@@ -51,39 +51,25 @@ use tower_http::{
 
 use crate::{api, booking, conductor, experiments, invoices, places, pricing};
 
-/// What `/api/v1` is served on: the engine, and the verifier of the conductor's assertion its
-/// gates ask.
-#[derive(Clone)]
-pub(crate) struct App {
-	panel: Panel,
-	verifier: Verifier,
-}
+/// 500 events of about 8 KiB each: a batch is refused well before it strains anything.
+pub const MAX_BODY: usize = 4 * 1024 * 1024;
 
-impl FromRef<App> for Panel {
-	fn from_ref(app: &App) -> Self {
-		app.panel.clone()
-	}
-}
+/// Every path the router mounts for another service to call (`--print-provided-paths`).
+pub const PROVIDED_PATHS: [&str; 1] = [INTERNAL];
 
-impl FromRef<App> for Verifier {
-	fn from_ref(app: &App) -> Self {
-		app.verifier.clone()
-	}
-}
+/// The sites' reads, mounted by [`router`] and listed in the contract's `provides`.
+const INTERNAL: &str = "/api/internal";
+
+/// The bundle's entry names (under `/mfe`) are asked for on every load; the rest are named by
+/// their hash.
+const MFE_ENTRIES: [&str; 2] = ["/mfe-sites.js", "/mfe-sites.css"];
+
+/// When a batch with a deferred event is to come again, in seconds: a lead's own event is
+/// usually a moment behind.
+const DEFERRED_RETRY_AFTER: &str = "30";
 
 /// One `/api/v1` operation.
 pub(crate) type ApiRoute = Route<App, Gate>;
-
-/// Every `/api/v1` route on the engine's state.
-pub(crate) fn api_routes() -> Vec<ApiRoute> {
-	[api::routes(), booking::routes(), places::routes(), pricing::routes(), experiments::routes(), invoices::routes()]
-		.into_iter()
-		.flatten()
-		.collect()
-}
-
-/// 500 events of about 8 KiB each: a batch is refused well before it strains anything.
-pub const MAX_BODY: usize = 4 * 1024 * 1024;
 
 /// What one ingest request may cost.
 #[derive(Clone, Copy, Debug)]
@@ -100,18 +86,6 @@ pub struct Limits {
 	pub api_timeout: Duration,
 }
 
-impl Default for Limits {
-	fn default() -> Self {
-		Self {
-			max_concurrent: 32,
-			body_timeout: Duration::from_secs(10),
-			request_timeout: Duration::from_secs(30),
-			api_concurrent: 32,
-			api_timeout: Duration::from_secs(15),
-		}
-	}
-}
-
 /// What `serve` answers with.
 pub struct Sites {
 	pub panel: Panel,
@@ -125,12 +99,6 @@ pub struct Sites {
 	/// The front end's bundle (`PANEL_MFE_DIR`); `None`: `/mfe/*` is a 404.
 	pub mfe: Option<PathBuf>,
 }
-
-/// The sites' reads, mounted by [`router`] and listed in the contract's `provides`.
-const INTERNAL: &str = "/api/internal";
-
-/// Every path the router mounts for another service to call (`--print-provided-paths`).
-pub const PROVIDED_PATHS: [&str; 1] = [INTERNAL];
 
 /// The `/api/v1` document: every operation of [`api_routes`], each with the permission that
 /// opens it (`x-permission`) and the codes it refuses with (`x-errors`).
@@ -191,9 +159,45 @@ pub fn router(sites: Sites, limits: Limits) -> Router {
 	app.layer(middleware::map_response(nosniff))
 }
 
-/// The bundle's entry names (under `/mfe`) are asked for on every load; the rest are named by
-/// their hash.
-const MFE_ENTRIES: [&str; 2] = ["/mfe-sites.js", "/mfe-sites.css"];
+/// What `/api/v1` is served on: the engine, and the verifier of the conductor's assertion its
+/// gates ask.
+#[derive(Clone)]
+pub(crate) struct App {
+	panel: Panel,
+	verifier: Verifier,
+}
+
+impl FromRef<App> for Panel {
+	fn from_ref(app: &App) -> Self {
+		app.panel.clone()
+	}
+}
+
+impl FromRef<App> for Verifier {
+	fn from_ref(app: &App) -> Self {
+		app.verifier.clone()
+	}
+}
+
+/// Every `/api/v1` route on the engine's state.
+pub(crate) fn api_routes() -> Vec<ApiRoute> {
+	[api::routes(), booking::routes(), places::routes(), pricing::routes(), experiments::routes(), invoices::routes()]
+		.into_iter()
+		.flatten()
+		.collect()
+}
+
+impl Default for Limits {
+	fn default() -> Self {
+		Self {
+			max_concurrent: 32,
+			body_timeout: Duration::from_secs(10),
+			request_timeout: Duration::from_secs(30),
+			api_concurrent: 32,
+			api_timeout: Duration::from_secs(15),
+		}
+	}
+}
 
 async fn mfe_caching(req: Request, next: Next) -> Response {
 	let path = req.uri().path().to_owned();
@@ -258,10 +262,6 @@ async fn nosniff(mut res: Response) -> Response {
 fn error(status: StatusCode, msg: impl Into<String>) -> Response {
 	(status, Json(json!({ "error": msg.into() }))).into_response()
 }
-
-/// When a batch with a deferred event is to come again, in seconds: a lead's own event is
-/// usually a moment behind.
-const DEFERRED_RETRY_AFTER: &str = "30";
 
 /// What went wrong reading a body: too big, too slow, or cut off.
 fn body_error(e: axum::Error) -> Response {

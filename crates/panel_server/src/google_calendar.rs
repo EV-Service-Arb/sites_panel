@@ -44,43 +44,42 @@ use tokio::sync::{Mutex, watch};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
-/// 256 random bits, base64url: a state, a PKCE verifier.
-fn random_token() -> eyre::Result<String> {
-	let mut raw = Zeroizing::new([0u8; 32]);
-	getrandom::fill(raw.as_mut_slice()).map_err(|e| eyre::eyre!("the OS random source failed: {e}"))?;
-	Ok(URL_SAFE_NO_PAD.encode(raw.as_slice()))
-}
-
-/// The S256 code challenge of a PKCE verifier.
-fn pkce_challenge(verifier: &str) -> String {
-	URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()))
-}
-
 pub const TOKEN_URL: &str = "https://oauth2.googleapis.com/token";
+
 pub const API_BASE: &str = "https://www.googleapis.com/calendar/v3";
 pub const AUTH_URL: &str = "https://accounts.google.com/o/oauth2/v2/auth";
 pub const SCOPE: &str = "https://www.googleapis.com/auth/calendar.events.readonly";
-
 /// How far back a full pull looks.
 pub const FULL_PULL_DAYS: i64 = 7;
+
 /// Pages of 250 one pull follows at most: past it the pull fails rather than run on.
 const MAX_PAGES: usize = 40;
 /// How long a brand's pull fails before its owner is told.
 const LOST_AFTER: SignedDuration = SignedDuration::from_mins(15);
 /// How often a replica asks whether a brand's sync is due; the lease makes it once per period.
 const TICK: Duration = Duration::from_secs(60);
+// ── what a calendar event says ──────────────────────────────────────────────────────────
+
+/// Lines that mark an appointment booking in an event's description, lowercase: Google's own
+/// lines ("Booked by", in French "Réservé par") and links to an appointment schedule.
+const BOOKING_MARKERS: [&str; 5] = ["booked by", "réservé par", "réservée par", "calendar.app.google", "calendar.google.com/calendar/appointments"];
+
+/// Labels of a phone answer, lowercase and unaccented.
+const PHONE_LABELS: [&str; 7] = ["telephone", "phone", "phone number", "numero de telephone", "tel", "mobile", "portable"];
+
+// ── consent, from the editor ────────────────────────────────────────────────────────────
+
+/// How long a consent asked may wait for Google's redirect.
+const CONSENT_WITHIN: SignedDuration = SignedDuration::from_mins(10);
+
+/// An access token and when it stops being used.
+type Cached = (Zeroizing<String>, Timestamp);
 
 /// One brand's calendar.
 pub struct BrandCalendar {
 	pub refresh_token: Zeroizing<String>,
 	/// `primary`, or a calendar the owner shares.
 	pub calendar_id: String,
-}
-
-impl std::fmt::Debug for BrandCalendar {
-	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-		f.debug_struct("BrandCalendar").field("calendar_id", &self.calendar_id).finish_non_exhaustive()
-	}
 }
 
 /// The adapter: the panel's OAuth client and each brand's calendar.
@@ -95,31 +94,9 @@ pub struct GoogleCalendar {
 	/// Access tokens, by brand, until they expire.
 	tokens: Arc<Mutex<BTreeMap<BrandId, Cached>>>,
 }
-
-/// An access token and when it stops being used.
-type Cached = (Zeroizing<String>, Timestamp);
-
-impl std::fmt::Debug for GoogleCalendar {
-	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-		f.debug_struct("GoogleCalendar")
-			.field("api_base", &self.api_base)
-			.field("brands", &self.brands.keys().collect::<Vec<_>>())
-			.finish_non_exhaustive()
-	}
-}
-
-fn client() -> eyre::Result<reqwest::Client> {
-	let _ = rustls::crypto::ring::default_provider().install_default(); //IGNORED_ERROR: Err is "a provider is already installed", which is all reqwest needs
-	Ok(reqwest::Client::builder()
-		.connect_timeout(Duration::from_secs(5))
-		.timeout(Duration::from_secs(30))
-		.redirect(reqwest::redirect::Policy::none())
-		.build()?)
-}
-
 impl GoogleCalendar {
 	/// `token_url` and `api_base`: Google's ([`TOKEN_URL`], [`API_BASE`]), or a test's fake.
-	pub fn new(token_url: &str, api_base: &str, client_id: &str, client_secret: &str, brands: BTreeMap<BrandId, BrandCalendar>) -> eyre::Result<Self> {
+	pub fn try_new(token_url: &str, api_base: &str, client_id: &str, client_secret: &str, brands: BTreeMap<BrandId, BrandCalendar>) -> eyre::Result<Self> {
 		Ok(Self {
 			http: client()?,
 			token_url: token_url.to_owned(),
@@ -180,6 +157,242 @@ impl GoogleCalendar {
 		self.tokens.lock().await.insert(brand.clone(), (token.clone(), now + SignedDuration::from_secs(secs)));
 		Ok(token)
 	}
+}
+
+/// The phone the booking form's "Téléphone" answer gave: the line after a phone label, or the
+/// rest of the label's own line (`Téléphone : 06 …`), normalized; `None` when there is no
+/// label or its answer is not a number.
+pub fn labeled_phone(description: &str) -> Option<String> {
+	let text = description_text(description);
+	let lines: Vec<&str> = text.lines().map(str::trim).collect();
+	for (i, line) in lines.iter().enumerate() {
+		if is_phone_label(line) {
+			return lines[i + 1..].iter().find(|l| !l.is_empty()).and_then(|l| phone::normalize(l));
+		}
+		if let Some((label, rest)) = line.split_once(':')
+			&& is_phone_label(label)
+		{
+			return phone::normalize(rest.trim());
+		}
+	}
+	None
+}
+
+/// Whether a (not cancelled) calendar event is an appointment booking: see the module.
+pub fn looks_like_booking(item: &Value) -> bool {
+	let timed = item.pointer("/start/dateTime").is_some_and(Value::is_string);
+	let single = item.get("recurringEventId").is_none() && item.get("recurrence").is_none();
+	let plain = item.get("eventType").and_then(Value::as_str).is_none_or(|t| t == "default");
+	if !(timed && single && plain) || guest(item).is_none() {
+		return false;
+	}
+	let description = item.get("description").and_then(Value::as_str).unwrap_or_default();
+	let lower = description_text(description).to_lowercase();
+	BOOKING_MARKERS.iter().any(|m| lower.contains(m)) || labeled_phone(description).is_some()
+}
+
+/// A calendar event as a booking event: a booking booked or moved, a cancellation (of
+/// whatever id: the engine keeps only its own), or `None` for anything else.
+pub fn booking_of(item: &Value, now: Timestamp) -> Option<BookingEvent> {
+	let id = item.get("id")?.as_str()?.to_owned();
+	let at = instant(item, "/updated").unwrap_or(now);
+	// The etag changes with every change of the event; `updated` stands in where it is absent.
+	let version = item
+		.get("etag")
+		.and_then(Value::as_str)
+		.map(str::to_owned)
+		.or_else(|| item.get("updated").and_then(Value::as_str).map(str::to_owned))?;
+	let base = |change| BookingEvent {
+		provider: Provider::GoogleCalendar,
+		external_ref: id.clone(),
+		version: version.clone(),
+		at,
+		change,
+		lead_ref: None,
+		contact: Contact::default(),
+	};
+	if item.get("status").and_then(Value::as_str) == Some("cancelled") {
+		return Some(base(Change::Canceled));
+	}
+	if !looks_like_booking(item) {
+		return None;
+	}
+	let start = instant(item, "/start/dateTime")?;
+	let end = instant(item, "/end/dateTime").filter(|e| *e > start);
+	let guest = guest(item)?;
+	let mut ev = base(Change::Booked {
+		start,
+		end,
+		booked_at: instant(item, "/created"),
+	});
+	ev.contact = Contact {
+		name: guest.get("displayName").and_then(Value::as_str).map(|n| n.trim().to_owned()).filter(|n| !n.is_empty()),
+		email: guest.get("email").and_then(Value::as_str).map(|e| e.trim().to_lowercase()),
+		phone: item.get("description").and_then(Value::as_str).and_then(labeled_phone),
+	};
+	Some(ev)
+}
+
+// ── the schedule in `serve` ─────────────────────────────────────────────────────────────
+
+/// Pulls every consented brand's calendar until `shutdown`: each minute, the brands whose sync is
+/// due (`every`) and not held by another process, read from the consents as they stand then.
+pub async fn run(panel: Panel, google: GoogleCalendar, every: SignedDuration, locale: Locale, shutdown: watch::Receiver<bool>) {
+	let holder = Uuid::now_v7();
+	let failing = std::sync::Mutex::new(BTreeMap::<BrandId, Timestamp>::new());
+	crate::every(TICK, shutdown, "the google calendar sync", || async {
+		let google = google.of(panel.google_calendars().await?);
+		for brand in google.brands() {
+			let now = Timestamp::now();
+			// One brand's failure is reported and does not hold the others back.
+			match panel.sync_bookings(&google, &brand, holder, now, every, false, false).await {
+				Ok(Some(_)) => {
+					failing.lock().expect("no panic while held").remove(&brand);
+				}
+				Ok(None) => {}
+				Err(e) => {
+					crate::report(&e, "a google calendar sync");
+					let since = *failing.lock().expect("no panic while held").entry(brand.clone()).or_insert(now);
+					if now.duration_since(since) >= LOST_AFTER
+						&& let Err(e) = panel.alerts_calendar_lost(&brand, &format!("{e:#}"), now, locale).await
+					{
+						crate::report(&e, "telling of a calendar lost");
+					}
+				}
+			}
+		}
+		Ok(())
+	})
+	.await;
+}
+
+/// The owners' consents: Google's consent page, then its redirect to `redirect_uri` (the
+/// conductor's path to [`crate::booking`]'s callback, registered on the OAuth client), traded
+/// there for the refresh token. A consent asked waits in memory: one pod.
+pub struct Consents {
+	google: GoogleCalendar,
+	redirect_uri: url::Url,
+	asked: std::sync::Mutex<BTreeMap<String, Asked>>,
+}
+impl Consents {
+	pub fn new(google: GoogleCalendar, redirect_uri: url::Url) -> Self {
+		Self {
+			google,
+			redirect_uri,
+			asked: std::sync::Mutex::default(),
+		}
+	}
+
+	/// Google's consent URL for `brand`'s owner: offline access (a refresh token), the consent
+	/// screen every time (so a refresh token is always given), PKCE.
+	pub(crate) fn ask(&self, brand: BrandId, calendar_id: String, return_to: url::Url, by: Editor, now: Timestamp) -> Result<String, ConsentError> {
+		if return_to.origin() != self.redirect_uri.origin() {
+			return Err(ConsentError::Elsewhere(self.redirect_uri.origin().ascii_serialization()));
+		}
+		let state = random_token()?;
+		let verifier = Zeroizing::new(random_token()?);
+		let url = consent_url(&self.google.client_id, self.redirect_uri.as_str(), &state, &pkce_challenge(&verifier))?;
+		let mut asked = self.asked.lock().expect("no panic while held");
+		asked.retain(|_, a| a.until > now);
+		asked.insert(
+			state,
+			Asked {
+				brand,
+				calendar_id,
+				verifier,
+				return_to,
+				by,
+				until: now + CONSENT_WITHIN,
+			},
+		);
+		Ok(url)
+	}
+
+	/// Google's redirect: the consent asked under `state`, its `code` traded for the refresh token.
+	/// Answers the consent, who asked it, and the page to send them back to.
+	pub(crate) async fn answer(&self, state: &str, code: Result<&str, &str>, now: Timestamp) -> Result<(GoogleConsent, Editor, url::Url), ConsentError> {
+		let asked = self
+			.asked
+			.lock()
+			.expect("no panic while held")
+			.remove(state)
+			.filter(|a| a.until > now)
+			.ok_or(ConsentError::Unknown)?;
+		let code = code.map_err(|e| ConsentError::Refused(format!("Google answered {e}")))?;
+		let form = url::form_urlencoded::Serializer::new(String::new())
+			.append_pair("client_id", &self.google.client_id)
+			.append_pair("client_secret", &self.google.client_secret)
+			.append_pair("code", code)
+			.append_pair("code_verifier", &asked.verifier)
+			.append_pair("redirect_uri", self.redirect_uri.as_str())
+			.append_pair("grant_type", "authorization_code")
+			.finish();
+		let answer = token_request(&self.google.http, &self.google.token_url, form)
+			.await
+			.map_err(|e| ConsentError::Refused(format!("trading the consent's code: {e}")))?;
+		let refresh = answer
+			.get("refresh_token")
+			.and_then(Value::as_str)
+			.ok_or_else(|| ConsentError::Refused("Google gave no refresh token: revoke the panel's access in the Google account and ask again".into()))?;
+		let consent = GoogleConsent {
+			brand: asked.brand,
+			calendar_id: asked.calendar_id,
+			refresh_token: Zeroizing::new(refresh.to_owned()),
+		};
+		Ok((consent, asked.by, asked.return_to))
+	}
+}
+
+/// Why a consent's redirect was not taken.
+#[derive(Debug, thiserror::Error)]
+pub enum ConsentError {
+	/// `return_to` is not on the redirect's origin: the editor's page is the conductor's.
+	#[error("return_to is not a page of {0}")]
+	Elsewhere(String),
+	/// No consent asked under this state, or asked more than 10 minutes ago.
+	#[error("no consent waits under this state: ask again")]
+	Unknown,
+	/// Google said no, or gave no refresh token.
+	#[error("{0}")]
+	Refused(String),
+	#[error(transparent)]
+	Internal(#[from] eyre::Report),
+}
+
+/// 256 random bits, base64url: a state, a PKCE verifier.
+fn random_token() -> eyre::Result<String> {
+	let mut raw = Zeroizing::new([0u8; 32]);
+	getrandom::fill(raw.as_mut_slice()).map_err(|e| eyre::eyre!("the OS random source failed: {e}"))?;
+	Ok(URL_SAFE_NO_PAD.encode(raw.as_slice()))
+}
+
+/// The S256 code challenge of a PKCE verifier.
+fn pkce_challenge(verifier: &str) -> String {
+	URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()))
+}
+
+impl std::fmt::Debug for BrandCalendar {
+	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+		f.debug_struct("BrandCalendar").field("calendar_id", &self.calendar_id).finish_non_exhaustive()
+	}
+}
+
+impl std::fmt::Debug for GoogleCalendar {
+	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+		f.debug_struct("GoogleCalendar")
+			.field("api_base", &self.api_base)
+			.field("brands", &self.brands.keys().collect::<Vec<_>>())
+			.finish_non_exhaustive()
+	}
+}
+
+fn client() -> eyre::Result<reqwest::Client> {
+	let _ = rustls::crypto::ring::default_provider().install_default(); //IGNORED_ERROR: Err is "a provider is already installed", which is all reqwest needs
+	Ok(reqwest::Client::builder()
+		.connect_timeout(Duration::from_secs(5))
+		.timeout(Duration::from_secs(30))
+		.redirect(reqwest::redirect::Policy::none())
+		.build()?)
 }
 
 /// POSTs a token request's form and reads its JSON; a refusal says Google's `error`, never
@@ -259,15 +472,6 @@ impl PullSource for GoogleCalendar {
 	}
 }
 
-// ── what a calendar event says ──────────────────────────────────────────────────────────
-
-/// Lines that mark an appointment booking in an event's description, lowercase: Google's own
-/// lines ("Booked by", in French "Réservé par") and links to an appointment schedule.
-const BOOKING_MARKERS: [&str; 5] = ["booked by", "réservé par", "réservée par", "calendar.app.google", "calendar.google.com/calendar/appointments"];
-
-/// Labels of a phone answer, lowercase and unaccented.
-const PHONE_LABELS: [&str; 7] = ["telephone", "phone", "phone number", "numero de telephone", "tel", "mobile", "portable"];
-
 /// An event's description as text: `<br>` and block ends are line breaks, other tags gone,
 /// the few entities Google writes read.
 fn description_text(html: &str) -> String {
@@ -313,25 +517,6 @@ fn is_phone_label(s: &str) -> bool {
 	PHONE_LABELS.contains(&label.trim_end_matches('.'))
 }
 
-/// The phone the booking form's "Téléphone" answer gave: the line after a phone label, or the
-/// rest of the label's own line (`Téléphone : 06 …`), normalized; `None` when there is no
-/// label or its answer is not a number.
-pub fn labeled_phone(description: &str) -> Option<String> {
-	let text = description_text(description);
-	let lines: Vec<&str> = text.lines().map(str::trim).collect();
-	for (i, line) in lines.iter().enumerate() {
-		if is_phone_label(line) {
-			return lines[i + 1..].iter().find(|l| !l.is_empty()).and_then(|l| phone::normalize(l));
-		}
-		if let Some((label, rest)) = line.split_once(':')
-			&& is_phone_label(label)
-		{
-			return phone::normalize(rest.trim());
-		}
-	}
-	None
-}
-
 /// The guest who booked: an attendee with an email who is not the calendar itself, not the
 /// organizer, not a room, and has not declined.
 fn guest(item: &Value) -> Option<&Value> {
@@ -345,110 +530,8 @@ fn guest(item: &Value) -> Option<&Value> {
 	})
 }
 
-/// Whether a (not cancelled) calendar event is an appointment booking: see the module.
-pub fn looks_like_booking(item: &Value) -> bool {
-	let timed = item.pointer("/start/dateTime").is_some_and(Value::is_string);
-	let single = item.get("recurringEventId").is_none() && item.get("recurrence").is_none();
-	let plain = item.get("eventType").and_then(Value::as_str).is_none_or(|t| t == "default");
-	if !(timed && single && plain) || guest(item).is_none() {
-		return false;
-	}
-	let description = item.get("description").and_then(Value::as_str).unwrap_or_default();
-	let lower = description_text(description).to_lowercase();
-	BOOKING_MARKERS.iter().any(|m| lower.contains(m)) || labeled_phone(description).is_some()
-}
-
 fn instant(item: &Value, pointer: &str) -> Option<Timestamp> {
 	item.pointer(pointer)?.as_str()?.parse().ok()
-}
-
-/// A calendar event as a booking event: a booking booked or moved, a cancellation (of
-/// whatever id: the engine keeps only its own), or `None` for anything else.
-pub fn booking_of(item: &Value, now: Timestamp) -> Option<BookingEvent> {
-	let id = item.get("id")?.as_str()?.to_owned();
-	let at = instant(item, "/updated").unwrap_or(now);
-	// The etag changes with every change of the event; `updated` stands in where it is absent.
-	let version = item
-		.get("etag")
-		.and_then(Value::as_str)
-		.map(str::to_owned)
-		.or_else(|| item.get("updated").and_then(Value::as_str).map(str::to_owned))?;
-	let base = |change| BookingEvent {
-		provider: Provider::GoogleCalendar,
-		external_ref: id.clone(),
-		version: version.clone(),
-		at,
-		change,
-		lead_ref: None,
-		contact: Contact::default(),
-	};
-	if item.get("status").and_then(Value::as_str) == Some("cancelled") {
-		return Some(base(Change::Canceled));
-	}
-	if !looks_like_booking(item) {
-		return None;
-	}
-	let start = instant(item, "/start/dateTime")?;
-	let end = instant(item, "/end/dateTime").filter(|e| *e > start);
-	let guest = guest(item)?;
-	let mut ev = base(Change::Booked {
-		start,
-		end,
-		booked_at: instant(item, "/created"),
-	});
-	ev.contact = Contact {
-		name: guest.get("displayName").and_then(Value::as_str).map(|n| n.trim().to_owned()).filter(|n| !n.is_empty()),
-		email: guest.get("email").and_then(Value::as_str).map(|e| e.trim().to_lowercase()),
-		phone: item.get("description").and_then(Value::as_str).and_then(labeled_phone),
-	};
-	Some(ev)
-}
-
-// ── the schedule in `serve` ─────────────────────────────────────────────────────────────
-
-/// Pulls every consented brand's calendar until `shutdown`: each minute, the brands whose sync is
-/// due (`every`) and not held by another process, read from the consents as they stand then.
-pub async fn run(panel: Panel, google: GoogleCalendar, every: SignedDuration, locale: Locale, shutdown: watch::Receiver<bool>) {
-	let holder = Uuid::now_v7();
-	let failing = std::sync::Mutex::new(BTreeMap::<BrandId, Timestamp>::new());
-	crate::every(TICK, shutdown, "the google calendar sync", || async {
-		let google = google.of(panel.google_calendars().await?);
-		for brand in google.brands() {
-			let now = Timestamp::now();
-			// One brand's failure is reported and does not hold the others back.
-			match panel.sync_bookings(&google, &brand, holder, now, every, false, false).await {
-				Ok(Some(_)) => {
-					failing.lock().expect("no panic while held").remove(&brand);
-				}
-				Ok(None) => {}
-				Err(e) => {
-					crate::report(&e, "a google calendar sync");
-					let since = *failing.lock().expect("no panic while held").entry(brand.clone()).or_insert(now);
-					if now.duration_since(since) >= LOST_AFTER
-						&& let Err(e) = panel.alerts_calendar_lost(&brand, &format!("{e:#}"), now, locale).await
-					{
-						crate::report(&e, "telling of a calendar lost");
-					}
-				}
-			}
-		}
-		Ok(())
-	})
-	.await;
-}
-
-// ── consent, from the editor ────────────────────────────────────────────────────────────
-
-/// How long a consent asked may wait for Google's redirect.
-const CONSENT_WITHIN: SignedDuration = SignedDuration::from_mins(10);
-
-/// The owners' consents: Google's consent page, then its redirect to `redirect_uri` (the
-/// conductor's path to [`crate::booking`]'s callback, registered on the OAuth client), traded
-/// there for the refresh token. A consent asked waits in memory: one pod.
-pub struct Consents {
-	google: GoogleCalendar,
-	redirect_uri: url::Url,
-	asked: std::sync::Mutex<BTreeMap<String, Asked>>,
 }
 
 struct Asked {
@@ -458,91 +541,6 @@ struct Asked {
 	return_to: url::Url,
 	by: Editor,
 	until: Timestamp,
-}
-
-/// Why a consent's redirect was not taken.
-#[derive(Debug, thiserror::Error)]
-pub enum ConsentError {
-	/// `return_to` is not on the redirect's origin: the editor's page is the conductor's.
-	#[error("return_to is not a page of {0}")]
-	Elsewhere(String),
-	/// No consent asked under this state, or asked more than 10 minutes ago.
-	#[error("no consent waits under this state: ask again")]
-	Unknown,
-	/// Google said no, or gave no refresh token.
-	#[error("{0}")]
-	Refused(String),
-	#[error(transparent)]
-	Internal(#[from] eyre::Report),
-}
-
-impl Consents {
-	pub fn new(google: GoogleCalendar, redirect_uri: url::Url) -> Self {
-		Self {
-			google,
-			redirect_uri,
-			asked: std::sync::Mutex::default(),
-		}
-	}
-
-	/// Google's consent URL for `brand`'s owner: offline access (a refresh token), the consent
-	/// screen every time (so a refresh token is always given), PKCE.
-	pub(crate) fn ask(&self, brand: BrandId, calendar_id: String, return_to: url::Url, by: Editor, now: Timestamp) -> Result<String, ConsentError> {
-		if return_to.origin() != self.redirect_uri.origin() {
-			return Err(ConsentError::Elsewhere(self.redirect_uri.origin().ascii_serialization()));
-		}
-		let state = random_token()?;
-		let verifier = Zeroizing::new(random_token()?);
-		let url = consent_url(&self.google.client_id, self.redirect_uri.as_str(), &state, &pkce_challenge(&verifier))?;
-		let mut asked = self.asked.lock().expect("no panic while held");
-		asked.retain(|_, a| a.until > now);
-		asked.insert(
-			state,
-			Asked {
-				brand,
-				calendar_id,
-				verifier,
-				return_to,
-				by,
-				until: now + CONSENT_WITHIN,
-			},
-		);
-		Ok(url)
-	}
-
-	/// Google's redirect: the consent asked under `state`, its `code` traded for the refresh token.
-	/// Answers the consent, who asked it, and the page to send them back to.
-	pub(crate) async fn answer(&self, state: &str, code: Result<&str, &str>, now: Timestamp) -> Result<(GoogleConsent, Editor, url::Url), ConsentError> {
-		let asked = self
-			.asked
-			.lock()
-			.expect("no panic while held")
-			.remove(state)
-			.filter(|a| a.until > now)
-			.ok_or(ConsentError::Unknown)?;
-		let code = code.map_err(|e| ConsentError::Refused(format!("Google answered {e}")))?;
-		let form = url::form_urlencoded::Serializer::new(String::new())
-			.append_pair("client_id", &self.google.client_id)
-			.append_pair("client_secret", &self.google.client_secret)
-			.append_pair("code", code)
-			.append_pair("code_verifier", &asked.verifier)
-			.append_pair("redirect_uri", self.redirect_uri.as_str())
-			.append_pair("grant_type", "authorization_code")
-			.finish();
-		let answer = token_request(&self.google.http, &self.google.token_url, form)
-			.await
-			.map_err(|e| ConsentError::Refused(format!("trading the consent's code: {e}")))?;
-		let refresh = answer
-			.get("refresh_token")
-			.and_then(Value::as_str)
-			.ok_or_else(|| ConsentError::Refused("Google gave no refresh token: revoke the panel's access in the Google account and ask again".into()))?;
-		let consent = GoogleConsent {
-			brand: asked.brand,
-			calendar_id: asked.calendar_id,
-			refresh_token: Zeroizing::new(refresh.to_owned()),
-		};
-		Ok((consent, asked.by, asked.return_to))
-	}
 }
 
 fn consent_url(client_id: &str, redirect_uri: &str, state: &str, challenge: &str) -> eyre::Result<String> {

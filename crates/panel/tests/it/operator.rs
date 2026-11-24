@@ -62,7 +62,8 @@ async fn actions_are_events_and_move_the_projection() {
 	assert_eq!(events[0].row.source_id, by.0.to_string(), "who typed it in");
 	assert_eq!(events[0].row.properties["enteredBy"], json!(by.0.to_string()));
 	let (withheld, events) = panel.lead_card(&brand(), &lead, Pii::Withhold, t(0)).await.unwrap().unwrap();
-	assert!(withheld.pii.is_none() && events[0].pii.is_none(), "the PII check point holds");
+	assert!(withheld.pii.is_none(), "the PII check point holds");
+	assert!(events[0].pii.is_none(), "the PII check point holds");
 
 	let attempt = panel.attempt_call(by, &brand(), &lead, t(1)).await.unwrap();
 	let call = |attempt| CallOutcome {
@@ -373,9 +374,12 @@ async fn messenger_leads_by_hand() {
 	let l1 = LeadId::parse("L-1").unwrap();
 	let first = panel.mark_messaged_once(by, &brand(), &l1, Messenger::Telegram, t(3), Some("k1")).await.unwrap();
 	let again = panel.mark_messaged_once(by, &brand(), &l1, Messenger::Telegram, t(4), Some("k1")).await.unwrap();
-	assert!(!first.replayed && again.replayed && again.value == first.value, "a retry is the first");
+	assert!(!first.replayed, "a retry is the first");
+	assert!(again.replayed, "a retry is the first");
+	assert!(again.value == first.value, "a retry is the first");
 	let twice = panel.mark_messaged_once(by, &brand(), &l1, Messenger::Whatsapp, t(4), None).await.unwrap();
-	assert!(twice.replayed && twice.value == first.value, "said once is enough: the first message is the answer");
+	assert!(twice.replayed, "said once is enough: the first message is the answer");
+	assert!(twice.value == first.value, "said once is enough: the first message is the answer");
 	let pool = db.pool().await;
 	let messages: i64 = sqlx::query_scalar("SELECT count(*) FROM events WHERE type = 'lead.messaged'").fetch_one(&pool).await.unwrap();
 	assert_eq!(messages, 1);
@@ -396,7 +400,8 @@ async fn messenger_leads_by_hand() {
 	};
 	let whatsapp = listed(Some(LeadChannel::Whatsapp), None).await;
 	assert_eq!(whatsapp.iter().map(|l| l.row.lead_id.as_str()).collect::<Vec<_>>(), [wrote.as_str()]);
-	assert!(whatsapp[0].row.manual && whatsapp[0].row.messaged.is_none(), "taken by hand, not yet said to have written");
+	assert!(whatsapp[0].row.manual, "taken by hand, not yet said to have written");
+	assert!(whatsapp[0].row.messaged.is_none(), "taken by hand, not yet said to have written");
 	let by_ref = listed(None, Some(MessageRef::parse("AQ-7K3F").unwrap())).await;
 	assert_eq!(by_ref.len(), 1);
 	let row = &by_ref[0].row;

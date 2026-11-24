@@ -25,6 +25,11 @@ use super::{
 	to_db,
 };
 
+/// A brand's sync: its cursor, and when a pull last finished.
+pub type SyncState = (Option<String>, Option<Timestamp>);
+
+type Row = (Uuid, String, String, String, Option<String>, Option<String>, String, i64, Option<i64>, Option<i64>, Uuid, i64);
+
 /// The id the API names a provider's booking by: derived from its brand, provider and ref.
 pub fn booking_id(brand: &BrandId, provider: Provider, external_ref: &str) -> Uuid {
 	crate::derived_id(b"sa-panel/booking/v1/", &[brand.as_str().as_bytes(), provider.as_str().as_bytes(), external_ref.as_bytes()])
@@ -110,29 +115,6 @@ pub struct BookingRow {
 	pub last_event_at: Timestamp,
 }
 
-type Row = (Uuid, String, String, String, Option<String>, Option<String>, String, i64, Option<i64>, Option<i64>, Uuid, i64);
-
-fn row((id, brand, provider, external_ref, lead, matched, status, start, end, booked_at, created, last): Row) -> eyre::Result<BookingRow> {
-	let at = || format!("stored booking {id}");
-	let lead = match (lead, matched) {
-		(Some(l), Some(m)) => Some((LeadId::parse(&l).wrap_err_with(at)?, BookingMatch::parse(&m).wrap_err_with(at)?)),
-		_ => None,
-	};
-	Ok(BookingRow {
-		id,
-		brand_id: BrandId::parse(&brand).wrap_err_with(at)?,
-		provider: Provider::parse(&provider).wrap_err_with(at)?,
-		external_ref,
-		lead,
-		booked: status == "booked",
-		start_at: from_db(start)?,
-		end_at: end.map(from_db).transpose()?,
-		booked_at: booked_at.map(from_db).transpose()?,
-		created_event_id: created,
-		last_event_at: from_db(last)?,
-	})
-}
-
 pub async fn by_key(conn: &mut SqliteConnection, brand: &BrandId, provider: Provider, external_ref: &str) -> eyre::Result<Option<BookingRow>> {
 	sqlx::query_as::<_, Row>(concat!(
 		"SELECT ",
@@ -174,12 +156,6 @@ pub async fn unmatched(conn: &mut SqliteConnection, brand: Option<&BrandId>, lim
 	.into_iter()
 	.map(row)
 	.collect()
-}
-
-/// The registered events of a provider's booking, as facts, in journal order.
-async fn events_of(conn: &mut SqliteConnection, brand: &BrandId, provider: Provider, external_ref: &str) -> eyre::Result<Vec<Recorded>> {
-	let stored: Vec<Stored> = events::of_booking(conn, brand, provider.as_str(), external_ref).await?;
-	Ok(stored.into_iter().filter_map(registered).collect())
 }
 
 /// What recomputing a provider's booking changed: the lead it was joined to before and after.
@@ -235,36 +211,6 @@ pub async fn recompute(conn: &mut SqliteConnection, brand: &BrandId, provider: P
 		before: before.and_then(|b| b.lead.map(|(l, _)| l)),
 		after: lead_after,
 	})
-}
-
-async fn upsert(conn: &mut SqliteConnection, id: Uuid, brand: &BrandId, provider: Provider, external_ref: &str, b: &ExternalBooking) -> eyre::Result<()> {
-	let status = if b.canceled { "canceled" } else { "booked" };
-	sqlx::query(
-		"INSERT INTO bookings (id, brand_id, provider, external_ref, lead_id, match, status, start_at, end_at, booked_at, created_event_id, first_event_id, \
-		 last_event_id, last_event_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) \
-		 ON CONFLICT (id) DO UPDATE SET lead_id = EXCLUDED.lead_id, match = EXCLUDED.match, status = EXCLUDED.status, start_at = EXCLUDED.start_at, \
-		 end_at = EXCLUDED.end_at, booked_at = EXCLUDED.booked_at, \
-		 created_event_id = EXCLUDED.created_event_id, first_event_id = EXCLUDED.first_event_id, last_event_id = EXCLUDED.last_event_id, \
-		 last_event_at = EXCLUDED.last_event_at",
-	)
-	.bind(id)
-	.bind(brand.as_str())
-	.bind(provider.as_str())
-	.bind(external_ref)
-	.bind(b.lead.as_ref().map(|(l, _)| l.as_str()))
-	.bind(b.lead.as_ref().map(|(_, m)| m.as_str()))
-	.bind(status)
-	.bind(to_db(b.start))
-	.bind(b.end.map(to_db))
-	.bind(b.booked_at.map(to_db))
-	.bind(b.created_event.raw())
-	.bind(b.first_event.raw())
-	.bind(b.last_event.raw())
-	.bind(to_db(b.last_event_at))
-	.execute(&mut *conn)
-	.await
-	.wrap_err("writing a booking")?;
-	Ok(())
 }
 
 /// The providers' bookings joined to a lead, each event of each as a [`BookingItem`] its fold
@@ -482,9 +428,6 @@ pub async fn sync_release(conn: &mut SqliteConnection, provider: Provider, brand
 	Ok(())
 }
 
-/// A brand's sync: its cursor, and when a pull last finished.
-pub type SyncState = (Option<String>, Option<Timestamp>);
-
 /// Where a brand's sync stands.
 pub async fn sync_state(conn: &mut SqliteConnection, provider: Provider, brand: &BrandId) -> eyre::Result<Option<SyncState>> {
 	let row: Option<(Option<String>, Option<i64>)> = sqlx::query_as("SELECT cursor, synced_at FROM booking_sync WHERE provider = $1 AND brand_id = $2")
@@ -494,4 +437,61 @@ pub async fn sync_state(conn: &mut SqliteConnection, provider: Provider, brand: 
 		.await
 		.wrap_err("reading a brand's sync")?;
 	row.map(|(c, at)| Ok((c, at.map(from_db).transpose()?))).transpose()
+}
+
+fn row((id, brand, provider, external_ref, lead, matched, status, start, end, booked_at, created, last): Row) -> eyre::Result<BookingRow> {
+	let at = || format!("stored booking {id}");
+	let lead = match (lead, matched) {
+		(Some(l), Some(m)) => Some((LeadId::parse(&l).wrap_err_with(at)?, BookingMatch::parse(&m).wrap_err_with(at)?)),
+		_ => None,
+	};
+	Ok(BookingRow {
+		id,
+		brand_id: BrandId::parse(&brand).wrap_err_with(at)?,
+		provider: Provider::parse(&provider).wrap_err_with(at)?,
+		external_ref,
+		lead,
+		booked: status == "booked",
+		start_at: from_db(start)?,
+		end_at: end.map(from_db).transpose()?,
+		booked_at: booked_at.map(from_db).transpose()?,
+		created_event_id: created,
+		last_event_at: from_db(last)?,
+	})
+}
+
+/// The registered events of a provider's booking, as facts, in journal order.
+async fn events_of(conn: &mut SqliteConnection, brand: &BrandId, provider: Provider, external_ref: &str) -> eyre::Result<Vec<Recorded>> {
+	let stored: Vec<Stored> = events::of_booking(conn, brand, provider.as_str(), external_ref).await?;
+	Ok(stored.into_iter().filter_map(registered).collect())
+}
+
+async fn upsert(conn: &mut SqliteConnection, id: Uuid, brand: &BrandId, provider: Provider, external_ref: &str, b: &ExternalBooking) -> eyre::Result<()> {
+	let status = if b.canceled { "canceled" } else { "booked" };
+	sqlx::query(
+		"INSERT INTO bookings (id, brand_id, provider, external_ref, lead_id, match, status, start_at, end_at, booked_at, created_event_id, first_event_id, \
+		 last_event_id, last_event_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) \
+		 ON CONFLICT (id) DO UPDATE SET lead_id = EXCLUDED.lead_id, match = EXCLUDED.match, status = EXCLUDED.status, start_at = EXCLUDED.start_at, \
+		 end_at = EXCLUDED.end_at, booked_at = EXCLUDED.booked_at, \
+		 created_event_id = EXCLUDED.created_event_id, first_event_id = EXCLUDED.first_event_id, last_event_id = EXCLUDED.last_event_id, \
+		 last_event_at = EXCLUDED.last_event_at",
+	)
+	.bind(id)
+	.bind(brand.as_str())
+	.bind(provider.as_str())
+	.bind(external_ref)
+	.bind(b.lead.as_ref().map(|(l, _)| l.as_str()))
+	.bind(b.lead.as_ref().map(|(_, m)| m.as_str()))
+	.bind(status)
+	.bind(to_db(b.start))
+	.bind(b.end.map(to_db))
+	.bind(b.booked_at.map(to_db))
+	.bind(b.created_event.raw())
+	.bind(b.first_event.raw())
+	.bind(b.last_event.raw())
+	.bind(to_db(b.last_event_at))
+	.execute(&mut *conn)
+	.await
+	.wrap_err("writing a booking")?;
+	Ok(())
 }

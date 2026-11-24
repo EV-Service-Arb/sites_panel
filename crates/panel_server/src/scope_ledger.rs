@@ -32,14 +32,29 @@ use tonic::{
 };
 use zeroize::Zeroizing;
 
+/// How often the payments are confirmed from the money events.
+pub const CONFIRM_EVERY: Duration = Duration::from_secs(15);
+
 /// Deadline on one call, connecting included. An invoice is retried by its operator, the pull
 /// by the next pass: a short bound costs a retry, and a hung banking holds nothing. A first
 /// create runs a mint, `OpenAccount` and `CreateInvoice` in a row, and 5 + 4 + 4 s stays under
 /// the 15 s `/api/v1` timeout.
 const CALL_TIMEOUT: Duration = Duration::from_secs(4);
 
-/// How often the payments are confirmed from the money events.
-pub const CONFIRM_EVERY: Duration = Duration::from_secs(15);
+// ── the service token ───────────────────────────────────────────────────────────────────────
+
+/// A token's refresh margin is a fifth of the life banking granted, within these bounds.
+const MAX_MARGIN_SECS: i64 = 60;
+
+const MIN_MARGIN_SECS: i64 = 5;
+/// A token arriving with less life than this is a clock or TTL gone wrong, not a token.
+const MIN_LIFETIME_SECS: i64 = 5;
+/// A held token with less left than this would lapse in flight.
+const USABLE_FLOOR_SECS: i64 = 2;
+/// banking lets a client mint once per 5 s; no mint starts sooner after the last.
+const MIN_MINT_INTERVAL: Duration = Duration::from_secs(5);
+const MINT_TIMEOUT: Duration = Duration::from_secs(5);
+type Bearer = MetadataValue<Ascii>;
 
 /// Where banking's ScopeLedger listens and how the panel proves itself to it. Every PEM is the
 /// file's contents, read at boot.
@@ -69,13 +84,6 @@ pub struct ScopeLedger {
 	/// Set once `OpenAccount` has succeeded: the account exists for good after that.
 	opened: tokio::sync::OnceCell<()>,
 }
-
-impl std::fmt::Debug for ScopeLedger {
-	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-		f.debug_struct("ScopeLedger").field("account_opened", &self.opened.initialized()).finish_non_exhaustive()
-	}
-}
-
 impl ScopeLedger {
 	/// A client over mTLS. Lazy: nothing is dialled until the first call, so a banking that is
 	/// down at boot is a failed call later, not a failed boot.
@@ -123,6 +131,12 @@ impl ScopeLedger {
 				Err(status)
 			}
 		}
+	}
+}
+
+impl std::fmt::Debug for ScopeLedger {
+	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+		f.debug_struct("ScopeLedger").field("account_opened", &self.opened.initialized()).finish_non_exhaustive()
 	}
 }
 
@@ -320,21 +334,6 @@ fn event(e: pb::MoneyEvent) -> Result<MoneyEvent, LedgerError> {
 	Ok(MoneyEvent { event_id: e.event_id, kind })
 }
 
-// ── the service token ───────────────────────────────────────────────────────────────────────
-
-/// A token's refresh margin is a fifth of the life banking granted, within these bounds.
-const MAX_MARGIN_SECS: i64 = 60;
-const MIN_MARGIN_SECS: i64 = 5;
-/// A token arriving with less life than this is a clock or TTL gone wrong, not a token.
-const MIN_LIFETIME_SECS: i64 = 5;
-/// A held token with less left than this would lapse in flight.
-const USABLE_FLOOR_SECS: i64 = 2;
-/// banking lets a client mint once per 5 s; no mint starts sooner after the last.
-const MIN_MINT_INTERVAL: Duration = Duration::from_secs(5);
-const MINT_TIMEOUT: Duration = Duration::from_secs(5);
-
-type Bearer = MetadataValue<Ascii>;
-
 /// The `typ=service` bearer, cached and renewed (`scope.v1.ScopeAuthService`, `service_auth.proto`):
 ///
 /// - more than its margin left: used as is;
@@ -348,23 +347,6 @@ struct Tokens {
 	minter: ScopeAuthServiceClient<Channel>,
 	state: tokio::sync::Mutex<TokenState>,
 }
-
-#[derive(Default)]
-struct TokenState {
-	held: Option<Held>,
-	last_mint: Option<Instant>,
-	/// Why the last mint failed; cleared by the next good one.
-	failed: Option<String>,
-	generations: u64,
-}
-
-struct Held {
-	bearer: Bearer,
-	expires_at: i64,
-	margin: i64,
-	generation: u64,
-}
-
 impl Tokens {
 	fn new(minter: ScopeAuthServiceClient<Channel>) -> Self {
 		Self {
@@ -430,6 +412,22 @@ impl Tokens {
 			tracing::warn!("the ScopeLedger refused the service token; the next call mints another");
 		}
 	}
+}
+
+#[derive(Default)]
+struct TokenState {
+	held: Option<Held>,
+	last_mint: Option<Instant>,
+	/// Why the last mint failed; cleared by the next good one.
+	failed: Option<String>,
+	generations: u64,
+}
+
+struct Held {
+	bearer: Bearer,
+	expires_at: i64,
+	margin: i64,
+	generation: u64,
 }
 
 /// A minted token as a header, its expiry, and its margin; or why it is no token.

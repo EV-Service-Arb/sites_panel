@@ -28,13 +28,6 @@ pub struct Bus {
 	tx: broadcast::Sender<String>,
 	going: Arc<watch::Sender<bool>>,
 }
-
-impl Default for Bus {
-	fn default() -> Self {
-		Self::new(DEFAULT_CAPACITY)
-	}
-}
-
 impl Bus {
 	/// A bus whose subscribers may fall `capacity` topics behind (at least 1).
 	pub fn new(capacity: usize) -> Self {
@@ -68,6 +61,12 @@ impl Bus {
 			// `Err`: every handle on the bus is dropped, and nothing can be told any more either.
 			let _bus_dropped = going.wait_for(|gone| *gone).await;
 		}
+	}
+}
+
+impl Default for Bus {
+	fn default() -> Self {
+		Self::new(DEFAULT_CAPACITY)
 	}
 }
 

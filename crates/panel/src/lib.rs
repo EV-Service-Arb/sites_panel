@@ -161,35 +161,6 @@ pub fn derived_id(namespace: &[u8], parts: &[&[u8]]) -> uuid::Uuid {
 		.into_uuid()
 }
 
-/// Queues what PostHog is told of a new lead event: nothing for what is about no lead, nor for
-/// a `lead.created` that is not the one that counts (a source's second one).
-async fn queue_capture(conn: &mut sqlx::SqliteConnection, recorded: &Recorded, lead: Option<&panel_core::lead::LeadState>, now: Timestamp) -> eyre::Result<()> {
-	let (Some(capture), Some(lead)) = (panel_core::analytics::capture_of(recorded), lead) else {
-		return Ok(());
-	};
-	if matches!(recorded.fact, Fact::LeadCreated { .. }) && lead.creation != Some(recorded.id) {
-		return Ok(());
-	}
-	// A conversation is told once: its first message, as the panel journaled them.
-	if matches!(recorded.fact, Fact::LeadMessaged { .. }) && store::reads::first_message(conn, &lead.brand_id, &lead.lead_id).await? != Some(recorded.id.raw()) {
-		return Ok(());
-	}
-	let properties = serde_json::to_value(&capture.properties).wrap_err("PostHog properties")?;
-	store::posthog::enqueue(
-		conn,
-		&store::posthog::Queued {
-			event_id: recorded.id.raw(),
-			event: capture.event.to_owned(),
-			distinct_id: panel_core::analytics::distinct_id(lead.brand_id.as_str(), lead.lead_id.as_str(), lead.analytics_id.as_ref()),
-			properties,
-			occurred_at: recorded.occurred_at,
-			queued_at: now,
-			tries: 0,
-		},
-	)
-	.await
-}
-
 /// The engine.
 #[derive(Clone, Debug)]
 pub struct Panel {
@@ -199,7 +170,6 @@ pub struct Panel {
 	/// Whether journaled lead events are queued for PostHog ([`capture`]).
 	capture: bool,
 }
-
 impl Panel {
 	pub fn new(store: Store, key: DataKey) -> Self {
 		Self {
@@ -522,4 +492,33 @@ impl Panel {
 		tx.commit().await.wrap_err("committing the rebuild")?;
 		Ok(done)
 	}
+}
+
+/// Queues what PostHog is told of a new lead event: nothing for what is about no lead, nor for
+/// a `lead.created` that is not the one that counts (a source's second one).
+async fn queue_capture(conn: &mut sqlx::SqliteConnection, recorded: &Recorded, lead: Option<&panel_core::lead::LeadState>, now: Timestamp) -> eyre::Result<()> {
+	let (Some(capture), Some(lead)) = (panel_core::analytics::capture_of(recorded), lead) else {
+		return Ok(());
+	};
+	if matches!(recorded.fact, Fact::LeadCreated { .. }) && lead.creation != Some(recorded.id) {
+		return Ok(());
+	}
+	// A conversation is told once: its first message, as the panel journaled them.
+	if matches!(recorded.fact, Fact::LeadMessaged { .. }) && store::reads::first_message(conn, &lead.brand_id, &lead.lead_id).await? != Some(recorded.id.raw()) {
+		return Ok(());
+	}
+	let properties = serde_json::to_value(&capture.properties).wrap_err("PostHog properties")?;
+	store::posthog::enqueue(
+		conn,
+		&store::posthog::Queued {
+			event_id: recorded.id.raw(),
+			event: capture.event.to_owned(),
+			distinct_id: panel_core::analytics::distinct_id(lead.brand_id.as_str(), lead.lead_id.as_str(), lead.analytics_id.as_ref()),
+			properties,
+			occurred_at: recorded.occurred_at,
+			queued_at: now,
+			tries: 0,
+		},
+	)
+	.await
 }

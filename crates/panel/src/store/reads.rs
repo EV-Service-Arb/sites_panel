@@ -68,167 +68,6 @@ pub struct Sealed {
 	pub pii: Option<(Vec<u8>, Vec<u8>)>,
 }
 
-#[derive(sqlx::FromRow)]
-struct Row {
-	brand_id: String,
-	lead_id: String,
-	location_id: Option<String>,
-	job_id: Option<String>,
-	stage: String,
-	channel: Option<String>,
-	suspect: Option<String>,
-	manual: bool,
-	created_at: Option<i64>,
-	contacted_at: Option<i64>,
-	quoted_at: Option<i64>,
-	won_at: Option<i64>,
-	completed_at: Option<i64>,
-	paid_at: Option<i64>,
-	lost_at: Option<i64>,
-	lost_reason: Option<String>,
-	flow: Option<String>,
-	quoted_cents: Option<i64>,
-	pricing_valid_from: Option<String>,
-	estimate_inputs: Option<Json<BTreeMap<InputId, InputId>>>,
-	booking_status: Option<String>,
-	booking_provider: Option<String>,
-	booking_start_at: Option<i64>,
-	booking_end_at: Option<i64>,
-	booking_external_ref: Option<String>,
-	booking_match: Option<String>,
-	booking_preferred_date: Option<String>,
-	booking_preferred_part: Option<String>,
-	message_ref: Option<String>,
-	messaged_at: Option<i64>,
-	messaged_channel: Option<String>,
-	last_event_at: i64,
-	sort_at: i64,
-	creation_id: Option<Uuid>,
-	pii_sealed: Option<Vec<u8>>,
-	data_key_fp: Option<Vec<u8>>,
-}
-
-impl TryFrom<Row> for LeadRow {
-	type Error = eyre::Report;
-
-	fn try_from(r: Row) -> eyre::Result<Self> {
-		let t = |ts: Option<i64>| ts.map(from_db).transpose();
-		let lead = format!("{}/{}", r.brand_id, r.lead_id);
-		let at = || format!("stored booking of lead {lead}");
-		let booking = BookingState {
-			status: r.booking_status.as_deref().map(BookingStatus::parse).transpose().wrap_err_with(at)?.unwrap_or_default(),
-			provider: r.booking_provider.as_deref().map(Provider::parse).transpose().wrap_err_with(at)?,
-			start_at: t(r.booking_start_at)?,
-			end_at: t(r.booking_end_at)?,
-			external_ref: r.booking_external_ref,
-			matched: r.booking_match.as_deref().map(BookingMatch::parse).transpose().wrap_err_with(at)?,
-			preferred_date: r.booking_preferred_date.as_deref().map(super::day_from_db).transpose()?,
-			preferred_part: r.booking_preferred_part.as_deref().map(DayPart::parse).transpose().wrap_err_with(at)?,
-		};
-		let messaged = match (r.messaged_at, r.messaged_channel.as_deref()) {
-			(Some(at), Some(channel)) => Some((
-				from_db(at)?,
-				Messenger::parse(channel).wrap_err_with(|| format!("stored messenger of lead {}/{}", r.brand_id, r.lead_id))?,
-			)),
-			_ => None,
-		};
-		Ok(Self {
-			booking,
-			messaged,
-			message_ref: r.message_ref,
-			flow: r.flow.as_deref().map(LeadFlow::parse).transpose().wrap_err_with(|| format!("stored flow of lead {lead}"))?,
-			quoted_cents: r.quoted_cents,
-			pricing_valid_from: r.pricing_valid_from.as_deref().map(super::day_from_db).transpose()?,
-			estimate_inputs: r.estimate_inputs.map(|j| j.0),
-			stage: Stage::parse(&r.stage).wrap_err_with(|| format!("stored stage of lead {}/{}", r.brand_id, r.lead_id))?,
-			created_at: t(r.created_at)?,
-			contacted_at: t(r.contacted_at)?,
-			quoted_at: t(r.quoted_at)?,
-			won_at: t(r.won_at)?,
-			completed_at: t(r.completed_at)?,
-			paid_at: t(r.paid_at)?,
-			lost_at: t(r.lost_at)?,
-			last_event_at: from_db(r.last_event_at)?,
-			sort_at: from_db(r.sort_at)?,
-			creation: r.creation_id.map(|event_id| Sealed {
-				event_id,
-				pii: r.pii_sealed.zip(r.data_key_fp),
-			}),
-			brand_id: r.brand_id,
-			lead_id: r.lead_id,
-			location_id: r.location_id,
-			job_id: r.job_id,
-			channel: r
-				.channel
-				.as_deref()
-				.map(LeadChannel::parse)
-				.transpose()
-				.wrap_err_with(|| format!("stored channel of lead {lead}"))?,
-			suspect: r
-				.suspect
-				.as_deref()
-				.map(LeadSuspect::parse)
-				.transpose()
-				.wrap_err_with(|| format!("stored suspect of lead {lead}"))?,
-			manual: r.manual,
-			lost_reason: r
-				.lost_reason
-				.as_deref()
-				.map(LostReason::parse)
-				.transpose()
-				.wrap_err_with(|| format!("stored lost reason of lead {lead}"))?,
-		})
-	}
-}
-
-// Macros, not consts, so every query stays a literal (`concat!`) that sqlx takes as audited.
-macro_rules! lead_select {
-	() => {
-		"SELECT l.brand_id, l.lead_id, l.location_id, l.job_id, l.stage, l.channel, l.suspect, l.manual, \
-		 l.created_at, l.contacted_at, l.quoted_at, l.won_at, l.completed_at, l.paid_at, l.lost_at, l.lost_reason, l.last_event_at, \
-		 l.flow, l.quoted_cents, l.pricing_valid_from, l.estimate_inputs, \
-		 l.booking_status, l.booking_provider, l.booking_start_at, l.booking_end_at, l.booking_external_ref, l.booking_match, \
-		 l.booking_preferred_date, l.booking_preferred_part, l.message_ref, l.messaged_at, l.messaged_channel, \
-		 COALESCE(l.created_at, l.last_event_at) AS sort_at, \
-		 c.id AS creation_id, c.pii_sealed, c.data_key_fp \
-		 FROM leads l \
-		 LEFT JOIN events c ON c.id = ( \
-		   SELECT e.id FROM events e \
-		   WHERE e.brand_id = l.brand_id AND e.lead_id = l.lead_id AND e.type = 'lead.created' AND e.status = 'registered' \
-		   ORDER BY e.received_at, e.id LIMIT 1 \
-		 ) "
-	};
-}
-
-macro_rules! overdue {
-	() => {
-		"l.stage = 'created' AND l.contacted_at IS NULL AND l.created_at < "
-	};
-}
-pub(super) use overdue;
-
-/// The row's place (`$b`, `$l`) is linked to one of the GMBs `$p` binds ([`gmbs`]); `NULL` narrows nothing.
-macro_rules! linked {
-	($b:literal, $l:literal, $p:literal) => {
-		concat!(
-			"(",
-			$p,
-			" IS NULL OR EXISTS (SELECT 1 FROM places g WHERE g.brand_id = ",
-			$b,
-			" AND g.location_id = ",
-			$l,
-			" AND g.gmb_id IN (SELECT value FROM json_each(",
-			$p,
-			"))))"
-		)
-	};
-}
-
-/// A selection of GMBs as [`linked`] binds it.
-fn gmbs(selected: Option<&[i64]>) -> Option<String> {
-	selected.map(|g| serde_json::to_string(g).expect("a list of integers serializes"))
-}
-
 /// Which leads to list.
 #[derive(Clone, Debug, Default)]
 pub struct LeadFilter {
@@ -255,6 +94,47 @@ pub struct LeadFilter {
 	/// The last lead of the page before: `(sort_at, brand, lead)`.
 	pub after: Option<(Timestamp, String, String)>,
 	pub limit: i64,
+}
+
+// Macros, not consts, so every query stays a literal (`concat!`) that sqlx takes as audited.
+macro_rules! lead_select {
+	() => {
+		"SELECT l.brand_id, l.lead_id, l.location_id, l.job_id, l.stage, l.channel, l.suspect, l.manual, \
+		 l.created_at, l.contacted_at, l.quoted_at, l.won_at, l.completed_at, l.paid_at, l.lost_at, l.lost_reason, l.last_event_at, \
+		 l.flow, l.quoted_cents, l.pricing_valid_from, l.estimate_inputs, \
+		 l.booking_status, l.booking_provider, l.booking_start_at, l.booking_end_at, l.booking_external_ref, l.booking_match, \
+		 l.booking_preferred_date, l.booking_preferred_part, l.message_ref, l.messaged_at, l.messaged_channel, \
+		 COALESCE(l.created_at, l.last_event_at) AS sort_at, \
+		 c.id AS creation_id, c.pii_sealed, c.data_key_fp \
+		 FROM leads l \
+		 LEFT JOIN events c ON c.id = ( \
+		   SELECT e.id FROM events e \
+		   WHERE e.brand_id = l.brand_id AND e.lead_id = l.lead_id AND e.type = 'lead.created' AND e.status = 'registered' \
+		   ORDER BY e.received_at, e.id LIMIT 1 \
+		 ) "
+	};
+}
+macro_rules! overdue {
+	() => {
+		"l.stage = 'created' AND l.contacted_at IS NULL AND l.created_at < "
+	};
+}
+pub(super) use overdue;
+/// The row's place (`$b`, `$l`) is linked to one of the GMBs `$p` binds ([`gmbs`]); `NULL` narrows nothing.
+macro_rules! linked {
+	($b:literal, $l:literal, $p:literal) => {
+		concat!(
+			"(",
+			$p,
+			" IS NULL OR EXISTS (SELECT 1 FROM places g WHERE g.brand_id = ",
+			$b,
+			" AND g.location_id = ",
+			$l,
+			" AND g.gmb_id IN (SELECT value FROM json_each(",
+			$p,
+			"))))"
+		)
+	};
 }
 
 /// Newest first, by creation.
@@ -357,23 +237,6 @@ pub struct EventRow {
 	pub status_reason: Option<String>,
 	pub properties: Value,
 	pub sealed: Sealed,
-}
-
-#[derive(sqlx::FromRow)]
-struct EventDbRow {
-	id: Uuid,
-	r#type: String,
-	type_version: i32,
-	occurred_at: i64,
-	received_at: i64,
-	source_kind: String,
-	source_id: String,
-	job_id: Option<String>,
-	status: String,
-	status_reason: Option<String>,
-	properties: Json<Value>,
-	pii_sealed: Option<Vec<u8>>,
-	data_key_fp: Option<Vec<u8>>,
 }
 
 /// Every event about a lead, whatever the registry made of it, in the order they happened.
@@ -482,10 +345,6 @@ pub async fn funnel_rows(conn: &mut SqliteConnection, from: Date, to: Date, bran
 			})
 		})
 		.collect()
-}
-
-fn count(v: i64) -> eyre::Result<u64> {
-	u64::try_from(v).wrap_err("a negative count")
 }
 
 /// What the leads a funnel counts were paid, in one currency: summed as they are, never
@@ -609,4 +468,143 @@ pub async fn stage_counts(conn: &mut SqliteConnection, brand: Option<&BrandId>, 
 		overdue += count(late)?;
 	}
 	Ok((stages, overdue))
+}
+
+#[derive(sqlx::FromRow)]
+struct Row {
+	brand_id: String,
+	lead_id: String,
+	location_id: Option<String>,
+	job_id: Option<String>,
+	stage: String,
+	channel: Option<String>,
+	suspect: Option<String>,
+	manual: bool,
+	created_at: Option<i64>,
+	contacted_at: Option<i64>,
+	quoted_at: Option<i64>,
+	won_at: Option<i64>,
+	completed_at: Option<i64>,
+	paid_at: Option<i64>,
+	lost_at: Option<i64>,
+	lost_reason: Option<String>,
+	flow: Option<String>,
+	quoted_cents: Option<i64>,
+	pricing_valid_from: Option<String>,
+	estimate_inputs: Option<Json<BTreeMap<InputId, InputId>>>,
+	booking_status: Option<String>,
+	booking_provider: Option<String>,
+	booking_start_at: Option<i64>,
+	booking_end_at: Option<i64>,
+	booking_external_ref: Option<String>,
+	booking_match: Option<String>,
+	booking_preferred_date: Option<String>,
+	booking_preferred_part: Option<String>,
+	message_ref: Option<String>,
+	messaged_at: Option<i64>,
+	messaged_channel: Option<String>,
+	last_event_at: i64,
+	sort_at: i64,
+	creation_id: Option<Uuid>,
+	pii_sealed: Option<Vec<u8>>,
+	data_key_fp: Option<Vec<u8>>,
+}
+
+impl TryFrom<Row> for LeadRow {
+	type Error = eyre::Report;
+
+	fn try_from(r: Row) -> eyre::Result<Self> {
+		let t = |ts: Option<i64>| ts.map(from_db).transpose();
+		let lead = format!("{}/{}", r.brand_id, r.lead_id);
+		let at = || format!("stored booking of lead {lead}");
+		let booking = BookingState {
+			status: r.booking_status.as_deref().map(BookingStatus::parse).transpose().wrap_err_with(at)?.unwrap_or_default(),
+			provider: r.booking_provider.as_deref().map(Provider::parse).transpose().wrap_err_with(at)?,
+			start_at: t(r.booking_start_at)?,
+			end_at: t(r.booking_end_at)?,
+			external_ref: r.booking_external_ref,
+			matched: r.booking_match.as_deref().map(BookingMatch::parse).transpose().wrap_err_with(at)?,
+			preferred_date: r.booking_preferred_date.as_deref().map(super::day_from_db).transpose()?,
+			preferred_part: r.booking_preferred_part.as_deref().map(DayPart::parse).transpose().wrap_err_with(at)?,
+		};
+		let messaged = match (r.messaged_at, r.messaged_channel.as_deref()) {
+			(Some(at), Some(channel)) => Some((
+				from_db(at)?,
+				Messenger::parse(channel).wrap_err_with(|| format!("stored messenger of lead {}/{}", r.brand_id, r.lead_id))?,
+			)),
+			_ => None,
+		};
+		Ok(Self {
+			booking,
+			messaged,
+			message_ref: r.message_ref,
+			flow: r.flow.as_deref().map(LeadFlow::parse).transpose().wrap_err_with(|| format!("stored flow of lead {lead}"))?,
+			quoted_cents: r.quoted_cents,
+			pricing_valid_from: r.pricing_valid_from.as_deref().map(super::day_from_db).transpose()?,
+			estimate_inputs: r.estimate_inputs.map(|j| j.0),
+			stage: Stage::parse(&r.stage).wrap_err_with(|| format!("stored stage of lead {}/{}", r.brand_id, r.lead_id))?,
+			created_at: t(r.created_at)?,
+			contacted_at: t(r.contacted_at)?,
+			quoted_at: t(r.quoted_at)?,
+			won_at: t(r.won_at)?,
+			completed_at: t(r.completed_at)?,
+			paid_at: t(r.paid_at)?,
+			lost_at: t(r.lost_at)?,
+			last_event_at: from_db(r.last_event_at)?,
+			sort_at: from_db(r.sort_at)?,
+			creation: r.creation_id.map(|event_id| Sealed {
+				event_id,
+				pii: r.pii_sealed.zip(r.data_key_fp),
+			}),
+			brand_id: r.brand_id,
+			lead_id: r.lead_id,
+			location_id: r.location_id,
+			job_id: r.job_id,
+			channel: r
+				.channel
+				.as_deref()
+				.map(LeadChannel::parse)
+				.transpose()
+				.wrap_err_with(|| format!("stored channel of lead {lead}"))?,
+			suspect: r
+				.suspect
+				.as_deref()
+				.map(LeadSuspect::parse)
+				.transpose()
+				.wrap_err_with(|| format!("stored suspect of lead {lead}"))?,
+			manual: r.manual,
+			lost_reason: r
+				.lost_reason
+				.as_deref()
+				.map(LostReason::parse)
+				.transpose()
+				.wrap_err_with(|| format!("stored lost reason of lead {lead}"))?,
+		})
+	}
+}
+
+/// A selection of GMBs as [`linked`] binds it.
+fn gmbs(selected: Option<&[i64]>) -> Option<String> {
+	selected.map(|g| serde_json::to_string(g).expect("a list of integers serializes"))
+}
+
+#[derive(sqlx::FromRow)]
+struct EventDbRow {
+	id: Uuid,
+	r#type: String,
+	type_version: i32,
+	occurred_at: i64,
+	received_at: i64,
+	source_kind: String,
+	source_id: String,
+	job_id: Option<String>,
+	status: String,
+	status_reason: Option<String>,
+	properties: Json<Value>,
+	pii_sealed: Option<Vec<u8>>,
+	data_key_fp: Option<Vec<u8>>,
+}
+
+fn count(v: i64) -> eyre::Result<u64> {
+	u64::try_from(v).wrap_err("a negative count")
 }

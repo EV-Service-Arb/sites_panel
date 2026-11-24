@@ -8,6 +8,14 @@ use sa_core::notify::Locale;
 
 use crate::fact::LeadSuspect;
 
+/// A message's length, in characters, whatever went into it: well under Telegram's 4096.
+pub const MAX_MESSAGE: usize = 3500;
+
+/// Longest a customer's field may run in a message, in characters.
+pub const MAX_NAME: usize = 80;
+
+pub const MAX_PHONE: usize = 40;
+pub const MAX_NEED: usize = 500;
 /// A button under a lead's message.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Button {
@@ -114,15 +122,6 @@ pub enum Note {
 		error: String,
 	},
 }
-
-/// What became of a slot.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum BookingChange {
-	Booked,
-	Moved,
-	Canceled,
-}
-
 impl Note {
 	pub fn rule(&self) -> Rule {
 		match self {
@@ -254,13 +253,13 @@ impl Note {
 	}
 }
 
-/// A message's length, in characters, whatever went into it: well under Telegram's 4096.
-pub const MAX_MESSAGE: usize = 3500;
-
-/// Longest a customer's field may run in a message, in characters.
-pub const MAX_NAME: usize = 80;
-pub const MAX_PHONE: usize = 40;
-pub const MAX_NEED: usize = 500;
+/// What became of a slot.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum BookingChange {
+	Booked,
+	Moved,
+	Canceled,
+}
 
 /// A span of a message shown as `code`, in UTF-16 code units (what the Bot API counts).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -315,13 +314,6 @@ impl Rendered {
 	}
 }
 
-/// Whether a character is one a customer's text may not carry into a message as it is: any
-/// control character (a line break could start a line that reads as ours), the line and
-/// paragraph separators, and the marks that reorder text (bidi overrides and isolates).
-fn hidden(c: char) -> bool {
-	c.is_control() || matches!(c, '\u{2028}' | '\u{2029}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
-}
-
 /// A customer's text on one line: the characters `hidden` names made spaces, runs of spaces one,
 /// at most `max` characters (the last one "…" when cut).
 pub fn one_line(s: &str, max: usize) -> String {
@@ -341,6 +333,13 @@ pub fn phone(s: &str) -> String {
 		.filter(|c| c.is_ascii_digit() || matches!(c, '+' | '(' | ')' | '-' | ' '))
 		.collect();
 	one_line(&kept, MAX_PHONE)
+}
+
+/// Whether a character is one a customer's text may not carry into a message as it is: any
+/// control character (a line break could start a line that reads as ours), the line and
+/// paragraph separators, and the marks that reorder text (bidi overrides and isolates).
+fn hidden(c: char) -> bool {
+	c.is_control() || matches!(c, '\u{2028}' | '\u{2029}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
 }
 
 fn lead_text(out: &mut Rendered, head: &str, lead: &LeadNote, locale: Locale) {
@@ -467,7 +466,8 @@ mod tests {
 		assert_eq!(lines[4], "Телефон: +33 6 00 00", "digits and phone punctuation only");
 		let need = lines[3].strip_prefix("Нужно: ").unwrap();
 		assert_eq!(need.chars().count(), MAX_NEED);
-		assert!(need.starts_with("tap Взял: Mallory see https://evil.example x") && need.ends_with('…'));
+		assert!(need.starts_with("tap Взял: Mallory see https://evil.example x"));
+		assert!(need.ends_with('…'));
 		let units: Vec<u16> = r.text.encode_utf16().collect();
 		let spans: Vec<String> = r.code.iter().map(|e| String::from_utf16(&units[e.offset..e.offset + e.length]).unwrap()).collect();
 		assert_eq!(spans, ["Eve", need], "the typed fields, exactly, are code");

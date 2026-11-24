@@ -2,6 +2,8 @@
 //! scoping, projections and their rebuild, the migrations. Every query of the store runs here
 //! at least once.
 
+use std::path::Path;
+
 use jiff::{SignedDuration, Timestamp};
 use panel::{
 	EventVerdict, IngestError, Outcome, Panel,
@@ -10,6 +12,8 @@ use panel::{
 use panel_core::event::KeyGrant;
 use sa_auth::SourceKind;
 use serde_json::{Value, json};
+
+const ACCEPTED: Outcome = Outcome::Accepted { unregistered: false };
 
 fn now() -> Timestamp {
 	"2026-09-30T18:00:00Z".parse().unwrap()
@@ -43,8 +47,6 @@ fn lead(id: &str) -> Value {
 fn outcomes(v: &[EventVerdict]) -> Vec<Outcome> {
 	v.iter().map(|v| v.outcome.clone()).collect()
 }
-
-const ACCEPTED: Outcome = Outcome::Accepted { unregistered: false };
 
 async fn count(pool: &sqlx::SqlitePool, sql: &'static str) -> i64 {
 	sqlx::query_scalar(sql).fetch_one(pool).await.unwrap()
@@ -861,7 +863,7 @@ async fn the_bot_kind_migration_keeps_the_journal_and_its_keys() {
 async fn the_bodies_a_site_sends() {
 	let db = TestDb::create().await;
 	let panel = panel(&db).await;
-	let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../contracts/vectors/ingest");
+	let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../contracts/vectors/ingest");
 	let mut vectors: Vec<Value> = std::fs::read_dir(&dir)
 		.unwrap()
 		.map(|e| e.unwrap().path())

@@ -45,18 +45,6 @@ pub struct Totals {
 	/// Typed in by hand (§10a).
 	pub manual: u64,
 }
-
-/// One stage of the personal funnel (5–10): how many reached it, as a share of the stage
-/// before and of all the leads.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct StageStep {
-	pub stage: Stage,
-	pub reached: u64,
-	/// `None` for the first stage, which has no stage before it.
-	pub of_previous: Option<Share>,
-	pub of_leads: Share,
-}
-
 impl Totals {
 	pub fn steps(&self) -> Vec<StageStep> {
 		let reached = [
@@ -82,6 +70,17 @@ impl Totals {
 			})
 			.collect()
 	}
+}
+
+/// One stage of the personal funnel (5–10): how many reached it, as a share of the stage
+/// before and of all the leads.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct StageStep {
+	pub stage: Stage,
+	pub reached: u64,
+	/// `None` for the first stage, which has no stage before it.
+	pub of_previous: Option<Share>,
+	pub of_leads: Share,
 }
 
 /// A lead still waiting for its first contact: since when, and whether past [`CONTACT_SLA`].

@@ -276,7 +276,8 @@ async fn a_bot_looks_a_lead_up_by_its_ref() {
 		"the newest lead with the ref; no phone, no name"
 	);
 	let dump = body.to_string();
-	assert!(!dump.contains("+336") && !dump.contains("Dupont"), "{dump}");
+	assert!(!dump.contains("+336"), "{dump}");
+	assert!(!dump.contains("Dupont"), "{dump}");
 
 	let (status, body) = look_up(bot.clone(), "/api/ingest/v1/leads/by-ref/aquafix/AQ-0000").await;
 	assert_eq!((status, body["error"].as_str()), (StatusCode::NOT_FOUND, Some("no lead of the brand carries that ref")));

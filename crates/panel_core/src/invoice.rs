@@ -65,6 +65,9 @@ impl InvoiceState {
 	}
 }
 
+/// The idempotency key of opening [`ACCOUNT_LABEL`]: one for good, as the account is.
+pub const OPEN_ACCOUNT_KEY: &str = "sa-panel:open-account:sa:invoices";
+
 /// `raw` as banking's canonical decimal (`1000`, `0.5`, `12.05`): digits, an optional point
 /// and fraction, no sign or exponent, no leading zeros but a lone `0`, no trailing zeros after
 /// the point. Strictly positive, within [`MAX_INTEGER_DIGITS`] and [`MAX_FRACTION_DIGITS`].
@@ -119,9 +122,6 @@ pub fn subject_ref(id: Uuid) -> String {
 pub fn ledger_key(id: Uuid) -> String {
 	format!("sa-panel:invoice:{}", id.hyphenated())
 }
-
-/// The idempotency key of opening [`ACCOUNT_LABEL`]: one for good, as the account is.
-pub const OPEN_ACCOUNT_KEY: &str = "sa-panel:open-account:sa:invoices";
 
 #[cfg(test)]
 mod tests {

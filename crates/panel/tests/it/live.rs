@@ -20,8 +20,8 @@ use uuid::Uuid;
 
 /// The tables the bus told, drained once it has been quiet a moment: a connection tells its
 /// writes when it goes back to the pool, which happens after the call that used it returns.
-async fn told(rx: &mut tokio::sync::broadcast::Receiver<String>) -> std::collections::BTreeSet<String> {
-	let mut out = std::collections::BTreeSet::new();
+async fn told(rx: &mut tokio::sync::broadcast::Receiver<String>) -> BTreeSet<String> {
+	let mut out = BTreeSet::new();
 	while let Ok(topic) = tokio::time::timeout(std::time::Duration::from_millis(100), rx.recv()).await {
 		out.insert(topic.expect("the test reads as fast as the bus is told"));
 	}

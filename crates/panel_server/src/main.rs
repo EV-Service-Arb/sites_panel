@@ -113,7 +113,7 @@ async fn run(cli: Cli, settings: Settings) -> eyre::Result<()> {
 			let keys = settings.assertion_keys()?;
 			let locale = settings.locale()?;
 			let mfe = settings.mfe_dir()?;
-			let capture = settings.capture()?.map(|c| CaptureApi::new(&c.host, &c.key)).transpose()?;
+			let capture = settings.capture()?.map(|c| CaptureApi::try_new(&c.host, &c.key)).transpose()?;
 			let google = google(&settings)?;
 			let ledger = settings.scope_ledger()?.map(|c| ScopeLedger::connect(&c)).transpose()?.map(Arc::new);
 			let panel = connect().await?.with_capture(capture.is_some());
@@ -138,7 +138,7 @@ async fn run(cli: Cli, settings: Settings) -> eyre::Result<()> {
 /// The Google Calendar adapter, how often it pulls, and the owners' consents, when configured.
 fn google(settings: &Settings) -> eyre::Result<Option<Google>> {
 	let Some(g) = settings.google()? else { return Ok(None) };
-	let api = google_calendar::GoogleCalendar::new(google_calendar::TOKEN_URL, google_calendar::API_BASE, &g.client_id, &g.client_secret, Default::default())?;
+	let api = google_calendar::GoogleCalendar::try_new(google_calendar::TOKEN_URL, google_calendar::API_BASE, &g.client_id, &g.client_secret, Default::default())?;
 	Ok(Some(Google {
 		consents: Arc::new(google_calendar::Consents::new(api.clone(), g.redirect_uri)),
 		api,

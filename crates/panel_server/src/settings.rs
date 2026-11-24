@@ -1,5 +1,7 @@
 //! The environment: secrets and the deployment profile. Where to listen is a flag.
 
+use std::path::{Path, PathBuf};
+
 use eyre::WrapErr;
 use panel::seal::DataKey;
 use sa_core::notify::Locale;
@@ -66,18 +68,16 @@ ev_lib::settings! {
 }
 
 impl Settings {
-	pub fn db_path(&self) -> eyre::Result<&std::path::Path> {
+	pub fn db_path(&self) -> eyre::Result<&Path> {
 		let path = self.panel_db_path.as_deref().map(str::trim).filter(|p| !p.is_empty());
-		Ok(std::path::Path::new(path.ok_or_else(|| eyre::eyre!("PANEL_DB_PATH must be set"))?))
+		Ok(Path::new(path.ok_or_else(|| eyre::eyre!("PANEL_DB_PATH must be set"))?))
 	}
 
 	pub fn data_key(&self) -> eyre::Result<DataKey> {
 		let hex = self.panel_data_key.as_deref().ok_or_else(|| eyre::eyre!("PANEL_DATA_KEY must be set"))?;
 		Ok(DataKey::from_hex(hex)?)
 	}
-}
 
-impl Settings {
 	/// `PANEL_ASSERTION_KEYS`: without them nothing but the open routes could answer.
 	pub fn assertion_keys(&self) -> eyre::Result<sa_auth::Keys> {
 		let raw = self
@@ -92,24 +92,15 @@ impl Settings {
 	}
 
 	/// The front end's bundle, when `PANEL_MFE_DIR` names it: a directory with its entry in it.
-	pub fn mfe_dir(&self) -> eyre::Result<Option<std::path::PathBuf>> {
+	pub fn mfe_dir(&self) -> eyre::Result<Option<PathBuf>> {
 		let Some(dir) = self.panel_mfe_dir.as_deref().map(str::trim).filter(|d| !d.is_empty()) else {
 			return Ok(None);
 		};
-		let dir = std::path::PathBuf::from(dir);
+		let dir = PathBuf::from(dir);
 		eyre::ensure!(dir.join("mfe-sites.js").is_file(), "PANEL_MFE_DIR {} holds no mfe-sites.js", dir.display());
 		Ok(Some(dir))
 	}
-}
 
-/// Sending events to PostHog, when it is configured.
-#[derive(Debug)]
-pub struct CaptureSettings {
-	pub host: String,
-	pub key: String,
-}
-
-impl Settings {
 	/// `None` without `POSTHOG_PROJECT_API_KEY`: nothing is sent.
 	pub fn capture(&self) -> eyre::Result<Option<CaptureSettings>> {
 		let Some(key) = self.posthog_project_api_key.as_deref().map(str::trim).filter(|k| !k.is_empty()) else {
@@ -138,39 +129,7 @@ impl Settings {
 			project_id: project.to_owned(),
 		}))
 	}
-}
 
-/// An origin alone, `https` in production; without its trailing slash.
-fn origin(var: &str, raw: &str, app_env: &str) -> eyre::Result<String> {
-	let raw = raw.trim().trim_end_matches('/');
-	let url = url::Url::parse(raw).map_err(|e| eyre::eyre!("{var} is not a URL: {e}"))?;
-	eyre::ensure!(url.scheme() == "https" || app_env != "production", "{var} must be https in production");
-	eyre::ensure!(
-		matches!(url.scheme(), "http" | "https") && url.path() == "/" && url.query().is_none() && url.fragment().is_none(),
-		"{var} is an origin alone, e.g. https://us.posthog.com"
-	);
-	Ok(raw.to_owned())
-}
-
-/// The Google Calendar adapter, when it is configured.
-pub struct GoogleSettings {
-	pub client_id: String,
-	pub client_secret: String,
-	pub redirect_uri: url::Url,
-	pub every_minutes: u32,
-}
-
-impl std::fmt::Debug for GoogleSettings {
-	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-		f.debug_struct("GoogleSettings")
-			.field("client_id", &self.client_id)
-			.field("redirect_uri", &self.redirect_uri.as_str())
-			.field("every_minutes", &self.every_minutes)
-			.finish_non_exhaustive()
-	}
-}
-
-impl Settings {
 	/// `None` without the OAuth client; its three variables are set together or not at all.
 	pub fn google(&self) -> eyre::Result<Option<GoogleSettings>> {
 		let set = |v: &Option<String>| v.as_deref().map(str::trim).filter(|v| !v.is_empty()).map(str::to_owned);
@@ -193,9 +152,7 @@ impl Settings {
 			_ => eyre::bail!("GOOGLE_OAUTH_CLIENT_ID, GOOGLE_OAUTH_CLIENT_SECRET and GOOGLE_OAUTH_REDIRECT_URI are set together"),
 		}
 	}
-}
 
-impl Settings {
 	/// banking's ScopeLedger: `None` when none of its variables is set; some but not all is a
 	/// mistake, named. The PEM files are read here, at boot: a file that is missing fails the
 	/// boot, not the first invoice.
@@ -237,6 +194,21 @@ impl Settings {
 	}
 }
 
+/// Sending events to PostHog, when it is configured.
+#[derive(Debug)]
+pub struct CaptureSettings {
+	pub host: String,
+	pub key: String,
+}
+
+/// The Google Calendar adapter, when it is configured.
+pub struct GoogleSettings {
+	pub client_id: String,
+	pub client_secret: String,
+	pub redirect_uri: url::Url,
+	pub every_minutes: u32,
+}
+
 /// `--print-required-vars[=PROFILE]` (default `production`): the variables a deploy into
 /// that profile must provide, one per line, for the gitops preflight. Read before clap,
 /// which would otherwise demand a subcommand.
@@ -249,6 +221,28 @@ pub fn print_required_vars_for() -> Option<String> {
 		Some(_) => None,
 		None if arg == FLAG => Some(args.next().unwrap_or_else(|| "production".to_owned())),
 		None => None,
+	}
+}
+
+/// An origin alone, `https` in production; without its trailing slash.
+fn origin(var: &str, raw: &str, app_env: &str) -> eyre::Result<String> {
+	let raw = raw.trim().trim_end_matches('/');
+	let url = url::Url::parse(raw).map_err(|e| eyre::eyre!("{var} is not a URL: {e}"))?;
+	eyre::ensure!(url.scheme() == "https" || app_env != "production", "{var} must be https in production");
+	eyre::ensure!(
+		matches!(url.scheme(), "http" | "https") && url.path() == "/" && url.query().is_none() && url.fragment().is_none(),
+		"{var} is an origin alone, e.g. https://us.posthog.com"
+	);
+	Ok(raw.to_owned())
+}
+
+impl std::fmt::Debug for GoogleSettings {
+	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+		f.debug_struct("GoogleSettings")
+			.field("client_id", &self.client_id)
+			.field("redirect_uri", &self.redirect_uri.as_str())
+			.field("every_minutes", &self.every_minutes)
+			.finish_non_exhaustive()
 	}
 }
 
@@ -385,7 +379,8 @@ mod tests {
 			assert!(e.contains("SCOPE_LEDGER_ADDR"), "{addr}: {e}");
 		}
 		let e = format!("{}", with(&[("SCOPE_LEDGER_TLS_KEY_PEM_FILE", "/etc/settings/missing")]).unwrap_err());
-		assert!(e.contains("SCOPE_LEDGER_TLS_KEY_PEM_FILE") && e.contains("no such file"), "{e}");
+		assert!(e.contains("SCOPE_LEDGER_TLS_KEY_PEM_FILE"), "{e}");
+		assert!(e.contains("no such file"), "{e}");
 		let e = format!("{}", with(&[("SCOPE_LEDGER_TLS_CA_PEM_FILE", "/etc/settings/empty")]).unwrap_err());
 		assert!(e.contains("holds no PEM"), "{e}");
 	}

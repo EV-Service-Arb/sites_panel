@@ -10,6 +10,8 @@ use uuid::Uuid;
 
 use super::{from_db, to_db};
 
+type Row = (Uuid, Option<String>, String, String, String, Uuid, i64, i64, Option<String>, Option<i64>, Option<String>);
+
 /// One stored invoice.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Invoice {
@@ -39,32 +41,10 @@ pub struct Paid {
 	pub by: String,
 }
 
-type Row = (Uuid, Option<String>, String, String, String, Uuid, i64, i64, Option<String>, Option<i64>, Option<String>);
-
 macro_rules! columns {
 	() => {
 		"id, invoice_id, amount, memo, state, created_by, created_at, expires_at, pay_url, paid_at, paid_by"
 	};
-}
-
-fn row((id, invoice_id, amount, memo, state, created_by, created_at, expires_at, pay_url, paid_at, paid_by): Row) -> eyre::Result<Invoice> {
-	let paid = match (paid_at, paid_by) {
-		(Some(at), Some(by)) => Some(Paid { at: from_db(at)?, by }),
-		(None, None) => None,
-		_ => eyre::bail!("invoice {id}: paid_at and paid_by are stored one without the other"),
-	};
-	Ok(Invoice {
-		id,
-		invoice_id,
-		amount,
-		memo,
-		state: InvoiceState::parse(&state).wrap_err_with(|| format!("invoice {id}"))?,
-		created_by,
-		created_at: from_db(created_at)?,
-		expires_at: from_db(expires_at)?,
-		pay_url,
-		paid,
-	})
 }
 
 pub async fn get(conn: &mut SqliteConnection, id: Uuid) -> eyre::Result<Option<Invoice>> {
@@ -183,4 +163,24 @@ pub async fn set_cursor(conn: &mut SqliteConnection, position: i64) -> eyre::Res
 		.await
 		.wrap_err("moving the invoice events' cursor")?;
 	Ok(())
+}
+
+fn row((id, invoice_id, amount, memo, state, created_by, created_at, expires_at, pay_url, paid_at, paid_by): Row) -> eyre::Result<Invoice> {
+	let paid = match (paid_at, paid_by) {
+		(Some(at), Some(by)) => Some(Paid { at: from_db(at)?, by }),
+		(None, None) => None,
+		_ => eyre::bail!("invoice {id}: paid_at and paid_by are stored one without the other"),
+	};
+	Ok(Invoice {
+		id,
+		invoice_id,
+		amount,
+		memo,
+		state: InvoiceState::parse(&state).wrap_err_with(|| format!("invoice {id}"))?,
+		created_by,
+		created_at: from_db(created_at)?,
+		expires_at: from_db(expires_at)?,
+		pay_url,
+		paid,
+	})
 }

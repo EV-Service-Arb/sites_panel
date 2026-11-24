@@ -33,7 +33,7 @@ async fn serve(m: Mock) -> String {
 #[tokio::test]
 async fn a_batch_as_posthog_takes_it() {
 	let mock = Mock::default();
-	let api = CaptureApi::new(&format!("{}/", serve(mock.clone()).await), "phc_test").unwrap();
+	let api = CaptureApi::try_new(&format!("{}/", serve(mock.clone()).await), "phc_test").unwrap();
 	let id = uuid::Uuid::now_v7();
 	let one = Captured {
 		uuid: id,
@@ -64,6 +64,6 @@ async fn a_batch_as_posthog_takes_it() {
 		let got = api.send(std::slice::from_ref(&one)).await.unwrap_err();
 		assert_eq!(matches!(got, SendError::Retry(_)), retry, "{status}: {got}");
 	}
-	let nobody = CaptureApi::new("http://127.0.0.1:1", "phc_test").unwrap();
+	let nobody = CaptureApi::try_new("http://127.0.0.1:1", "phc_test").unwrap();
 	assert!(matches!(nobody.send(&[one]).await, Err(SendError::Retry(_))), "no answer is retried");
 }

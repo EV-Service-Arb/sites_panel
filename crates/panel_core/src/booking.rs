@@ -71,6 +71,13 @@ impl From<PageProvider> for Provider {
 	}
 }
 
+pub const LIMITS: Limits = Limits {
+	max_url: 2048,
+	cal_com_hosts: ["cal.evinvest.ltd", "cal.com"],
+	cal_com_segment: "^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$",
+	lead_ref: "^lead-[1-9][0-9]{0,18}-[0-9a-f]{8}$",
+};
+
 // ── a place's configuration ─────────────────────────────────────────────────────────────
 
 /// The booking limits: the longest URL, the Cal.com hosts a page may be on, and the shape of
@@ -86,13 +93,6 @@ pub struct Limits {
 	/// `lead-<row>-<8 lowercase hex>`, the row 1 or more: [`is_lead_ref`].
 	pub lead_ref: &'static str,
 }
-
-pub const LIMITS: Limits = Limits {
-	max_url: 2048,
-	cal_com_hosts: ["cal.evinvest.ltd", "cal.com"],
-	cal_com_segment: "^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$",
-	lead_ref: "^lead-[1-9][0-9]{0,18}-[0-9a-f]{8}$",
-};
 
 vocabulary! {
 	/// Why a place's `booking`, or a part of it, is refused.
@@ -165,11 +165,6 @@ impl Problem {
 	pub fn why(&self) -> String {
 		self.code.why()
 	}
-}
-
-/// `[A-Za-z0-9][A-Za-z0-9._-]{0,99}`: a Cal.com user or event slug.
-fn is_cal_segment(s: &str) -> bool {
-	(1..=100).contains(&s.len()) && s.starts_with(|c: char| c.is_ascii_alphanumeric()) && s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
 }
 
 /// Whether `url` may be `provider`'s booking page. Every provider with a page: at most
@@ -353,36 +348,6 @@ pub fn check_config(v: &Value) -> Result<BookingConfig, Vec<Problem>> {
 	}
 }
 
-// ── a lead's booking ────────────────────────────────────────────────────────────────────
-
-vocabulary! {
-	/// Where a lead's booking stands.
-	#[derive(Default)]
-	pub enum BookingStatus, "booking status is not one of none, requested, booked, canceled, done, no_show" {
-		#[default]
-		None => "none",
-		/// The site asked for a slot (`booking.requested`); nobody has one yet.
-		Requested => "requested",
-		Booked => "booked",
-		Canceled => "canceled",
-		Done => "done",
-		NoShow => "no_show",
-	}
-}
-
-impl BookingStatus {
-	/// Whether an operator may do `action` to a booking that stands here: set a slot unless
-	/// it is done; clear one that is there to clear (not from none, not once done); close a
-	/// booked one only.
-	pub fn allows(self, action: OperatorAction) -> bool {
-		match action {
-			OperatorAction::Set => self != Self::Done,
-			OperatorAction::Clear => matches!(self, Self::Requested | Self::Booked | Self::Canceled | Self::NoShow),
-			OperatorAction::Close(_) => self == Self::Booked,
-		}
-	}
-}
-
 /// How a booked slot ended, as an operator says (`booking.status_changed`).
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, serde::Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -392,7 +357,6 @@ pub enum Closed {
 	NoShow,
 	Canceled,
 }
-
 impl Closed {
 	pub const ALL: [Self; 3] = [Self::Done, Self::NoShow, Self::Canceled];
 
@@ -423,7 +387,6 @@ pub enum OperatorAction {
 	Clear,
 	Close(Closed),
 }
-
 impl OperatorAction {
 	/// In the order the card offers them.
 	pub const ALL: [Self; 5] = [Self::Set, Self::Close(Closed::Done), Self::Close(Closed::NoShow), Self::Close(Closed::Canceled), Self::Clear];
@@ -435,27 +398,6 @@ impl OperatorAction {
 			Self::Clear => "clear",
 			Self::Close(c) => c.as_str(),
 		}
-	}
-}
-
-vocabulary! {
-	/// When in the day the visitor would like their slot.
-	pub enum DayPart, "properties.preferred_part is not one of morning, afternoon, evening" {
-		Morning => "morning",
-		Afternoon => "afternoon",
-		Evening => "evening",
-	}
-}
-
-vocabulary! {
-	/// How a provider's booking was joined to its lead.
-	pub enum BookingMatch, "match is not one of ref, contact, manual" {
-		/// By the ref the booking page carried (the lead's id).
-		Ref => "ref",
-		/// By the attendee's phone or email, one lead of the brand within the window.
-		Contact => "contact",
-		/// By an operator: a slot typed in, or a provider's booking attached by hand.
-		Manual => "manual",
 	}
 }
 
@@ -607,7 +549,6 @@ pub struct Contact {
 	/// E.164 ([`crate::phone::normalize`]).
 	pub phone: Option<String>,
 }
-
 impl Contact {
 	pub fn is_empty(&self) -> bool {
 		self.name.is_none() && self.email.is_none() && self.phone.is_none()
@@ -703,6 +644,62 @@ pub fn fold_external(items: &mut [(Timestamp, EventId, ExternalItem)]) -> Option
 		b.lead = Some((lead, BookingMatch::Manual));
 	}
 	Some(b)
+}
+
+/// `[A-Za-z0-9][A-Za-z0-9._-]{0,99}`: a Cal.com user or event slug.
+fn is_cal_segment(s: &str) -> bool {
+	(1..=100).contains(&s.len()) && s.starts_with(|c: char| c.is_ascii_alphanumeric()) && s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+}
+
+// ── a lead's booking ────────────────────────────────────────────────────────────────────
+
+vocabulary! {
+	/// Where a lead's booking stands.
+	#[derive(Default)]
+	pub enum BookingStatus, "booking status is not one of none, requested, booked, canceled, done, no_show" {
+		#[default]
+		None => "none",
+		/// The site asked for a slot (`booking.requested`); nobody has one yet.
+		Requested => "requested",
+		Booked => "booked",
+		Canceled => "canceled",
+		Done => "done",
+		NoShow => "no_show",
+	}
+}
+
+impl BookingStatus {
+	/// Whether an operator may do `action` to a booking that stands here: set a slot unless
+	/// it is done; clear one that is there to clear (not from none, not once done); close a
+	/// booked one only.
+	pub fn allows(self, action: OperatorAction) -> bool {
+		match action {
+			OperatorAction::Set => self != Self::Done,
+			OperatorAction::Clear => matches!(self, Self::Requested | Self::Booked | Self::Canceled | Self::NoShow),
+			OperatorAction::Close(_) => self == Self::Booked,
+		}
+	}
+}
+
+vocabulary! {
+	/// When in the day the visitor would like their slot.
+	pub enum DayPart, "properties.preferred_part is not one of morning, afternoon, evening" {
+		Morning => "morning",
+		Afternoon => "afternoon",
+		Evening => "evening",
+	}
+}
+
+vocabulary! {
+	/// How a provider's booking was joined to its lead.
+	pub enum BookingMatch, "match is not one of ref, contact, manual" {
+		/// By the ref the booking page carried (the lead's id).
+		Ref => "ref",
+		/// By the attendee's phone or email, one lead of the brand within the window.
+		Contact => "contact",
+		/// By an operator: a slot typed in, or a provider's booking attached by hand.
+		Manual => "manual",
+	}
 }
 
 #[cfg(test)]
@@ -804,7 +801,10 @@ mod tests {
 	#[test]
 	fn refs_and_versions() {
 		assert!(is_external_ref("abc_123-x.y:z"));
-		assert!(!is_external_ref("a b") && !is_external_ref("") && !is_external_ref(&"a".repeat(1025)));
-		assert!(is_version("\"3412345678901234\"") && !is_version("a b"));
+		assert!(!is_external_ref("a b"));
+		assert!(!is_external_ref(""));
+		assert!(!is_external_ref(&"a".repeat(1025)));
+		assert!(is_version("\"3412345678901234\""));
+		assert!(!is_version("a b"));
 	}
 }

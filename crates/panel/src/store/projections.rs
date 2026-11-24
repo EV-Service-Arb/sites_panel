@@ -174,6 +174,17 @@ pub fn registered(e: Stored) -> Option<Recorded> {
 	}
 }
 
+/// Empties the projections, for a rebuild. Inside the rebuild's write transaction, so ingest
+/// waits for it to commit rather than writing into a half-built state, and readers keep
+/// seeing the projections as they were until then.
+pub async fn clear(conn: &mut SqliteConnection) -> eyre::Result<()> {
+	sqlx::raw_sql("DELETE FROM leads; DELETE FROM calls; DELETE FROM payments; DELETE FROM experiments; DELETE FROM bookings; DELETE FROM booking_events")
+		.execute(&mut *conn)
+		.await
+		.wrap_err("clearing the projections")?;
+	Ok(())
+}
+
 /// A lead's booking: its own booking facts, and the events of the providers' bookings joined
 /// to it now — not those a provider's event named it in once, which an operator may have
 /// joined to another lead since.
@@ -260,16 +271,5 @@ async fn upsert_lead(conn: &mut SqliteConnection, s: &LeadState, b: &BookingStat
 	.execute(&mut *conn)
 	.await
 	.wrap_err_with(|| format!("writing lead {}/{}", s.brand_id, s.lead_id))?;
-	Ok(())
-}
-
-/// Empties the projections, for a rebuild. Inside the rebuild's write transaction, so ingest
-/// waits for it to commit rather than writing into a half-built state, and readers keep
-/// seeing the projections as they were until then.
-pub async fn clear(conn: &mut SqliteConnection) -> eyre::Result<()> {
-	sqlx::raw_sql("DELETE FROM leads; DELETE FROM calls; DELETE FROM payments; DELETE FROM experiments; DELETE FROM bookings; DELETE FROM booking_events")
-		.execute(&mut *conn)
-		.await
-		.wrap_err("clearing the projections")?;
 	Ok(())
 }

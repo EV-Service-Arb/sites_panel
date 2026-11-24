@@ -140,48 +140,6 @@ impl Stored {
 	}
 }
 
-#[derive(sqlx::FromRow)]
-struct Row {
-	id: Uuid,
-	r#type: String,
-	type_version: i32,
-	occurred_at: i64,
-	received_at: i64,
-	source_kind: String,
-	brand_id: String,
-	location_id: Option<String>,
-	lead_id: Option<String>,
-	job_id: Option<String>,
-	properties: Json<Value>,
-	status: String,
-	status_reason: Option<String>,
-}
-
-impl TryFrom<Row> for Stored {
-	type Error = eyre::Report;
-
-	fn try_from(r: Row) -> eyre::Result<Self> {
-		let at = || format!("stored event {}", r.id);
-		let version = u32::try_from(r.type_version).wrap_err_with(at)?;
-		Ok(Self {
-			id: EventId::from_raw(r.id),
-			type_key: TypeKey::parse(&r.r#type, version).wrap_err_with(at)?,
-			occurred_at: from_db(r.occurred_at)?,
-			received_at: from_db(r.received_at)?,
-			source_kind: r.source_kind.parse().wrap_err_with(at)?,
-			subject: Subject {
-				brand_id: BrandId::parse(&r.brand_id).wrap_err_with(at)?,
-				location_id: r.location_id.as_deref().map(LocationId::parse).transpose().wrap_err_with(at)?,
-				lead_id: r.lead_id.as_deref().map(LeadId::parse).transpose().wrap_err_with(at)?,
-				job_id: r.job_id.as_deref().map(JobId::parse).transpose().wrap_err_with(at)?,
-			},
-			properties: r.properties.0,
-			status: Status::parse(&r.status)?,
-			status_reason: r.status_reason,
-		})
-	}
-}
-
 // A macro, not a const, so every query stays a literal (`concat!`) that sqlx takes as audited.
 macro_rules! columns {
 	() => {
@@ -275,4 +233,46 @@ pub async fn set_status(conn: &mut SqliteConnection, id: EventId, status: Status
 		.await
 		.wrap_err_with(|| format!("updating the status of event {}", id.raw()))?;
 	Ok(())
+}
+
+#[derive(sqlx::FromRow)]
+struct Row {
+	id: Uuid,
+	r#type: String,
+	type_version: i32,
+	occurred_at: i64,
+	received_at: i64,
+	source_kind: String,
+	brand_id: String,
+	location_id: Option<String>,
+	lead_id: Option<String>,
+	job_id: Option<String>,
+	properties: Json<Value>,
+	status: String,
+	status_reason: Option<String>,
+}
+
+impl TryFrom<Row> for Stored {
+	type Error = eyre::Report;
+
+	fn try_from(r: Row) -> eyre::Result<Self> {
+		let at = || format!("stored event {}", r.id);
+		let version = u32::try_from(r.type_version).wrap_err_with(at)?;
+		Ok(Self {
+			id: EventId::from_raw(r.id),
+			type_key: TypeKey::parse(&r.r#type, version).wrap_err_with(at)?,
+			occurred_at: from_db(r.occurred_at)?,
+			received_at: from_db(r.received_at)?,
+			source_kind: r.source_kind.parse().wrap_err_with(at)?,
+			subject: Subject {
+				brand_id: BrandId::parse(&r.brand_id).wrap_err_with(at)?,
+				location_id: r.location_id.as_deref().map(LocationId::parse).transpose().wrap_err_with(at)?,
+				lead_id: r.lead_id.as_deref().map(LeadId::parse).transpose().wrap_err_with(at)?,
+				job_id: r.job_id.as_deref().map(JobId::parse).transpose().wrap_err_with(at)?,
+			},
+			properties: r.properties.0,
+			status: Status::parse(&r.status)?,
+			status_reason: r.status_reason,
+		})
+	}
 }

@@ -29,16 +29,9 @@ pub struct CaptureApi {
 	url: String,
 	key: String,
 }
-
-impl std::fmt::Debug for CaptureApi {
-	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-		f.debug_struct("CaptureApi").field("url", &self.url).finish_non_exhaustive()
-	}
-}
-
 impl CaptureApi {
 	/// `host`: the capture origin, e.g. `https://us.i.posthog.com`, or a test's mock.
-	pub fn new(host: &str, key: &str) -> eyre::Result<Self> {
+	pub fn try_new(host: &str, key: &str) -> eyre::Result<Self> {
 		let _ = rustls::crypto::ring::default_provider().install_default(); //IGNORED_ERROR: Err is "a provider is already installed", which is all reqwest needs
 		let http = reqwest::Client::builder()
 			.connect_timeout(Duration::from_secs(5))
@@ -69,6 +62,12 @@ impl CaptureApi {
 			})
 			.collect();
 		json!({"api_key": self.key, "batch": events})
+	}
+}
+
+impl std::fmt::Debug for CaptureApi {
+	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+		f.debug_struct("CaptureApi").field("url", &self.url).finish_non_exhaustive()
 	}
 }
 

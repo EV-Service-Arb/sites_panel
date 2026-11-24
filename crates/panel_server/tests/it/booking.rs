@@ -5,7 +5,7 @@
 //! the live bus is told.
 
 use std::{
-	collections::{HashMap, VecDeque},
+	collections::{BTreeSet, HashMap, VecDeque},
 	sync::{Arc, Mutex},
 };
 
@@ -65,8 +65,8 @@ async fn site_lead(panel: &Panel, id: &str, at: Timestamp, pii: Value) {
 
 /// The tables the bus told, drained once it has been quiet a moment: a connection tells its
 /// writes when it goes back to the pool, which happens after the call that used it returns.
-async fn told(rx: &mut tokio::sync::broadcast::Receiver<String>) -> std::collections::BTreeSet<String> {
-	let mut out = std::collections::BTreeSet::new();
+async fn told(rx: &mut tokio::sync::broadcast::Receiver<String>) -> BTreeSet<String> {
+	let mut out = BTreeSet::new();
 	while let Ok(topic) = tokio::time::timeout(std::time::Duration::from_millis(100), rx.recv()).await {
 		out.insert(topic.expect("the test reads as fast as the bus is told"));
 	}
@@ -221,7 +221,7 @@ async fn fake_google() -> (FakeGoogle, GoogleCalendar) {
 		},
 	)]
 	.into();
-	let api = GoogleCalendar::new(&format!("{base}/token"), &base, "cid", "csecret", calendars).unwrap();
+	let api = GoogleCalendar::try_new(&format!("{base}/token"), &base, "cid", "csecret", calendars).unwrap();
 	(g, api)
 }
 
@@ -297,11 +297,8 @@ async fn google_bookings_are_pulled_matched_moved_and_canceled() {
 	let first = sync(&panel, &api, false).await;
 	let asked = g.asked();
 	assert_eq!(asked.len(), 2, "both pages");
-	assert!(
-		asked[0].contains_key("timeMin") && !asked[0].contains_key("syncToken"),
-		"the first pull is a full one: {:?}",
-		asked[0]
-	);
+	assert!(asked[0].contains_key("timeMin"), "the first pull is a full one: {:?}", asked[0]);
+	assert!(!asked[0].contains_key("syncToken"), "the first pull is a full one: {:?}", asked[0]);
 	assert_eq!((asked[0]["singleEvents"].as_str(), asked[0]["showDeleted"].as_str()), ("true", "true"));
 	assert_eq!(asked[1]["pageToken"], "p2");
 	assert!(first.full);
@@ -333,7 +330,8 @@ async fn google_bookings_are_pulled_matched_moved_and_canceled() {
 		"the attendee, for whoever sees PII"
 	);
 	let topics = told(&mut rx).await;
-	assert!(topics.contains("sites.leads") && topics.contains("sites.bookings"), "{topics:?}");
+	assert!(topics.contains("sites.leads"), "{topics:?}");
+	assert!(topics.contains("sites.bookings"), "{topics:?}");
 
 	// Moved: the same event, another etag, another start; the lead's slot follows.
 	let moved = appointment("evphone1", "\"e2\"", "2026-10-09T15:00:00+02:00", "anyone@example.fr", Some("+33 6 12 34 56 78"));
@@ -424,7 +422,8 @@ async fn google_bookings_are_pulled_matched_moved_and_canceled() {
 	let left: Vec<Value> = b.get("/api/v1/bookings/unmatched").await.1["bookings"].as_array().unwrap().clone();
 	assert_eq!(left.iter().map(|x| x["external_ref"].as_str().unwrap()).collect::<Vec<_>>(), ["evnone44"]);
 	let topics = told(&mut rx).await;
-	assert!(topics.contains("sites.leads") && topics.contains("sites.bookings"), "{topics:?}");
+	assert!(topics.contains("sites.leads"), "{topics:?}");
+	assert!(topics.contains("sites.bookings"), "{topics:?}");
 
 	// Re-attached elsewhere: the first lead loses it.
 	assert_eq!(b.post(&format!("/api/v1/bookings/{id}/attach"), json!({"lead": "lead-4-0000000d"})).await.0, StatusCode::CREATED);
@@ -554,7 +553,7 @@ async fn an_owner_consents_from_the_editor_and_the_pull_reads_their_calendar() {
 	let conductor = Conductor::new("k1");
 	let (g, api) = fake_google().await;
 	let redirect = url::Url::parse("https://panel.example/api/sites/bookings/google_calendar/callback").unwrap();
-	let consents = std::sync::Arc::new(panel_server::google_calendar::Consents::new(api.clone(), redirect));
+	let consents = Arc::new(panel_server::google_calendar::Consents::new(api.clone(), redirect));
 	let app = app(panel.clone(), &conductor).layer(axum::Extension(consents));
 	let admin = As::user(alias("sa:admin"));
 	let ask = |return_to: &str| json!({"return_to": return_to});

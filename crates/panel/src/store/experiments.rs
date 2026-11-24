@@ -64,6 +64,22 @@ pub async fn recompute(conn: &mut SqliteConnection, brand: &BrandId) -> eyre::Re
 	Ok(())
 }
 
+/// The experiments of one brand, or of every brand; by brand, then key.
+pub async fn list(conn: &mut SqliteConnection, brand: Option<&BrandId>) -> eyre::Result<Vec<(BrandId, State)>> {
+	sqlx::query_as::<_, Row>(
+		"SELECT brand_id, key, variants, declared_weights, declared_enabled, declared_holdout, summary, declared_at, first_declared_at, \
+		 override_enabled, override_weights, override_holdout, changed_by, changed_at, weights_changed_at, retired \
+		 FROM experiments WHERE $1 IS NULL OR brand_id = $1 ORDER BY brand_id, key",
+	)
+	.bind(brand.map(BrandId::as_str))
+	.fetch_all(&mut *conn)
+	.await
+	.wrap_err("reading the experiments")?
+	.into_iter()
+	.map(<(BrandId, State)>::try_from)
+	.collect()
+}
+
 #[derive(sqlx::FromRow)]
 struct Row {
 	brand_id: String,
@@ -117,20 +133,4 @@ impl TryFrom<Row> for (BrandId, State) {
 		};
 		Ok((brand, state))
 	}
-}
-
-/// The experiments of one brand, or of every brand; by brand, then key.
-pub async fn list(conn: &mut SqliteConnection, brand: Option<&BrandId>) -> eyre::Result<Vec<(BrandId, State)>> {
-	sqlx::query_as::<_, Row>(
-		"SELECT brand_id, key, variants, declared_weights, declared_enabled, declared_holdout, summary, declared_at, first_declared_at, \
-		 override_enabled, override_weights, override_holdout, changed_by, changed_at, weights_changed_at, retired \
-		 FROM experiments WHERE $1 IS NULL OR brand_id = $1 ORDER BY brand_id, key",
-	)
-	.bind(brand.map(BrandId::as_str))
-	.fetch_all(&mut *conn)
-	.await
-	.wrap_err("reading the experiments")?
-	.into_iter()
-	.map(<(BrandId, State)>::try_from)
-	.collect()
 }

@@ -8,9 +8,9 @@ use ev_lib::architecture::Id;
 use sa_core::Invalid;
 use uuid::Uuid;
 
-pub struct EventTag;
 /// The event's idempotency key, a UUIDv7 issued by the source.
 pub type EventId = Id<EventTag, Uuid>;
+pub struct EventTag;
 
 /// Parses an event id: a UUID, version 7 (time-ordered, so the journal's key follows time).
 pub fn parse_event_id(raw: &str) -> Result<EventId, Invalid> {

@@ -33,8 +33,28 @@ vocabulary! {
 	}
 }
 
+pub const LIMITS: Limits = Limits {
+	max_text: 200,
+	max_url: 2048,
+	max_hours: 14,
+	max_area: 200,
+	max_locales: 8,
+	time: "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+	telegram_bot: "^[A-Za-z][A-Za-z0-9_]{1,28}[Bb][Oo][Tt]$",
+	e164: "^\\+[1-9][0-9]{6,14}$",
+	review_hosts: ["g.page", "search.google.com"],
+};
+
+/// Every field a place's settings may set, by its wire name.
+pub const FIELDS: [&str; 13] = [
+	"phone", "whatsapp", "telegram", "messengers", "hours", "serviceArea", "address", "geo", "storefrontPhoto", "landmark", "rating", "booking", "reviewUrl",
+];
+
 /// The short names `panel place set --hours` takes, in [`DayOfWeek::ALL`] order.
 const SHORT_DAYS: [&str; 7] = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
+
+/// Why each field was refused, by its path: what the editor shows beside the field.
+pub type FieldErrors = BTreeMap<String, String>;
 
 /// The limits of a place's settings.
 #[derive(Clone, Copy, Debug, Serialize)]
@@ -56,18 +76,6 @@ pub struct Limits {
 	/// The hosts Google's own review links live on: `g.page/r/…`, `search.google.com/local/writereview`.
 	pub review_hosts: [&'static str; 2],
 }
-
-pub const LIMITS: Limits = Limits {
-	max_text: 200,
-	max_url: 2048,
-	max_hours: 14,
-	max_area: 200,
-	max_locales: 8,
-	time: "^([01][0-9]|2[0-3]):[0-5][0-9]$",
-	telegram_bot: "^[A-Za-z][A-Za-z0-9_]{1,28}[Bb][Oo][Tt]$",
-	e164: "^\\+[1-9][0-9]{6,14}$",
-	review_hosts: ["g.page", "search.google.com"],
-};
 
 /// A row of opening hours, in the place's local time (Europe/Paris for every place in v1).
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, TS, schemars::JsonSchema)]
@@ -149,11 +157,43 @@ pub struct PlaceLive {
 	#[serde(skip_serializing_if = "Option::is_none")]
 	pub review_url: Option<String>,
 }
-
-/// Every field a place's settings may set, by its wire name.
-pub const FIELDS: [&str; 13] = [
-	"phone", "whatsapp", "telegram", "messengers", "hours", "serviceArea", "address", "geo", "storefrontPhoto", "landmark", "rating", "booking", "reviewUrl",
-];
+impl PlaceLive {
+	/// Checks a whole set of settings, field by field: the fields that pass, and every problem
+	/// of those that do not. A field set to `null` is left out, as if absent.
+	pub fn check(body: &Value) -> (Self, Vec<Problem>) {
+		let mut c = Check::default();
+		let mut live = Self::default();
+		let Value::Object(fields) = body else {
+			c.fail("", Code::Object);
+			return (live, c.problems);
+		};
+		for (name, v) in fields.iter().filter(|(_, v)| !v.is_null()) {
+			let name = name.as_str();
+			match name {
+				"phone" => live.phone = c.clean(|c| c.phone(name, v)),
+				"whatsapp" => live.whatsapp = c.clean(|c| c.phone(name, v)),
+				"telegram" => live.telegram = c.clean(|c| c.telegram_bot(name, v)),
+				"messengers" => live.messengers = c.clean(|c| c.messengers(name, v)),
+				"hours" => live.hours = c.clean(|c| c.hours(name, v)),
+				"serviceArea" => live.service_area = c.clean(|c| c.service_area(name, v)),
+				"address" => live.address = c.clean(|c| c.address(name, v)).flatten(),
+				"geo" => live.geo = c.clean(|c| c.geo(name, v)).flatten(),
+				"storefrontPhoto" => live.storefront_photo = c.clean(|c| c.word(name, v, LIMITS.max_url, Code::HttpsUrl, |s| https_host(s).is_some())),
+				"landmark" => live.landmark = c.clean(|c| c.landmark(name, v)),
+				"rating" => live.rating = c.clean(|c| c.rating(name, v)).flatten(),
+				"booking" => live.booking = c.clean(|c| c.booking(name, v)).flatten(),
+				"reviewUrl" =>
+					live.review_url = c.clean(|c| {
+						c.word(name, v, LIMITS.max_url, Code::ReviewUrl, |s| {
+							https_host(s).is_some_and(|h| LIMITS.review_hosts.contains(&h.as_str()))
+						})
+					}),
+				_ => c.fail(name, Code::UnknownField),
+			}
+		}
+		(live, c.problems)
+	}
+}
 
 vocabulary! {
 	/// Why a field, or a part of one, is refused.
@@ -213,10 +253,6 @@ pub struct Problem {
 	pub path: String,
 	pub reason: Reason,
 }
-
-/// Why each field was refused, by its path: what the editor shows beside the field.
-pub type FieldErrors = BTreeMap<String, String>;
-
 impl Problem {
 	pub fn why(&self) -> String {
 		let code = match self.reason {
@@ -252,6 +288,193 @@ impl Problem {
 			Code::Instant => "must be an RFC 3339 instant, e.g. 2026-10-03T12:00:00Z".into(),
 		}
 	}
+}
+
+/// `YYYY-MM-DDTHH:MM:SS`, an optional fraction of 1 to 9 digits, and `Z` or `±HH:MM`: an RFC
+/// 3339 instant, on a day the calendar has, at a time of day the clock has (no leap second),
+/// at an offset of less than a day.
+pub fn is_instant(s: &str) -> bool {
+	let b = s.as_bytes();
+	let num = |r: std::ops::Range<usize>| -> Option<u32> {
+		let d = b.get(r)?;
+		d.iter().all(u8::is_ascii_digit).then(|| d.iter().fold(0, |n, c| n * 10 + u32::from(c - b'0')))
+	};
+	let clock = |at: usize, max_hour: u32| b.get(at + 2) == Some(&b':') && num(at..at + 2).is_some_and(|h| h <= max_hour) && num(at + 3..at + 5).is_some_and(|m| m <= 59);
+	if b.len() < 20 || !s.get(..10).is_some_and(crate::pricing::is_date) || b[10] != b'T' || !clock(11, 23) || b[16] != b':' || num(17..19).is_none_or(|sec| sec > 59) {
+		return false;
+	}
+	let mut i = 19;
+	if b[i] == b'.' {
+		let n = b[i + 1..].iter().take_while(|c| c.is_ascii_digit()).count();
+		if !(1..=9).contains(&n) {
+			return false;
+		}
+		i += 1 + n;
+	}
+	match &b[i..] {
+		b"Z" => true,
+		[sign, ..] if b.len() == i + 6 && matches!(sign, b'+' | b'-') => clock(i + 1, 23),
+		_ => false,
+	}
+}
+
+/// A place's live settings as stored: an object of the fields set, in [`PlaceLive`]'s shape
+/// when they were written. Empty: the site serves its baked config.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PlaceSettings(Map<String, Value>);
+impl PlaceSettings {
+	/// Checks a whole set of settings (a full replace, not a patch); every bad field is named,
+	/// not only the first.
+	pub fn parse(body: &Value) -> Result<Self, FieldErrors> {
+		match PlaceLive::check(body) {
+			(live, problems) if problems.is_empty() => match serde_json::to_value(live).expect("settings are plain data") {
+				Value::Object(m) => Ok(Self(m)),
+				_ => unreachable!("a struct serializes to an object"),
+			},
+			(_, problems) => Err(problems.iter().map(|p| (p.path.clone(), p.why())).collect()),
+		}
+	}
+
+	/// Settings as they were stored: an object, not checked again. The rules may have grown
+	/// stricter since, and the history must still read.
+	pub fn stored(value: Value) -> Option<Self> {
+		match value {
+			Value::Object(m) => Some(Self(m)),
+			_ => None,
+		}
+	}
+
+	pub fn as_json(&self) -> Value {
+		Value::Object(self.0.clone())
+	}
+
+	pub fn is_empty(&self) -> bool {
+		self.0.is_empty()
+	}
+
+	pub fn get(&self, field: &str) -> Option<&Value> {
+		self.0.get(field)
+	}
+
+	/// These settings with `set` laid over them and `clear` removed, checked whole: what the
+	/// CLI does, one field at a time.
+	pub fn patched(&self, set: Map<String, Value>, clear: &[String]) -> Result<Self, FieldErrors> {
+		let mut next = self.0.clone();
+		let mut errors = FieldErrors::new();
+		for field in clear {
+			if !FIELDS.contains(&field.as_str()) {
+				errors.insert(field.clone(), format!("is not a setting; one of {}", FIELDS.join(", ")));
+			}
+			next.remove(field);
+		}
+		next.extend(set);
+		let parsed = Self::parse(&Value::Object(next));
+		match parsed {
+			Ok(s) if errors.is_empty() => Ok(s),
+			Ok(_) => Err(errors),
+			Err(e) => {
+				errors.extend(e);
+				Err(errors)
+			}
+		}
+	}
+}
+
+/// `whatsapp=on,telegram=off` → the `messengers` object (`panel place set --messengers`): each
+/// messenger once, `on` or `off`. Checked again by [`PlaceSettings::parse`].
+pub fn messengers_from_spec(spec: &str) -> Result<Value, String> {
+	let mut out = Map::new();
+	for part in spec.split(',').map(str::trim) {
+		let bad = || format!("{part:?} is not like whatsapp=on or telegram=off");
+		let (name, state) = part.split_once('=').ok_or_else(bad)?;
+		let (name, state) = (name.trim(), state.trim());
+		if Messenger::parse(name).is_err() {
+			return Err(format!("{name:?} is not a messenger; one of {}", Messenger::ALL.map(Messenger::as_str).join(", ")));
+		}
+		let on = match state {
+			"on" => true,
+			"off" => false,
+			_ => return Err(bad()),
+		};
+		if out.insert(name.to_owned(), Value::Bool(on)).is_some() {
+			return Err(format!("{name} is named twice"));
+		}
+	}
+	Ok(Value::Object(out))
+}
+
+/// `Mo-Fr 08:00-19:00,Sa 09:00-12:00` → the `hours` list: rows split by `,`, each a day or a
+/// range of days (`Mo`…`Su`, week order) and a span. Checked again by [`PlaceSettings::parse`].
+pub fn hours_from_spec(spec: &str) -> Result<Value, String> {
+	let bad = |row: &str, why: &str| format!("{row:?}: {why}; rows look like 'Mo-Fr 08:00-19:00,Sa 09:00-12:00'");
+	let mut rows = Vec::new();
+	for row in spec.split(',').map(str::trim) {
+		let (days, span) = row.split_once(char::is_whitespace).ok_or_else(|| bad(row, "a day or days, a space, a span"))?;
+		let day = |d: &str| SHORT_DAYS.iter().position(|s| *s == d).ok_or_else(|| bad(row, "days are Mo Tu We Th Fr Sa Su"));
+		let (first, last) = match days.split_once('-') {
+			Some((a, b)) => (day(a)?, day(b)?),
+			None => (day(days)?, day(days)?),
+		};
+		if last < first {
+			return Err(bad(row, "a range of days runs in week order"));
+		}
+		let (opens, closes) = span.trim().split_once('-').ok_or_else(|| bad(row, "a span is HH:MM-HH:MM"))?;
+		rows.push(serde_json::json!({ "days": DayOfWeek::ALL[first..=last].iter().map(|d| d.as_str()).collect::<Vec<_>>(), "opens": opens, "closes": closes }));
+	}
+	Ok(Value::Array(rows))
+}
+
+/// What a change did to a place.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+#[schemars(rename = "PlaceChangeKind")]
+pub enum ChangeKind {
+	/// Registered by hand (it may not have had a lead yet).
+	Register,
+	/// Its settings replaced.
+	Set,
+	/// The settings an earlier change found, put back.
+	Revert,
+	/// Taken off the sites: they answer it as gone.
+	Withdraw,
+	/// Back on the sites.
+	Restore,
+}
+impl ChangeKind {
+	pub fn as_str(self) -> &'static str {
+		match self {
+			Self::Register => "register",
+			Self::Set => "set",
+			Self::Revert => "revert",
+			Self::Withdraw => "withdraw",
+			Self::Restore => "restore",
+		}
+	}
+
+	pub fn parse(raw: &str) -> Option<Self> {
+		[Self::Register, Self::Set, Self::Revert, Self::Withdraw, Self::Restore].into_iter().find(|k| k.as_str() == raw)
+	}
+}
+
+/// Who changed a place: the signed-in user's concierge id, and what the history shows as `by`.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Editor {
+	pub id: Uuid,
+	pub label: String,
+}
+
+/// One entry of a place's history: what its settings were before and after, who, when.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Change {
+	pub id: Uuid,
+	pub at: Timestamp,
+	pub kind: ChangeKind,
+	/// [`Editor::label`].
+	pub by: String,
+	pub before: PlaceSettings,
+	pub after: PlaceSettings,
+	/// The change a [`ChangeKind::Revert`] went back before.
+	pub reverts: Option<Uuid>,
 }
 
 /// The problems found, collected by path.
@@ -509,179 +732,6 @@ fn https_host(s: &str) -> Option<String> {
 	ok.then(|| authority.to_ascii_lowercase())
 }
 
-/// `YYYY-MM-DDTHH:MM:SS`, an optional fraction of 1 to 9 digits, and `Z` or `±HH:MM`: an RFC
-/// 3339 instant, on a day the calendar has, at a time of day the clock has (no leap second),
-/// at an offset of less than a day.
-pub fn is_instant(s: &str) -> bool {
-	let b = s.as_bytes();
-	let num = |r: std::ops::Range<usize>| -> Option<u32> {
-		let d = b.get(r)?;
-		d.iter().all(u8::is_ascii_digit).then(|| d.iter().fold(0, |n, c| n * 10 + u32::from(c - b'0')))
-	};
-	let clock = |at: usize, max_hour: u32| b.get(at + 2) == Some(&b':') && num(at..at + 2).is_some_and(|h| h <= max_hour) && num(at + 3..at + 5).is_some_and(|m| m <= 59);
-	if b.len() < 20 || !s.get(..10).is_some_and(crate::pricing::is_date) || b[10] != b'T' || !clock(11, 23) || b[16] != b':' || num(17..19).is_none_or(|sec| sec > 59) {
-		return false;
-	}
-	let mut i = 19;
-	if b[i] == b'.' {
-		let n = b[i + 1..].iter().take_while(|c| c.is_ascii_digit()).count();
-		if !(1..=9).contains(&n) {
-			return false;
-		}
-		i += 1 + n;
-	}
-	match &b[i..] {
-		b"Z" => true,
-		[sign, ..] if b.len() == i + 6 && matches!(sign, b'+' | b'-') => clock(i + 1, 23),
-		_ => false,
-	}
-}
-
-impl PlaceLive {
-	/// Checks a whole set of settings, field by field: the fields that pass, and every problem
-	/// of those that do not. A field set to `null` is left out, as if absent.
-	pub fn check(body: &Value) -> (Self, Vec<Problem>) {
-		let mut c = Check::default();
-		let mut live = Self::default();
-		let Value::Object(fields) = body else {
-			c.fail("", Code::Object);
-			return (live, c.problems);
-		};
-		for (name, v) in fields.iter().filter(|(_, v)| !v.is_null()) {
-			let name = name.as_str();
-			match name {
-				"phone" => live.phone = c.clean(|c| c.phone(name, v)),
-				"whatsapp" => live.whatsapp = c.clean(|c| c.phone(name, v)),
-				"telegram" => live.telegram = c.clean(|c| c.telegram_bot(name, v)),
-				"messengers" => live.messengers = c.clean(|c| c.messengers(name, v)),
-				"hours" => live.hours = c.clean(|c| c.hours(name, v)),
-				"serviceArea" => live.service_area = c.clean(|c| c.service_area(name, v)),
-				"address" => live.address = c.clean(|c| c.address(name, v)).flatten(),
-				"geo" => live.geo = c.clean(|c| c.geo(name, v)).flatten(),
-				"storefrontPhoto" => live.storefront_photo = c.clean(|c| c.word(name, v, LIMITS.max_url, Code::HttpsUrl, |s| https_host(s).is_some())),
-				"landmark" => live.landmark = c.clean(|c| c.landmark(name, v)),
-				"rating" => live.rating = c.clean(|c| c.rating(name, v)).flatten(),
-				"booking" => live.booking = c.clean(|c| c.booking(name, v)).flatten(),
-				"reviewUrl" =>
-					live.review_url = c.clean(|c| {
-						c.word(name, v, LIMITS.max_url, Code::ReviewUrl, |s| {
-							https_host(s).is_some_and(|h| LIMITS.review_hosts.contains(&h.as_str()))
-						})
-					}),
-				_ => c.fail(name, Code::UnknownField),
-			}
-		}
-		(live, c.problems)
-	}
-}
-
-/// A place's live settings as stored: an object of the fields set, in [`PlaceLive`]'s shape
-/// when they were written. Empty: the site serves its baked config.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct PlaceSettings(Map<String, Value>);
-
-impl PlaceSettings {
-	/// Checks a whole set of settings (a full replace, not a patch); every bad field is named,
-	/// not only the first.
-	pub fn parse(body: &Value) -> Result<Self, FieldErrors> {
-		match PlaceLive::check(body) {
-			(live, problems) if problems.is_empty() => match serde_json::to_value(live).expect("settings are plain data") {
-				Value::Object(m) => Ok(Self(m)),
-				_ => unreachable!("a struct serializes to an object"),
-			},
-			(_, problems) => Err(problems.iter().map(|p| (p.path.clone(), p.why())).collect()),
-		}
-	}
-
-	/// Settings as they were stored: an object, not checked again. The rules may have grown
-	/// stricter since, and the history must still read.
-	pub fn stored(value: Value) -> Option<Self> {
-		match value {
-			Value::Object(m) => Some(Self(m)),
-			_ => None,
-		}
-	}
-
-	pub fn as_json(&self) -> Value {
-		Value::Object(self.0.clone())
-	}
-
-	pub fn is_empty(&self) -> bool {
-		self.0.is_empty()
-	}
-
-	pub fn get(&self, field: &str) -> Option<&Value> {
-		self.0.get(field)
-	}
-
-	/// These settings with `set` laid over them and `clear` removed, checked whole: what the
-	/// CLI does, one field at a time.
-	pub fn patched(&self, set: Map<String, Value>, clear: &[String]) -> Result<Self, FieldErrors> {
-		let mut next = self.0.clone();
-		let mut errors = FieldErrors::new();
-		for field in clear {
-			if !FIELDS.contains(&field.as_str()) {
-				errors.insert(field.clone(), format!("is not a setting; one of {}", FIELDS.join(", ")));
-			}
-			next.remove(field);
-		}
-		next.extend(set);
-		let parsed = Self::parse(&Value::Object(next));
-		match parsed {
-			Ok(s) if errors.is_empty() => Ok(s),
-			Ok(_) => Err(errors),
-			Err(e) => {
-				errors.extend(e);
-				Err(errors)
-			}
-		}
-	}
-}
-
-/// `whatsapp=on,telegram=off` → the `messengers` object (`panel place set --messengers`): each
-/// messenger once, `on` or `off`. Checked again by [`PlaceSettings::parse`].
-pub fn messengers_from_spec(spec: &str) -> Result<Value, String> {
-	let mut out = Map::new();
-	for part in spec.split(',').map(str::trim) {
-		let bad = || format!("{part:?} is not like whatsapp=on or telegram=off");
-		let (name, state) = part.split_once('=').ok_or_else(bad)?;
-		let (name, state) = (name.trim(), state.trim());
-		if Messenger::parse(name).is_err() {
-			return Err(format!("{name:?} is not a messenger; one of {}", Messenger::ALL.map(Messenger::as_str).join(", ")));
-		}
-		let on = match state {
-			"on" => true,
-			"off" => false,
-			_ => return Err(bad()),
-		};
-		if out.insert(name.to_owned(), Value::Bool(on)).is_some() {
-			return Err(format!("{name} is named twice"));
-		}
-	}
-	Ok(Value::Object(out))
-}
-
-/// `Mo-Fr 08:00-19:00,Sa 09:00-12:00` → the `hours` list: rows split by `,`, each a day or a
-/// range of days (`Mo`…`Su`, week order) and a span. Checked again by [`PlaceSettings::parse`].
-pub fn hours_from_spec(spec: &str) -> Result<Value, String> {
-	let bad = |row: &str, why: &str| format!("{row:?}: {why}; rows look like 'Mo-Fr 08:00-19:00,Sa 09:00-12:00'");
-	let mut rows = Vec::new();
-	for row in spec.split(',').map(str::trim) {
-		let (days, span) = row.split_once(char::is_whitespace).ok_or_else(|| bad(row, "a day or days, a space, a span"))?;
-		let day = |d: &str| SHORT_DAYS.iter().position(|s| *s == d).ok_or_else(|| bad(row, "days are Mo Tu We Th Fr Sa Su"));
-		let (first, last) = match days.split_once('-') {
-			Some((a, b)) => (day(a)?, day(b)?),
-			None => (day(days)?, day(days)?),
-		};
-		if last < first {
-			return Err(bad(row, "a range of days runs in week order"));
-		}
-		let (opens, closes) = span.trim().split_once('-').ok_or_else(|| bad(row, "a span is HH:MM-HH:MM"))?;
-		rows.push(serde_json::json!({ "days": DayOfWeek::ALL[first..=last].iter().map(|d| d.as_str()).collect::<Vec<_>>(), "opens": opens, "closes": closes }));
-	}
-	Ok(Value::Array(rows))
-}
-
 /// A field skipped when none is absent, never `null`: an `Option` alone documents both.
 fn skipped_not_null(schema: &mut schemars::Schema) {
 	let fields = schema.get_mut("properties").and_then(Value::as_object_mut).expect("a struct's properties");
@@ -699,60 +749,6 @@ fn skipped_not_null(schema: &mut schemars::Schema) {
 			field.extend(only);
 		}
 	}
-}
-
-/// What a change did to a place.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, schemars::JsonSchema)]
-#[serde(rename_all = "snake_case")]
-#[schemars(rename = "PlaceChangeKind")]
-pub enum ChangeKind {
-	/// Registered by hand (it may not have had a lead yet).
-	Register,
-	/// Its settings replaced.
-	Set,
-	/// The settings an earlier change found, put back.
-	Revert,
-	/// Taken off the sites: they answer it as gone.
-	Withdraw,
-	/// Back on the sites.
-	Restore,
-}
-
-impl ChangeKind {
-	pub fn as_str(self) -> &'static str {
-		match self {
-			Self::Register => "register",
-			Self::Set => "set",
-			Self::Revert => "revert",
-			Self::Withdraw => "withdraw",
-			Self::Restore => "restore",
-		}
-	}
-
-	pub fn parse(raw: &str) -> Option<Self> {
-		[Self::Register, Self::Set, Self::Revert, Self::Withdraw, Self::Restore].into_iter().find(|k| k.as_str() == raw)
-	}
-}
-
-/// Who changed a place: the signed-in user's concierge id, and what the history shows as `by`.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct Editor {
-	pub id: Uuid,
-	pub label: String,
-}
-
-/// One entry of a place's history: what its settings were before and after, who, when.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Change {
-	pub id: Uuid,
-	pub at: Timestamp,
-	pub kind: ChangeKind,
-	/// [`Editor::label`].
-	pub by: String,
-	pub before: PlaceSettings,
-	pub after: PlaceSettings,
-	/// The change a [`ChangeKind::Revert`] went back before.
-	pub reverts: Option<Uuid>,
 }
 
 #[cfg(test)]

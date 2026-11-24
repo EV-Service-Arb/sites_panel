@@ -26,6 +26,9 @@ use crate::{
 	store::reads::{self, EventRow, LeadFilter, LeadRow, PaymentSum, PlaceRow, Sealed},
 };
 
+/// A page is at most this many leads.
+pub const MAX_PAGE: u32 = 200;
+
 /// Why an operator's action was not recorded.
 #[derive(Debug, thiserror::Error)]
 pub enum ActionError {
@@ -70,6 +73,14 @@ pub struct Actor(pub Uuid);
 pub struct Done<T> {
 	pub value: T,
 	pub replayed: bool,
+}
+impl<T> Done<T> {
+	pub(crate) fn map<U>(self, f: impl FnOnce(T) -> U) -> Done<U> {
+		Done {
+			value: f(self.value),
+			replayed: self.replayed,
+		}
+	}
 }
 
 /// The id of the event an action with the client's idempotency key makes: the same for the
@@ -227,18 +238,6 @@ pub struct LeadCounts {
 	pub stages: Vec<(Stage, u64)>,
 	/// Of those at `created`, the ones waiting for their first contact past [`funnel::CONTACT_SLA`].
 	pub overdue: u64,
-}
-
-/// A page is at most this many leads.
-pub const MAX_PAGE: u32 = 200;
-
-impl<T> Done<T> {
-	pub(crate) fn map<U>(self, f: impl FnOnce(T) -> U) -> Done<U> {
-		Done {
-			value: f(self.value),
-			replayed: self.replayed,
-		}
-	}
 }
 
 fn opaque_new(prefix: &str, now: Timestamp) -> String {

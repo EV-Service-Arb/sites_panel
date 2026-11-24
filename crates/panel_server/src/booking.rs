@@ -44,6 +44,35 @@ use crate::{
 	places::editor,
 };
 
+/// A webhook's body at most: a booking is a few KiB.
+pub const MAX_HOOK_BODY: usize = 256 * 1024;
+
+/// Webhooks served at once; past it, 503 (the provider retries).
+const HOOKS_CONCURRENT: usize = 8;
+const HOOK_TIMEOUT: Duration = Duration::from_secs(10);
+/// The owners' consent flow, when the Google OAuth client is configured.
+type MaybeConsents = Option<Extension<Arc<Consents>>>;
+
+/// What a webhook needs: the engine and the push providers registered.
+#[derive(Clone, Debug)]
+pub struct Hooks {
+	pub panel: Panel,
+	pub sources: PushSources,
+}
+
+/// `POST /api/hooks/booking/{provider}/{brand}`: mounted without an assertion. Bounded on its own
+/// budget; the edge rate-limits `/api/hooks` per client IP.
+pub fn hooks(panel: Panel, sources: PushSources) -> Router {
+	let layers = ServiceBuilder::new()
+		.layer(HandleErrorLayer::new(|_: BoxError| async { (StatusCode::SERVICE_UNAVAILABLE, Json(json!({ "error": "busy" }))) }))
+		.load_shed()
+		.layer(GlobalConcurrencyLimitLayer::with_semaphore(Arc::new(Semaphore::new(HOOKS_CONCURRENT))))
+		.layer(TimeoutLayer::with_status_code(StatusCode::SERVICE_UNAVAILABLE, HOOK_TIMEOUT));
+	Router::new()
+		.route("/api/hooks/booking/{provider}/{brand}", post(hook).layer(layers))
+		.with_state(Hooks { panel, sources })
+}
+
 /// The operator's booking routes.
 pub(crate) fn routes() -> Vec<ApiRoute> {
 	use Method as M;
@@ -58,9 +87,6 @@ pub(crate) fn routes() -> Vec<ApiRoute> {
 		ApiRoute::new(M::GET, "/bookings/google_calendar/callback", Gate::USER.needs(Places::Edit), google_callback),
 	]
 }
-
-/// The owners' consent flow, when the Google OAuth client is configured.
-type MaybeConsents = Option<Extension<Arc<Consents>>>;
 
 fn consents(c: MaybeConsents) -> ApiResult<Arc<Consents>> {
 	c.map(|Extension(c)| c)
@@ -135,32 +161,6 @@ async fn google_callback(State(panel): State<Panel>, c: MaybeConsents, Params(q)
 	Ok(Html(format!(
 		"<!doctype html><meta charset=utf-8><meta http-equiv=refresh content=\"0;url={back}\"><title>Google Calendar connected</title><a href=\"{back}\">Google Calendar connected: back to the panel</a>"
 	)))
-}
-
-/// A webhook's body at most: a booking is a few KiB.
-pub const MAX_HOOK_BODY: usize = 256 * 1024;
-/// Webhooks served at once; past it, 503 (the provider retries).
-const HOOKS_CONCURRENT: usize = 8;
-const HOOK_TIMEOUT: Duration = Duration::from_secs(10);
-
-/// What a webhook needs: the engine and the push providers registered.
-#[derive(Clone, Debug)]
-pub struct Hooks {
-	pub panel: Panel,
-	pub sources: PushSources,
-}
-
-/// `POST /api/hooks/booking/{provider}/{brand}`: mounted without an assertion. Bounded on its own
-/// budget; the edge rate-limits `/api/hooks` per client IP.
-pub fn hooks(panel: Panel, sources: PushSources) -> Router {
-	let layers = ServiceBuilder::new()
-		.layer(HandleErrorLayer::new(|_: BoxError| async { (StatusCode::SERVICE_UNAVAILABLE, Json(json!({ "error": "busy" }))) }))
-		.load_shed()
-		.layer(GlobalConcurrencyLimitLayer::with_semaphore(Arc::new(Semaphore::new(HOOKS_CONCURRENT))))
-		.layer(TimeoutLayer::with_status_code(StatusCode::SERVICE_UNAVAILABLE, HOOK_TIMEOUT));
-	Router::new()
-		.route("/api/hooks/booking/{provider}/{brand}", post(hook).layer(layers))
-		.with_state(Hooks { panel, sources })
 }
 
 fn not_found() -> Response {

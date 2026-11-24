@@ -42,7 +42,9 @@ async fn edits_are_journaled_and_checked_against_what_was_read() {
 	let by = admin();
 
 	let unknown = panel.place(&brand, &slug).await.unwrap();
-	assert!(unknown.settings.is_empty() && !unknown.withdrawn && unknown.updated_at.is_none());
+	assert!(unknown.settings.is_empty());
+	assert!(!unknown.withdrawn);
+	assert!(unknown.updated_at.is_none());
 	assert_eq!(
 		panel.live_place(&brand, &slug).await.unwrap(),
 		Live::Settings(PlaceSettings::default()),
@@ -132,7 +134,8 @@ async fn the_places_list_knows_leads_counts_and_hand_registered_ones() {
 	panel.ingest(&site, &batch("aquafix-site", &[lead]), now()).await.unwrap();
 
 	let (v, added) = panel.register_place(&admin(), &brand, &slug, now()).await.unwrap();
-	assert!(added && v.settings.is_empty());
+	assert!(added);
+	assert!(v.settings.is_empty());
 	assert!(!panel.register_place(&admin(), &brand, &slug, now()).await.unwrap().1, "once");
 	let vichy = LocationId::parse("vichy").unwrap();
 	panel

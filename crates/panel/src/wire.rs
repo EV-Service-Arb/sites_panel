@@ -24,6 +24,32 @@ pub const MAX_BATCH: usize = 500;
 /// An event's `properties`, and its `pii`, serialized, at most — registered or not.
 pub const MAX_OBJECT_BYTES: usize = 16 * 1024;
 
+/// Every `type@version` the panel projects, with the message its properties must match.
+pub const REGISTERED: &[(&str, u32, &str)] = &[
+	("lead.created", 1, "sa.v1.LeadCreatedV1"),
+	("lead.messaged", 1, "sa.v1.LeadMessagedV1"),
+	("lead.contacted", 1, "sa.v1.LeadContactedV1"),
+	("lead.quoted", 1, "sa.v1.LeadQuotedV1"),
+	("job.won", 1, "sa.v1.JobWonV1"),
+	("lead.lost", 1, "sa.v1.LeadLostV1"),
+	("job.completed", 1, "sa.v1.JobCompletedV1"),
+	("payment.received", 1, "sa.v1.PaymentReceivedV1"),
+	("call.attempted", 1, "sa.v1.CallAttemptedV1"),
+	("call.logged", 1, "sa.v1.CallLoggedV1"),
+	("site.metrics", 1, "sa.v1.SiteMetricsV1"),
+	("contact.metrics", 1, "sa.v1.ContactMetricsV1"),
+	("experiment.metrics", 1, "sa.v1.ExperimentMetricsV1"),
+	("booking.requested", 1, "sa.v1.BookingRequestedV1"),
+	("booking.created", 1, "sa.v1.BookingCreatedV1"),
+	("booking.canceled", 1, "sa.v1.BookingCanceledV1"),
+	("booking.set", 1, "sa.v1.BookingSetV1"),
+	("booking.status_changed", 1, "sa.v1.BookingStatusChangedV1"),
+	("booking.cleared", 1, "sa.v1.BookingClearedV1"),
+	("booking.attached", 1, "sa.v1.BookingAttachedV1"),
+	("experiments.declared", 1, "sa.v1.ExperimentsDeclaredV1"),
+	("experiment.configured", 1, "sa.v1.ExperimentConfiguredV1"),
+];
+
 /// An event that passed the envelope checks; its properties are not judged yet.
 #[derive(Clone, Debug)]
 pub struct Incoming {
@@ -127,96 +153,6 @@ pub fn decode(raw: Value, now: Timestamp) -> Result<Incoming, Invalid> {
 	})
 }
 
-/// What the journal should not hold, or what would cost too much to keep, refused here per
-/// event: a NUL character anywhere (SQLite's string and JSON functions stop at one, so a
-/// query would read another value than was stored — and the contract has always refused it),
-/// and an object past [`MAX_OBJECT_BYTES`].
-fn check_object(field: &str, value: &Value) -> Result<(), Invalid> {
-	fn has_nul(v: &Value) -> bool {
-		match v {
-			Value::String(s) => s.contains('\0'),
-			Value::Array(items) => items.iter().any(has_nul),
-			Value::Object(map) => map.iter().any(|(k, v)| k.contains('\0') || has_nul(v)),
-			Value::Null | Value::Bool(_) | Value::Number(_) => false,
-		}
-	}
-	if has_nul(value) {
-		return Err(Invalid::new(format!("{field} contains a NUL character")));
-	}
-	let size = serde_json::to_vec(value).map_err(|e| Invalid::new(format!("{field} does not serialize: {}", redact(&e))))?.len();
-	if size > MAX_OBJECT_BYTES {
-		return Err(Invalid::new(format!("{field} is {size} bytes, past the {MAX_OBJECT_BYTES} allowed")));
-	}
-	Ok(())
-}
-
-/// A JSON error as the source may be told it: which field and what was wrong, never the
-/// value — it may be the PII the event carries, and reasons end up in logs. Field names
-/// stay; everything quoted otherwise is replaced.
-fn redact(e: &serde_json::Error) -> String {
-	let msg = e.to_string();
-	if ["unknown field", "missing field", "duplicate field"].iter().any(|p| msg.starts_with(p)) {
-		return msg;
-	}
-	let mut out = String::with_capacity(msg.len());
-	let mut quote: Option<char> = None;
-	for c in msg.chars() {
-		match quote {
-			Some(q) if c == q => {
-				out.push('…');
-				out.push(c);
-				quote = None;
-			}
-			Some(_) => {}
-			None if c == '"' || c == '`' => {
-				out.push(c);
-				quote = Some(c);
-			}
-			None => out.push(c),
-		}
-	}
-	out
-}
-
-fn canonical(event: &v1::Event) -> Result<Vec<u8>, Invalid> {
-	let value = serde_json::to_value(event).map_err(|e| Invalid::new(format!("event does not serialize: {e}")))?;
-	let mut out = Vec::new();
-	write_canonical(&value, &mut out);
-	Ok(out)
-}
-
-/// JSON with object keys sorted at every level, whatever map the JSON library was built
-/// with (a protobuf `Struct` is a hash map, so its order is not stable across runs).
-fn write_canonical(value: &Value, h: &mut Vec<u8>) {
-	match value {
-		Value::Object(map) => {
-			let mut keys: Vec<&String> = map.keys().collect();
-			keys.sort();
-			h.extend_from_slice(b"{");
-			for (i, k) in keys.into_iter().enumerate() {
-				if i > 0 {
-					h.extend_from_slice(b",");
-				}
-				h.extend_from_slice(Value::String(k.clone()).to_string().as_bytes());
-				h.extend_from_slice(b":");
-				write_canonical(&map[k], h);
-			}
-			h.extend_from_slice(b"}");
-		}
-		Value::Array(items) => {
-			h.extend_from_slice(b"[");
-			for (i, item) in items.iter().enumerate() {
-				if i > 0 {
-					h.extend_from_slice(b",");
-				}
-				write_canonical(item, h);
-			}
-			h.extend_from_slice(b"]");
-		}
-		scalar => h.extend_from_slice(scalar.to_string().as_bytes()),
-	}
-}
-
 /// What the registry makes of an event's type and properties.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Checked {
@@ -227,32 +163,6 @@ pub enum Checked {
 	/// A registered type whose checks the event fails.
 	Invalid(Invalid),
 }
-
-/// Every `type@version` the panel projects, with the message its properties must match.
-pub const REGISTERED: &[(&str, u32, &str)] = &[
-	("lead.created", 1, "sa.v1.LeadCreatedV1"),
-	("lead.messaged", 1, "sa.v1.LeadMessagedV1"),
-	("lead.contacted", 1, "sa.v1.LeadContactedV1"),
-	("lead.quoted", 1, "sa.v1.LeadQuotedV1"),
-	("job.won", 1, "sa.v1.JobWonV1"),
-	("lead.lost", 1, "sa.v1.LeadLostV1"),
-	("job.completed", 1, "sa.v1.JobCompletedV1"),
-	("payment.received", 1, "sa.v1.PaymentReceivedV1"),
-	("call.attempted", 1, "sa.v1.CallAttemptedV1"),
-	("call.logged", 1, "sa.v1.CallLoggedV1"),
-	("site.metrics", 1, "sa.v1.SiteMetricsV1"),
-	("contact.metrics", 1, "sa.v1.ContactMetricsV1"),
-	("experiment.metrics", 1, "sa.v1.ExperimentMetricsV1"),
-	("booking.requested", 1, "sa.v1.BookingRequestedV1"),
-	("booking.created", 1, "sa.v1.BookingCreatedV1"),
-	("booking.canceled", 1, "sa.v1.BookingCanceledV1"),
-	("booking.set", 1, "sa.v1.BookingSetV1"),
-	("booking.status_changed", 1, "sa.v1.BookingStatusChangedV1"),
-	("booking.cleared", 1, "sa.v1.BookingClearedV1"),
-	("booking.attached", 1, "sa.v1.BookingAttachedV1"),
-	("experiments.declared", 1, "sa.v1.ExperimentsDeclaredV1"),
-	("experiment.configured", 1, "sa.v1.ExperimentConfiguredV1"),
-];
 
 /// Checks an event's properties against its `type@version`, and what the type needs of its
 /// subject. The same call judges an event on arrival and again when the projections are
@@ -386,6 +296,96 @@ pub fn check(key: &TypeKey, kind: SourceKind, properties: &Value, subject: &Subj
 	match fact.and_then(|f| f.check_subject(subject).map(|()| f)) {
 		Ok(f) => Checked::Registered(f),
 		Err(e) => Checked::Invalid(e),
+	}
+}
+
+/// What the journal should not hold, or what would cost too much to keep, refused here per
+/// event: a NUL character anywhere (SQLite's string and JSON functions stop at one, so a
+/// query would read another value than was stored — and the contract has always refused it),
+/// and an object past [`MAX_OBJECT_BYTES`].
+fn check_object(field: &str, value: &Value) -> Result<(), Invalid> {
+	fn has_nul(v: &Value) -> bool {
+		match v {
+			Value::String(s) => s.contains('\0'),
+			Value::Array(items) => items.iter().any(has_nul),
+			Value::Object(map) => map.iter().any(|(k, v)| k.contains('\0') || has_nul(v)),
+			Value::Null | Value::Bool(_) | Value::Number(_) => false,
+		}
+	}
+	if has_nul(value) {
+		return Err(Invalid::new(format!("{field} contains a NUL character")));
+	}
+	let size = serde_json::to_vec(value).map_err(|e| Invalid::new(format!("{field} does not serialize: {}", redact(&e))))?.len();
+	if size > MAX_OBJECT_BYTES {
+		return Err(Invalid::new(format!("{field} is {size} bytes, past the {MAX_OBJECT_BYTES} allowed")));
+	}
+	Ok(())
+}
+
+/// A JSON error as the source may be told it: which field and what was wrong, never the
+/// value — it may be the PII the event carries, and reasons end up in logs. Field names
+/// stay; everything quoted otherwise is replaced.
+fn redact(e: &serde_json::Error) -> String {
+	let msg = e.to_string();
+	if ["unknown field", "missing field", "duplicate field"].iter().any(|p| msg.starts_with(p)) {
+		return msg;
+	}
+	let mut out = String::with_capacity(msg.len());
+	let mut quote: Option<char> = None;
+	for c in msg.chars() {
+		match quote {
+			Some(q) if c == q => {
+				out.push('…');
+				out.push(c);
+				quote = None;
+			}
+			Some(_) => {}
+			None if c == '"' || c == '`' => {
+				out.push(c);
+				quote = Some(c);
+			}
+			None => out.push(c),
+		}
+	}
+	out
+}
+
+fn canonical(event: &v1::Event) -> Result<Vec<u8>, Invalid> {
+	let value = serde_json::to_value(event).map_err(|e| Invalid::new(format!("event does not serialize: {e}")))?;
+	let mut out = Vec::new();
+	write_canonical(&value, &mut out);
+	Ok(out)
+}
+
+/// JSON with object keys sorted at every level, whatever map the JSON library was built
+/// with (a protobuf `Struct` is a hash map, so its order is not stable across runs).
+fn write_canonical(value: &Value, h: &mut Vec<u8>) {
+	match value {
+		Value::Object(map) => {
+			let mut keys: Vec<&String> = map.keys().collect();
+			keys.sort();
+			h.extend_from_slice(b"{");
+			for (i, k) in keys.into_iter().enumerate() {
+				if i > 0 {
+					h.extend_from_slice(b",");
+				}
+				h.extend_from_slice(Value::String(k.clone()).to_string().as_bytes());
+				h.extend_from_slice(b":");
+				write_canonical(&map[k], h);
+			}
+			h.extend_from_slice(b"}");
+		}
+		Value::Array(items) => {
+			h.extend_from_slice(b"[");
+			for (i, item) in items.iter().enumerate() {
+				if i > 0 {
+					h.extend_from_slice(b",");
+				}
+				write_canonical(item, h);
+			}
+			h.extend_from_slice(b"]");
+		}
+		scalar => h.extend_from_slice(scalar.to_string().as_bytes()),
 	}
 }
 

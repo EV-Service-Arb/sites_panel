@@ -14,6 +14,21 @@ use sa_core::Invalid;
 
 use crate::ids::EventId;
 
+pub const LIMITS: Limits = Limits {
+	max_experiments: 64,
+	max_variants: 32,
+	max_summary: 200,
+	key: "^[a-z0-9_]{1,64}$",
+	variant: "^[a-z0-9_-]{1,32}$",
+};
+
+/// The fields a patch may put back, as the event names them.
+pub const RESETTABLE: [&str; 3] = ["enabled", "weights", "holdout"];
+/// The longest label of who changed an experiment.
+pub const MAX_LABEL: usize = 320;
+
+const MAX_VARIANTS: usize = LIMITS.max_variants;
+
 /// What a landing's declaration may hold.
 #[derive(Clone, Copy, Debug, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -30,15 +45,6 @@ pub struct Limits {
 	pub variant: &'static str,
 }
 
-pub const LIMITS: Limits = Limits {
-	max_experiments: 64,
-	max_variants: 32,
-	max_summary: 200,
-	key: "^[a-z0-9_]{1,64}$",
-	variant: "^[a-z0-9_-]{1,32}$",
-};
-const MAX_VARIANTS: usize = LIMITS.max_variants;
-
 /// What a landing says of one experiment in its code.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Declaration {
@@ -51,39 +57,6 @@ pub struct Declaration {
 	/// The hypothesis, in a line.
 	pub summary: Option<String>,
 }
-
-// Every number in one is finite (checked on parse), so equality is reflexive.
-impl Eq for Declaration {}
-
-checked_str!(
-	/// An experiment's key: `[a-z0-9_]{1,64}`.
-	pub struct ExperimentKey,
-	pattern = LIMITS.key,
-	example = "hero_layout",
-	refused = "not an experiment key, 1–64 of [a-z0-9_]",
-	|s| (1..=64).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
-);
-
-checked_str!(
-	/// A variant's name: `[a-z0-9_-]{1,32}`, what `@evinvest/experiments` takes.
-	pub struct Variant,
-	pattern = LIMITS.variant,
-	example = "control",
-	refused = "not a variant, 1–32 of [a-z0-9_-]",
-	|s| (1..=32).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
-);
-
-/// Weights a landing takes for `variants` variants (`@evinvest/experiments`' `validWeights`,
-/// `contracts/vectors/overrides.json`): as many, each a finite number ≥ 0, and their sum > 0.
-pub fn weights_ok(weights: &[f64], variants: usize) -> bool {
-	weights.len() == variants && weights.iter().all(|w| w.is_finite() && *w >= 0.0) && weights.iter().sum::<f64>() > 0.0
-}
-
-/// A holdout a landing takes (`validHoldout`): in [0, 1).
-pub fn holdout_ok(h: f64) -> bool {
-	h.is_finite() && (0.0..1.0).contains(&h)
-}
-
 impl Declaration {
 	pub fn parse(key: &str, variants: Vec<String>, weights: Vec<f64>, enabled: bool, holdout: Option<f64>, summary: Option<String>) -> Result<Self, Invalid> {
 		let at = |what: &str| Invalid::new(format!("properties.experiments[{key}].{what}"));
@@ -118,6 +91,38 @@ impl Declaration {
 			summary,
 		})
 	}
+}
+
+// Every number in one is finite (checked on parse), so equality is reflexive.
+impl Eq for Declaration {}
+
+checked_str!(
+	/// An experiment's key: `[a-z0-9_]{1,64}`.
+	pub struct ExperimentKey,
+	pattern = LIMITS.key,
+	example = "hero_layout",
+	refused = "not an experiment key, 1–64 of [a-z0-9_]",
+	|s| (1..=64).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+);
+
+checked_str!(
+	/// A variant's name: `[a-z0-9_-]{1,32}`, what `@evinvest/experiments` takes.
+	pub struct Variant,
+	pattern = LIMITS.variant,
+	example = "control",
+	refused = "not a variant, 1–32 of [a-z0-9_-]",
+	|s| (1..=32).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
+);
+
+/// Weights a landing takes for `variants` variants (`@evinvest/experiments`' `validWeights`,
+/// `contracts/vectors/overrides.json`): as many, each a finite number ≥ 0, and their sum > 0.
+pub fn weights_ok(weights: &[f64], variants: usize) -> bool {
+	weights.len() == variants && weights.iter().all(|w| w.is_finite() && *w >= 0.0) && weights.iter().sum::<f64>() > 0.0
+}
+
+/// A holdout a landing takes (`validHoldout`): in [0, 1).
+pub fn holdout_ok(h: f64) -> bool {
+	h.is_finite() && (0.0..1.0).contains(&h)
 }
 
 /// A whole declaration: at most `max_experiments`, each key once.
@@ -158,13 +163,6 @@ pub struct Patch {
 	pub weights: Field<Vec<f64>>,
 	pub holdout: Field<f64>,
 }
-
-// As for `Declaration`: a set weight or holdout is finite.
-impl Eq for Patch {}
-
-/// The fields a patch may put back, as the event names them.
-pub const RESETTABLE: [&str; 3] = ["enabled", "weights", "holdout"];
-
 impl Patch {
 	/// Checked on its own: a set field well-formed (weights 2–32 of them, a holdout in [0, 1)),
 	/// no field both set and put back. Whether the weights fit the variants is the declaration's
@@ -195,18 +193,8 @@ impl Patch {
 	}
 }
 
-/// One field of a patch from what the event says of it.
-fn field<T>(set: Option<T>, name: &str, reset: &[String]) -> Result<Field<T>, Invalid> {
-	match (set, reset.iter().any(|r| r == name)) {
-		(Some(_), true) => Err(Invalid::new(format!("properties.{name} is both set and reset"))),
-		(Some(v), false) => Ok(Field::Set(v)),
-		(None, true) => Ok(Field::Reset),
-		(None, false) => Ok(Field::Keep),
-	}
-}
-
-/// The longest label of who changed an experiment.
-pub const MAX_LABEL: usize = 320;
+// As for `Declaration`: a set weight or holdout is finite.
+impl Eq for Patch {}
 
 /// Who changed an experiment, as the screens show them: the admin's email, or their concierge id
 /// when concierge gave none (`place::Editor::label`, as a place's or a price list's history
@@ -230,7 +218,6 @@ pub struct Override {
 	pub changed_by: String,
 	pub changed_at: Timestamp,
 }
-
 impl Override {
 	fn is_empty(&self) -> bool {
 		self.enabled.is_none() && self.weights.is_none() && self.holdout.is_none()
@@ -262,7 +249,6 @@ pub struct State {
 	/// Not in the brand's latest declaration: shown, not changed.
 	pub retired: bool,
 }
-
 impl State {
 	/// The fields of the override a landing takes, by the rules it applies them by.
 	pub fn valid_override(&self) -> (Option<bool>, Option<&[f64]>, Option<f64>) {
@@ -376,6 +362,16 @@ pub fn fold(events: &[(Timestamp, EventId, Happened)]) -> BTreeMap<ExperimentKey
 	states
 }
 
+/// One field of a patch from what the event says of it.
+fn field<T>(set: Option<T>, name: &str, reset: &[String]) -> Result<Field<T>, Invalid> {
+	match (set, reset.iter().any(|r| r == name)) {
+		(Some(_), true) => Err(Invalid::new(format!("properties.{name} is both set and reset"))),
+		(Some(v), false) => Ok(Field::Set(v)),
+		(None, true) => Ok(Field::Reset),
+		(None, false) => Ok(Field::Keep),
+	}
+}
+
 #[cfg(test)]
 mod tests {
 	use uuid::Uuid;
@@ -482,7 +478,8 @@ mod tests {
 		let forward = fold(&events);
 		events.reverse();
 		assert_eq!(fold(&events), forward);
-		assert!(forward["cta"].retired && !forward["hero"].retired);
+		assert!(forward["cta"].retired);
+		assert!(!forward["hero"].retired);
 		assert!(!forward["cta"].effective().enabled);
 		assert_eq!(forward["hero"].weights_changed_at, None, "the same weights declared again");
 	}

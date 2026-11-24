@@ -38,10 +38,6 @@ pub struct By<'a> {
 	pub user: Uuid,
 }
 
-fn settings_of(raw: Value, what: &str) -> eyre::Result<PlaceSettings> {
-	PlaceSettings::stored(raw).ok_or_else(|| eyre::eyre!("stored {what} is not a JSON object"))
-}
-
 pub async fn place(conn: &mut SqliteConnection, brand: &BrandId, slug: &LocationId) -> eyre::Result<StoredPlace> {
 	/// `withdrawn`, `gmb_id`, `settings`, `updated_at`, `updated_by`.
 	type Row = (bool, Option<i64>, Option<Json<Value>>, Option<i64>, Option<String>);
@@ -180,33 +176,6 @@ pub async fn insert_change(conn: &mut SqliteConnection, brand: &BrandId, slug: &
 	Ok(())
 }
 
-#[derive(sqlx::FromRow)]
-struct ChangeRow {
-	id: Uuid,
-	at: i64,
-	kind: String,
-	changed_by: String,
-	before: Json<Value>,
-	after: Json<Value>,
-	reverts: Option<Uuid>,
-}
-
-impl TryFrom<ChangeRow> for Change {
-	type Error = eyre::Report;
-
-	fn try_from(r: ChangeRow) -> eyre::Result<Self> {
-		Ok(Self {
-			id: r.id,
-			at: from_db(r.at)?,
-			kind: ChangeKind::parse(&r.kind).ok_or_else(|| eyre::eyre!("stored change kind {:?}", r.kind))?,
-			by: r.changed_by,
-			before: settings_of(r.before.0, "settings before a change")?,
-			after: settings_of(r.after.0, "settings after a change")?,
-			reverts: r.reverts,
-		})
-	}
-}
-
 /// A place's changes, newest first. Two in the same microsecond go by insertion order
 /// (`rowid`): their ids, UUIDv7 with random low bits, do not order within one.
 pub async fn changes(conn: &mut SqliteConnection, brand: &BrandId, slug: &LocationId) -> eyre::Result<Vec<Change>> {
@@ -235,4 +204,35 @@ pub async fn change(conn: &mut SqliteConnection, brand: &BrandId, slug: &Locatio
 	.await
 	.wrap_err("reading a place's change")?;
 	row.map(Change::try_from).transpose()
+}
+
+fn settings_of(raw: Value, what: &str) -> eyre::Result<PlaceSettings> {
+	PlaceSettings::stored(raw).ok_or_else(|| eyre::eyre!("stored {what} is not a JSON object"))
+}
+
+#[derive(sqlx::FromRow)]
+struct ChangeRow {
+	id: Uuid,
+	at: i64,
+	kind: String,
+	changed_by: String,
+	before: Json<Value>,
+	after: Json<Value>,
+	reverts: Option<Uuid>,
+}
+
+impl TryFrom<ChangeRow> for Change {
+	type Error = eyre::Report;
+
+	fn try_from(r: ChangeRow) -> eyre::Result<Self> {
+		Ok(Self {
+			id: r.id,
+			at: from_db(r.at)?,
+			kind: ChangeKind::parse(&r.kind).ok_or_else(|| eyre::eyre!("stored change kind {:?}", r.kind))?,
+			by: r.changed_by,
+			before: settings_of(r.before.0, "settings before a change")?,
+			after: settings_of(r.after.0, "settings after a change")?,
+			reverts: r.reverts,
+		})
+	}
 }

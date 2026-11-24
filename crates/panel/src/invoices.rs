@@ -30,6 +30,24 @@ use crate::{
 	store::invoices as db,
 };
 
+/// The most invoices the list returns.
+pub const LIST_LIMIT: i64 = 500;
+
+/// Money events asked per pull, and the pulls one pass may make before it waits for the next.
+pub const PULL_LIMIT: u32 = 200;
+const PULLS_PER_PASS: u32 = 20;
+/// banking's ScopeLedger, as far as the panel's invoices need it.
+pub trait Ledger: Sync {
+	/// Opens the scope account invoices pay into ([`rules::ACCOUNT_LABEL`]); a repeat is a no-op.
+	/// Called before every invoice is issued: an adapter may answer from memory once it has
+	/// succeeded.
+	fn open_account(&self) -> impl Future<Output = Result<(), LedgerError>> + Send;
+	fn create_invoice(&self, request: &IssueRequest) -> impl Future<Output = Result<Issued, LedgerError>> + Send;
+	fn get_invoice(&self, invoice_id: &str) -> impl Future<Output = Result<Issued, LedgerError>> + Send;
+	/// The scope's money events after `after_position`, oldest first, at most `limit`.
+	fn pull(&self, after_position: i64, limit: u32) -> impl Future<Output = Result<EventPage, LedgerError>> + Send;
+}
+
 /// What an operator asks for.
 #[derive(Clone, Debug)]
 pub struct NewInvoice {
@@ -108,18 +126,6 @@ pub enum LedgerError {
 	Protocol(String),
 }
 
-/// banking's ScopeLedger, as far as the panel's invoices need it.
-pub trait Ledger: Sync {
-	/// Opens the scope account invoices pay into ([`rules::ACCOUNT_LABEL`]); a repeat is a no-op.
-	/// Called before every invoice is issued: an adapter may answer from memory once it has
-	/// succeeded.
-	fn open_account(&self) -> impl Future<Output = Result<(), LedgerError>> + Send;
-	fn create_invoice(&self, request: &IssueRequest) -> impl Future<Output = Result<Issued, LedgerError>> + Send;
-	fn get_invoice(&self, invoice_id: &str) -> impl Future<Output = Result<Issued, LedgerError>> + Send;
-	/// The scope's money events after `after_position`, oldest first, at most `limit`.
-	fn pull(&self, after_position: i64, limit: u32) -> impl Future<Output = Result<EventPage, LedgerError>> + Send;
-}
-
 /// Why an invoice request failed.
 #[derive(Debug, thiserror::Error)]
 pub enum InvoiceError {
@@ -134,12 +140,6 @@ pub enum InvoiceError {
 	#[error(transparent)]
 	Internal(#[from] eyre::Report),
 }
-
-/// The most invoices the list returns.
-pub const LIST_LIMIT: i64 = 500;
-/// Money events asked per pull, and the pulls one pass may make before it waits for the next.
-pub const PULL_LIMIT: u32 = 200;
-const PULLS_PER_PASS: u32 = 20;
 
 /// What one pass of [`Panel::confirm_invoices`] did.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]

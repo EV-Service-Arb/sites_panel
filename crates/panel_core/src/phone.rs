@@ -6,30 +6,6 @@
 /// The national number's length, after the country code, for the plans read closely; any other plan keeps E.164's 8 to 15 digits.
 const NATIONAL_LENGTH: [(&str, usize, usize); 7] = [("1", 10, 10), ("32", 8, 9), ("34", 9, 9), ("39", 6, 11), ("41", 9, 9), ("44", 9, 10), ("49", 7, 13)];
 
-fn fits_plan(digits: &str) -> bool {
-	for code in [&digits[..1], &digits[..2.min(digits.len())]] {
-		if let Some((_, min, max)) = NATIONAL_LENGTH.iter().find(|(c, ..)| *c == code) {
-			let national = digits.len() - code.len();
-			return (*min..=*max).contains(&national);
-		}
-	}
-	true
-}
-
-/// The characters a phone number may be typed with, as ASCII.
-fn fold(c: char) -> char {
-	match c {
-		'\u{FF10}'..='\u{FF19}' => char::from(b'0' + (c as u32 - 0xff10) as u8),
-		'\u{FF0B}' => '+',
-		c if c.is_whitespace() => ' ',
-		c => c,
-	}
-}
-
-fn all_digits(s: &str) -> bool {
-	!s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())
-}
-
 /// E.164 when `raw` is a number someone can be reached on, otherwise `None`: French numbers
 /// in every way they are typed (`06 12 34 56 78`, `+33 (0)6 …`, `0033 6 …`, `6 12 34 56 78`)
 /// become `+33612345678`; any other plausible international number is compacted; a run of
@@ -59,4 +35,28 @@ pub fn normalize(raw: &str) -> Option<String> {
 		return None;
 	}
 	Some(e164)
+}
+
+fn fits_plan(digits: &str) -> bool {
+	for code in [&digits[..1], &digits[..2.min(digits.len())]] {
+		if let Some((_, min, max)) = NATIONAL_LENGTH.iter().find(|(c, ..)| *c == code) {
+			let national = digits.len() - code.len();
+			return (*min..=*max).contains(&national);
+		}
+	}
+	true
+}
+
+/// The characters a phone number may be typed with, as ASCII.
+fn fold(c: char) -> char {
+	match c {
+		'\u{FF10}'..='\u{FF19}' => char::from(b'0' + (c as u32 - 0xff10) as u8),
+		'\u{FF0B}' => '+',
+		c if c.is_whitespace() => ' ',
+		c => c,
+	}
+}
+
+fn all_digits(s: &str) -> bool {
+	!s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())
 }

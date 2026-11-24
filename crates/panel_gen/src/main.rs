@@ -22,6 +22,12 @@ use panel_core::{
 use sa_auth::{Hop, SourceKind};
 use strum::VariantArray;
 
+fn main() {
+	let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+	contract(&root.join("ts/sites-contract/src/generated"));
+	frontend(&root.join("frontend/src"));
+}
+
 /// `export const NAME = [...] as const;`: the words of a vocabulary whose type ts-rs declares.
 fn words(name: &'static str, items: impl IntoIterator<Item = &'static str>) -> Ts {
 	Ts::Value {
@@ -35,12 +41,6 @@ fn value(name: &'static str, v: impl serde::Serialize) -> Ts {
 		name,
 		value: serde_json::to_value(v).expect("a constant is plain data"),
 	}
-}
-
-fn main() {
-	let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-	contract(&root.join("ts/sites-contract/src/generated"));
-	frontend(&root.join("frontend/src"));
 }
 
 /// Each constant a module of its own, the types one module (erased), and an index of them:

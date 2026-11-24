@@ -58,6 +58,20 @@ pub const SYNC_LEASE: SignedDuration = SignedDuration::from_mins(5);
 /// A failed pull is tried again after this long.
 pub const SYNC_RETRY: SignedDuration = SignedDuration::from_mins(1);
 
+/// A provider that tells the panel of its bookings (`POST /api/hooks/booking/{provider}/{brand}`):
+/// checks a request is the provider's, and reads it as booking events.
+pub trait PushSource: Send + Sync + 'static {
+	fn provider(&self) -> Provider;
+	fn verify(&self, request: &PushRequest<'_>) -> Result<Vec<BookingEvent>, PushError>;
+}
+
+/// A provider the panel asks for its bookings (a calendar without webhooks).
+pub trait PullSource: Sync {
+	fn provider(&self) -> Provider;
+	/// The bookings changed since `cursor`; everything recent when `None`.
+	fn pull(&self, brand: &BrandId, cursor: Option<&str>, now: Timestamp) -> impl Future<Output = Result<Pulled, PullError>> + Send;
+}
+
 // ── the providers' seam ─────────────────────────────────────────────────────────────────
 
 /// A provider's webhook, as it arrived: the brand of its route, its headers (names
@@ -86,13 +100,6 @@ pub enum PushError {
 	/// Signed, and not a body the adapter can read.
 	#[error("{0}")]
 	BadRequest(String),
-}
-
-/// A provider that tells the panel of its bookings (`POST /api/hooks/booking/{provider}/{brand}`):
-/// checks a request is the provider's, and reads it as booking events.
-pub trait PushSource: Send + Sync + 'static {
-	fn provider(&self) -> Provider;
-	fn verify(&self, request: &PushRequest<'_>) -> Result<Vec<BookingEvent>, PushError>;
 }
 
 /// The push providers the server answers for; any other is a 404.
@@ -133,13 +140,6 @@ pub enum PullError {
 	CursorExpired,
 	#[error(transparent)]
 	Failed(#[from] eyre::Report),
-}
-
-/// A provider the panel asks for its bookings (a calendar without webhooks).
-pub trait PullSource: Sync {
-	fn provider(&self) -> Provider;
-	/// The bookings changed since `cursor`; everything recent when `None`.
-	fn pull(&self, brand: &BrandId, cursor: Option<&str>, now: Timestamp) -> impl Future<Output = Result<Pulled, PullError>> + Send;
 }
 
 /// What journaling a provider's events did.
@@ -184,6 +184,15 @@ pub enum SlotAction {
 		end_at: Option<String>,
 	},
 	Clear,
+}
+
+/// A brand's Google Calendar, as its owner consented to it: which calendar, and the refresh
+/// token that reads it.
+pub struct GoogleConsent {
+	pub brand: BrandId,
+	/// `primary`, or a calendar the owner shares.
+	pub calendar_id: String,
+	pub refresh_token: zeroize::Zeroizing<String>,
 }
 
 fn conflict(status: BookingStatus, action: OperatorAction) -> ActionError {
@@ -457,38 +466,7 @@ impl Panel {
 		}
 		Ok(out)
 	}
-}
 
-/// The attendee as the journal seals it: only what the provider gave.
-fn contact_pii(c: &Contact) -> Map<String, Value> {
-	let mut m = Map::new();
-	for (k, v) in [("name", &c.name), ("email", &c.email), ("phone", &c.phone)] {
-		if let Some(v) = v {
-			m.insert(k.to_owned(), json!(v));
-		}
-	}
-	m
-}
-
-/// A brand's Google Calendar, as its owner consented to it: which calendar, and the refresh
-/// token that reads it.
-pub struct GoogleConsent {
-	pub brand: BrandId,
-	/// `primary`, or a calendar the owner shares.
-	pub calendar_id: String,
-	pub refresh_token: zeroize::Zeroizing<String>,
-}
-
-impl std::fmt::Debug for GoogleConsent {
-	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-		f.debug_struct("GoogleConsent")
-			.field("brand", &self.brand)
-			.field("calendar_id", &self.calendar_id)
-			.finish_non_exhaustive()
-	}
-}
-
-impl Panel {
 	/// Keeps a brand's consent, its token sealed under the data key at once; it replaces the one
 	/// before, and the next pull reads with it.
 	pub async fn connect_google_calendar(&self, by: &panel_core::place::Editor, consent: &GoogleConsent, now: Timestamp) -> eyre::Result<()> {
@@ -527,5 +505,25 @@ impl Panel {
 				})
 			})
 			.collect()
+	}
+}
+
+/// The attendee as the journal seals it: only what the provider gave.
+fn contact_pii(c: &Contact) -> Map<String, Value> {
+	let mut m = Map::new();
+	for (k, v) in [("name", &c.name), ("email", &c.email), ("phone", &c.phone)] {
+		if let Some(v) = v {
+			m.insert(k.to_owned(), json!(v));
+		}
+	}
+	m
+}
+
+impl std::fmt::Debug for GoogleConsent {
+	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+		f.debug_struct("GoogleConsent")
+			.field("brand", &self.brand)
+			.field("calendar_id", &self.calendar_id)
+			.finish_non_exhaustive()
 	}
 }

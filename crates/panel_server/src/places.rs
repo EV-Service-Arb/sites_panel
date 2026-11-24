@@ -43,23 +43,11 @@ use crate::{
 	http::ApiRoute,
 };
 
-pub(crate) fn routes() -> Vec<ApiRoute> {
-	use Method as M;
-	let work = Gate::USER.needs(Work::Read);
-	let edit = Gate::USER.needs(Places::Edit);
-	vec![
-		ApiRoute::new(M::GET, "/places/{brand}/{slug}/settings", work, place_settings),
-		ApiRoute::new(M::GET, "/places/{brand}/{slug}/settings/history", work, place_history),
-		ApiRoute::new(M::POST, "/places", edit, register_place),
-		ApiRoute::new(M::PUT, "/places/{brand}/{slug}/settings", edit, set_place_settings),
-		ApiRoute::new(M::POST, "/places/{brand}/{slug}/settings/revert/{id}", edit, revert_place_settings),
-		ApiRoute::new(M::POST, "/places/{brand}/{slug}/withdraw", edit, withdraw_place),
-		ApiRoute::new(M::POST, "/places/{brand}/{slug}/restore", edit, restore_place),
-		ApiRoute::new(M::PUT, "/places/{brand}/{slug}/gmb", edit, link_gmb),
-		ApiRoute::new(M::GET, "/gmbs", work, gmbs),
-	]
-}
+/// The sites' reads at once, places, pricing and experiments together.
+const INTERNAL_CONCURRENT: usize = 32;
 
+/// a site gives up after 3 s.
+const INTERNAL_TIMEOUT: Duration = Duration::from_secs(3);
 /// The sites' reads — a place's settings, a brand's pricing and experiments. Bounded like ingest, with one budget for both (the same sites call both);
 /// a site answered 503 serves its baked place, so shedding costs a site nothing. The pricing
 /// route is answered `{}` instead of a 503: its contract has no 5xx.
@@ -86,10 +74,22 @@ pub fn internal() -> Router<Panel> {
 		.route("/brands/{brand}/experiments", get(crate::experiments::live).layer(experiments))
 }
 
-/// The sites' reads at once, places, pricing and experiments together.
-const INTERNAL_CONCURRENT: usize = 32;
-/// a site gives up after 3 s.
-const INTERNAL_TIMEOUT: Duration = Duration::from_secs(3);
+pub(crate) fn routes() -> Vec<ApiRoute> {
+	use Method as M;
+	let work = Gate::USER.needs(Work::Read);
+	let edit = Gate::USER.needs(Places::Edit);
+	vec![
+		ApiRoute::new(M::GET, "/places/{brand}/{slug}/settings", work, place_settings),
+		ApiRoute::new(M::GET, "/places/{brand}/{slug}/settings/history", work, place_history),
+		ApiRoute::new(M::POST, "/places", edit, register_place),
+		ApiRoute::new(M::PUT, "/places/{brand}/{slug}/settings", edit, set_place_settings),
+		ApiRoute::new(M::POST, "/places/{brand}/{slug}/settings/revert/{id}", edit, revert_place_settings),
+		ApiRoute::new(M::POST, "/places/{brand}/{slug}/withdraw", edit, withdraw_place),
+		ApiRoute::new(M::POST, "/places/{brand}/{slug}/restore", edit, restore_place),
+		ApiRoute::new(M::PUT, "/places/{brand}/{slug}/gmb", edit, link_gmb),
+		ApiRoute::new(M::GET, "/gmbs", work, gmbs),
+	]
+}
 
 impl Refuses<PlaceError> for Code {
 	fn refusal(e: PlaceError) -> Refusal<Self> {

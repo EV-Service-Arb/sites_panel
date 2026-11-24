@@ -7,7 +7,7 @@
 //! [`Code`]. JSON objects are read into sorted maps here, in insertion order in TS, so when a
 //! model has several problems the first one named may differ — never which there are.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use sa_core::Invalid;
 use serde::{Serialize, Serializer};
@@ -25,6 +25,28 @@ pub const CURRENCY: &str = "EUR";
 pub const DEFAULT_LOCALES: [&str; 2] = ["fr", "en"];
 /// More than any site will speak; a bound, not a plan.
 pub const MAX_LOCALES: usize = 8;
+
+pub const LIMITS: Limits = Limits {
+	max_label: 120,
+	max_inputs: 32,
+	max_options: 32,
+	max_needs: 64,
+	max_need_inputs: 12,
+	max_price_cents: 100_000_000,
+	max_multiply_bp: 100_000,
+	max_discount_bp: 10_000,
+	slug: "^[a-z0-9_-]{1,40}$",
+	locale: "^[a-z]{2}(-[A-Z]{2})?$",
+};
+
+/// 10 000 basis points: ×1.
+const BP: i64 = 10_000;
+
+/// A label per locale (`{fr: "Studio", en: "Studio"}`); the page picks its own.
+pub type Labels = BTreeMap<String, String>;
+
+/// The answers to an estimate's inputs: input id → option id.
+pub type PricingInputs = BTreeMap<String, String>;
 
 /// The model's limits. Every amount, and every step of the dearest combination, stays at or
 /// under `max_price_cents`, so each product fits a double exactly and an `i64` with room to
@@ -47,25 +69,6 @@ pub struct Limits {
 	/// A label's locale: `fr`, `en`, `fr-FR`.
 	pub locale: &'static str,
 }
-
-pub const LIMITS: Limits = Limits {
-	max_label: 120,
-	max_inputs: 32,
-	max_options: 32,
-	max_needs: 64,
-	max_need_inputs: 12,
-	max_price_cents: 100_000_000,
-	max_multiply_bp: 100_000,
-	max_discount_bp: 10_000,
-	slug: "^[a-z0-9_-]{1,40}$",
-	locale: "^[a-z]{2}(-[A-Z]{2})?$",
-};
-
-/// 10 000 basis points: ×1.
-const BP: i64 = 10_000;
-
-/// A label per locale (`{fr: "Studio", en: "Studio"}`); the page picks its own.
-pub type Labels = BTreeMap<String, String>;
 
 /// `format`, always [`FORMAT`]: a model of another is not one.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -147,35 +150,6 @@ pub enum PricingInput {
 	Multiply { id: String, labels: Labels, options: Vec<MultiplyOption> },
 	Discount { id: String, labels: Labels, options: Vec<DiscountOption> },
 }
-
-vocabulary! {
-	/// What an input's options do to the price.
-	pub enum InputKind, "add, multiply or discount" {
-		Add => "add",
-		Multiply => "multiply",
-		Discount => "discount",
-	}
-}
-
-impl InputKind {
-	/// The field an option of this kind carries its effect in.
-	pub fn effect_field(self) -> &'static str {
-		match self {
-			Self::Add => "addCents",
-			Self::Multiply => "multiplyBp",
-			Self::Discount => "discountBp",
-		}
-	}
-
-	fn effect_max(self) -> i64 {
-		match self {
-			Self::Add => LIMITS.max_price_cents,
-			Self::Multiply => LIMITS.max_multiply_bp,
-			Self::Discount => LIMITS.max_discount_bp,
-		}
-	}
-}
-
 impl PricingInput {
 	pub fn id(&self) -> &str {
 		match self {
@@ -227,6 +201,34 @@ impl PricingInput {
 	}
 }
 
+vocabulary! {
+	/// What an input's options do to the price.
+	pub enum InputKind, "add, multiply or discount" {
+		Add => "add",
+		Multiply => "multiply",
+		Discount => "discount",
+	}
+}
+
+impl InputKind {
+	/// The field an option of this kind carries its effect in.
+	pub fn effect_field(self) -> &'static str {
+		match self {
+			Self::Add => "addCents",
+			Self::Multiply => "multiplyBp",
+			Self::Discount => "discountBp",
+		}
+	}
+
+	fn effect_max(self) -> i64 {
+		match self {
+			Self::Add => LIMITS.max_price_cents,
+			Self::Multiply => LIMITS.max_multiply_bp,
+			Self::Discount => LIMITS.max_discount_bp,
+		}
+	}
+}
+
 /// How one need is priced.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, TS, schemars::JsonSchema)]
 #[serde(tag = "kind", rename_all = "lowercase", rename_all_fields = "camelCase")]
@@ -266,302 +268,6 @@ pub struct PricingModel {
 	/// By the brand's need slug; a need not here is a quote.
 	pub needs: BTreeMap<String, NeedPricing>,
 }
-
-/// The answers to an estimate's inputs: input id → option id.
-pub type PricingInputs = BTreeMap<String, String>;
-
-vocabulary! {
-	/// Why a model, or a part of it, is refused.
-	#[schemars(rename = "PricingCode")]
-	pub enum Code, "not a pricing problem code" {
-		Object => "object",
-		Missing => "missing",
-		UnknownField => "unknownField",
-		Format => "format",
-		Currency => "currency",
-		Date => "date",
-		Int => "int",
-		Slug => "slug",
-		Labels => "labels",
-		Locale => "locale",
-		Label => "label",
-		List => "list",
-		Duplicate => "duplicate",
-		Kind => "kind",
-		NeedKind => "needKind",
-		NoInput => "noInput",
-		Dearest => "dearest",
-		LabelMissing => "labelMissing",
-	}
-}
-
-/// One thing wrong with a model: where (`inputs[0].options[2].addCents`, `""` for the model
-/// itself), the code both checkers agree on, and why in words.
-#[derive(Clone, Debug, Eq, PartialEq, thiserror::Error)]
-#[error("{}: {why}", if path.is_empty() { "model" } else { path })]
-pub struct Problem {
-	pub path: String,
-	pub code: Code,
-	pub why: String,
-}
-
-fn at(path: &str, key: &str) -> String {
-	if path.is_empty() { key.to_owned() } else { format!("{path}.{key}") }
-}
-
-vocabulary! {
-	/// A part of a model a change names, in the model's order.
-	pub enum ModelPart, "not one of validFrom, general, inputs, needs" {
-		ValidFrom => "validFrom",
-		/// `roundToCents` and `minimumCents`.
-		General => "general",
-		Inputs => "inputs",
-		Needs => "needs",
-	}
-}
-
-impl ModelPart {
-	/// What `after` changed of `before`, both models in their wire shape; none for the same
-	/// model saved again.
-	pub fn changed(before: &Value, after: &Value) -> Vec<Self> {
-		fn of(m: &Value, part: ModelPart) -> [Option<&Value>; 2] {
-			match part {
-				ModelPart::ValidFrom => [m.get("validFrom"), None],
-				ModelPart::General => [m.get("roundToCents"), m.get("minimumCents")],
-				ModelPart::Inputs => [m.get("inputs"), None],
-				ModelPart::Needs => [m.get("needs"), None],
-			}
-		}
-		Self::ALL.into_iter().filter(|&part| of(before, part) != of(after, part)).collect()
-	}
-}
-
-checked_str!(
-	/// An input's, an option's or a need's id in a model, and so a lead's `estimate_inputs`' keys and
-	/// values: `^[a-z0-9_-]{1,40}$`.
-	pub struct InputId,
-	pattern = LIMITS.slug,
-	example = "bedrooms",
-	refused = "not a slug, [a-z0-9_-]{1,40}",
-	|s| (1..=40).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
-);
-
-checked_str!(
-	/// A label's locale: `fr`, `en`, `fr-FR`.
-	pub struct LocaleTag,
-	pattern = LIMITS.locale,
-	example = "fr",
-	refused = "not a locale like fr, en or fr-FR",
-	|s| {
-		let b = s.as_bytes();
-		let lang = |b: &[u8]| b.iter().all(u8::is_ascii_lowercase);
-		match b.len() {
-			2 => lang(b),
-			5 => lang(&b[..2]) && b[2] == b'-' && b[3..].iter().all(u8::is_ascii_uppercase),
-			_ => false,
-		}
-	}
-);
-
-/// `YYYY-MM-DD` of ASCII digits, and a day the (proleptic Gregorian) calendar has.
-pub fn is_date(s: &str) -> bool {
-	let b = s.as_bytes();
-	let digits = |r: std::ops::Range<usize>| b[r].iter().all(u8::is_ascii_digit);
-	if b.len() != 10 || b[4] != b'-' || b[7] != b'-' || !digits(0..4) || !digits(5..7) || !digits(8..10) {
-		return false;
-	}
-	let num = |r: std::ops::Range<usize>| b[r].iter().fold(0u32, |n, d| n * 10 + u32::from(d - b'0'));
-	let (year, month, day) = (num(0..4), num(5..7), num(8..10));
-	let leap = (year.is_multiple_of(4) && !year.is_multiple_of(100)) || year.is_multiple_of(400);
-	let days = match month {
-		1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
-		4 | 6 | 9 | 11 => 30,
-		2 if leap => 29,
-		2 => 28,
-		_ => return false,
-	};
-	(1..=days).contains(&day)
-}
-
-/// Text as JavaScript counts it: in UTF-16 code units.
-fn js_len(s: &str) -> usize {
-	s.encode_utf16().count()
-}
-
-#[derive(Default)]
-struct Check {
-	problems: Vec<Problem>,
-}
-
-impl Check {
-	fn fail(&mut self, path: impl Into<String>, code: Code, why: impl Into<String>) {
-		self.problems.push(Problem {
-			path: path.into(),
-			code,
-			why: why.into(),
-		});
-	}
-
-	/// Only these keys, all of them required.
-	fn keys(&mut self, path: &str, v: &Map<String, Value>, required: &[&str]) {
-		for key in required {
-			if !v.contains_key(*key) {
-				self.fail(at(path, key), Code::Missing, "missing");
-			}
-		}
-		for key in v.keys() {
-			if !required.contains(&key.as_str()) {
-				self.fail(at(path, key), Code::UnknownField, "unknown field");
-			}
-		}
-	}
-
-	fn int(&mut self, path: &str, v: Option<&Value>, min: i64, max: i64) -> i64 {
-		match v.and_then(safe_integer) {
-			Some(n) if (min..=max).contains(&n) => n,
-			_ => {
-				self.fail(path, Code::Int, format!("an integer from {min} to {max}"));
-				min
-			}
-		}
-	}
-
-	fn slug(&mut self, path: &str, v: Option<&Value>) -> String {
-		match v.and_then(Value::as_str) {
-			Some(s) if InputId::parse(s).is_ok() => s.to_owned(),
-			_ => {
-				self.fail(path, Code::Slug, "a slug, [a-z0-9_-]{1,40}");
-				String::new()
-			}
-		}
-	}
-
-	fn labels(&mut self, path: &str, v: Option<&Value>) -> Labels {
-		let Some(m) = v.and_then(Value::as_object).filter(|m| !m.is_empty()) else {
-			self.fail(path, Code::Labels, "an object of labels by locale, at least one");
-			return Labels::new();
-		};
-		let mut out = Labels::new();
-		for (locale, text) in m {
-			if LocaleTag::parse(locale).is_err() {
-				self.fail(at(path, locale), Code::Locale, "not a locale (fr, en, fr-FR)");
-				continue;
-			}
-			match text.as_str() {
-				Some(t) if !t.trim().is_empty() && js_len(t) <= LIMITS.max_label => {
-					out.insert(locale.clone(), t.to_owned());
-				}
-				_ => self.fail(at(path, locale), Code::Label, format!("a label of 1 to {} characters", LIMITS.max_label)),
-			}
-		}
-		out
-	}
-
-	fn list<'a>(&mut self, path: &str, v: Option<&'a Value>, min: usize, max: usize) -> &'a [Value] {
-		match v.and_then(Value::as_array) {
-			Some(a) if (min..=max).contains(&a.len()) => a,
-			_ => {
-				self.fail(path, Code::List, format!("a list of {min} to {max}"));
-				&[]
-			}
-		}
-	}
-
-	fn unique<'a>(&mut self, path: &str, ids: impl IntoIterator<Item = &'a str>) {
-		let mut seen = std::collections::BTreeSet::new();
-		if let Some(dup) = ids.into_iter().filter(|id| !id.is_empty()).find(|id| !seen.insert(*id)) {
-			self.fail(path, Code::Duplicate, format!("\"{dup}\" is listed twice"));
-		}
-	}
-
-	fn input(&mut self, path: &str, v: &Value) -> Option<PricingInput> {
-		let Some(v) = v.as_object() else {
-			self.fail(path, Code::Object, "an object");
-			return None;
-		};
-		self.keys(path, v, &["id", "kind", "labels", "options"]);
-		let id = self.slug(&at(path, "id"), v.get("id"));
-		let labels = self.labels(&at(path, "labels"), v.get("labels"));
-		let Some(kind) = v.get("kind").and_then(Value::as_str).and_then(|k| InputKind::parse(k).ok()) else {
-			self.fail(at(path, "kind"), Code::Kind, "add, multiply or discount");
-			return None;
-		};
-		let effect = kind.effect_field();
-		let mut options = Vec::new();
-		for (i, o) in self.list(&at(path, "options"), v.get("options"), 1, LIMITS.max_options).iter().enumerate() {
-			let there = format!("{path}.options[{i}]");
-			let Some(o) = o.as_object() else {
-				self.fail(&there, Code::Object, "an object");
-				options.push((String::new(), Labels::new(), 0));
-				continue;
-			};
-			self.keys(&there, o, &["id", "labels", effect]);
-			options.push((
-				self.slug(&at(&there, "id"), o.get("id")),
-				self.labels(&at(&there, "labels"), o.get("labels")),
-				self.int(&at(&there, effect), o.get(effect), 0, kind.effect_max()),
-			));
-		}
-		self.unique(&at(path, "options"), options.iter().map(|(id, ..)| id.as_str()));
-		Some(PricingInput::new(kind, id, labels, options))
-	}
-
-	fn need(&mut self, path: &str, v: &Value, inputs: &[PricingInput]) -> Option<NeedPricing> {
-		let Some(v) = v.as_object() else {
-			self.fail(path, Code::Object, "an object");
-			return None;
-		};
-		match v.get("kind").and_then(Value::as_str) {
-			Some("fixed") => {
-				self.keys(path, v, &["kind", "cents"]);
-				return Some(NeedPricing::Fixed {
-					cents: self.int(&at(path, "cents"), v.get("cents"), 0, LIMITS.max_price_cents),
-				});
-			}
-			Some("estimate") => {}
-			_ => {
-				self.fail(at(path, "kind"), Code::NeedKind, "estimate or fixed");
-				return None;
-			}
-		}
-		self.keys(path, v, &["kind", "baseCents", "inputs"]);
-		let base_cents = self.int(&at(path, "baseCents"), v.get("baseCents"), 0, LIMITS.max_price_cents);
-		let listed = self.list(&at(path, "inputs"), v.get("inputs"), 0, LIMITS.max_need_inputs);
-		let ids: Vec<String> = listed.iter().enumerate().map(|(i, id)| self.slug(&format!("{path}.inputs[{i}]"), Some(id))).collect();
-		self.unique(&at(path, "inputs"), ids.iter().map(String::as_str));
-		for (i, id) in ids.iter().enumerate() {
-			if !id.is_empty() && !inputs.iter().any(|input| input.id() == id) {
-				self.fail(format!("{path}.inputs[{i}]"), Code::NoInput, format!("no input \"{id}\""));
-			}
-		}
-		Some(NeedPricing::Estimate { base_cents, inputs: ids })
-	}
-
-	/// The dearest answer to every input — each effect only raises the price with its value,
-	/// and rounding half up is monotonic — walked step by step: if no step of it passes the
-	/// cap, no combination does.
-	fn dearest(&mut self, path: &str, base_cents: i64, asked: &[String], inputs: &[PricingInput]) {
-		let asked: Vec<&PricingInput> = asked.iter().filter_map(|id| inputs.iter().find(|i| i.id() == id)).collect();
-		let max = |i: &PricingInput| match i.kind() {
-			InputKind::Add | InputKind::Multiply => i.options().iter().map(|(.., effect)| *effect).max().expect("an input has an option at least"),
-			InputKind::Discount => 0,
-		};
-		let mut total = base_cents;
-		let mut over = total > LIMITS.max_price_cents;
-		for i in asked.iter().filter(|i| i.kind() == InputKind::Add) {
-			total += max(i);
-			over |= total > LIMITS.max_price_cents;
-		}
-		for i in asked.iter().filter(|i| i.kind() == InputKind::Multiply) {
-			total = mul_bp(total, max(i));
-			over |= total > LIMITS.max_price_cents;
-		}
-		if over {
-			self.fail(path, Code::Dearest, format!("its dearest combination passes {} cents", LIMITS.max_price_cents));
-		}
-	}
-}
-
 impl PricingModel {
 	/// The model `value` is, or every reason it is not one: taken whole or not at all, unknown
 	/// fields refused rather than ignored.
@@ -664,6 +370,61 @@ impl PricingModel {
 	}
 }
 
+vocabulary! {
+	/// Why a model, or a part of it, is refused.
+	#[schemars(rename = "PricingCode")]
+	pub enum Code, "not a pricing problem code" {
+		Object => "object",
+		Missing => "missing",
+		UnknownField => "unknownField",
+		Format => "format",
+		Currency => "currency",
+		Date => "date",
+		Int => "int",
+		Slug => "slug",
+		Labels => "labels",
+		Locale => "locale",
+		Label => "label",
+		List => "list",
+		Duplicate => "duplicate",
+		Kind => "kind",
+		NeedKind => "needKind",
+		NoInput => "noInput",
+		Dearest => "dearest",
+		LabelMissing => "labelMissing",
+	}
+}
+
+/// One thing wrong with a model: where (`inputs[0].options[2].addCents`, `""` for the model
+/// itself), the code both checkers agree on, and why in words.
+#[derive(Clone, Debug, Eq, PartialEq, thiserror::Error)]
+#[error("{}: {why}", if path.is_empty() { "model" } else { path })]
+pub struct Problem {
+	pub path: String,
+	pub code: Code,
+	pub why: String,
+}
+
+/// `YYYY-MM-DD` of ASCII digits, and a day the (proleptic Gregorian) calendar has.
+pub fn is_date(s: &str) -> bool {
+	let b = s.as_bytes();
+	let digits = |r: std::ops::Range<usize>| b[r].iter().all(u8::is_ascii_digit);
+	if b.len() != 10 || b[4] != b'-' || b[7] != b'-' || !digits(0..4) || !digits(5..7) || !digits(8..10) {
+		return false;
+	}
+	let num = |r: std::ops::Range<usize>| b[r].iter().fold(0u32, |n, d| n * 10 + u32::from(d - b'0'));
+	let (year, month, day) = (num(0..4), num(5..7), num(8..10));
+	let leap = (year.is_multiple_of(4) && !year.is_multiple_of(100)) || year.is_multiple_of(400);
+	let days = match month {
+		1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+		4 | 6 | 9 | 11 => 30,
+		2 if leap => 29,
+		2 => 28,
+		_ => return false,
+	};
+	(1..=days).contains(&day)
+}
+
 /// `cents × bp / 10 000`, rounded half up to the cent: `floor((cents × bp + 5 000) / 10 000)`.
 /// Every operand is non-negative in a checked model, so the floor is the integer division.
 pub fn mul_bp(cents: i64, bp: i64) -> i64 {
@@ -737,6 +498,243 @@ pub fn default_locales() -> Vec<String> {
 	DEFAULT_LOCALES.iter().map(|l| (*l).to_owned()).collect()
 }
 
+fn at(path: &str, key: &str) -> String {
+	if path.is_empty() { key.to_owned() } else { format!("{path}.{key}") }
+}
+
+vocabulary! {
+	/// A part of a model a change names, in the model's order.
+	pub enum ModelPart, "not one of validFrom, general, inputs, needs" {
+		ValidFrom => "validFrom",
+		/// `roundToCents` and `minimumCents`.
+		General => "general",
+		Inputs => "inputs",
+		Needs => "needs",
+	}
+}
+
+impl ModelPart {
+	/// What `after` changed of `before`, both models in their wire shape; none for the same
+	/// model saved again.
+	pub fn changed(before: &Value, after: &Value) -> Vec<Self> {
+		fn of(m: &Value, part: ModelPart) -> [Option<&Value>; 2] {
+			match part {
+				ModelPart::ValidFrom => [m.get("validFrom"), None],
+				ModelPart::General => [m.get("roundToCents"), m.get("minimumCents")],
+				ModelPart::Inputs => [m.get("inputs"), None],
+				ModelPart::Needs => [m.get("needs"), None],
+			}
+		}
+		Self::ALL.into_iter().filter(|&part| of(before, part) != of(after, part)).collect()
+	}
+}
+
+checked_str!(
+	/// An input's, an option's or a need's id in a model, and so a lead's `estimate_inputs`' keys and
+	/// values: `^[a-z0-9_-]{1,40}$`.
+	pub struct InputId,
+	pattern = LIMITS.slug,
+	example = "bedrooms",
+	refused = "not a slug, [a-z0-9_-]{1,40}",
+	|s| (1..=40).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
+);
+
+checked_str!(
+	/// A label's locale: `fr`, `en`, `fr-FR`.
+	pub struct LocaleTag,
+	pattern = LIMITS.locale,
+	example = "fr",
+	refused = "not a locale like fr, en or fr-FR",
+	|s| {
+		let b = s.as_bytes();
+		let lang = |b: &[u8]| b.iter().all(u8::is_ascii_lowercase);
+		match b.len() {
+			2 => lang(b),
+			5 => lang(&b[..2]) && b[2] == b'-' && b[3..].iter().all(u8::is_ascii_uppercase),
+			_ => false,
+		}
+	}
+);
+
+/// Text as JavaScript counts it: in UTF-16 code units.
+fn js_len(s: &str) -> usize {
+	s.encode_utf16().count()
+}
+
+#[derive(Default)]
+struct Check {
+	problems: Vec<Problem>,
+}
+
+impl Check {
+	fn fail(&mut self, path: impl Into<String>, code: Code, why: impl Into<String>) {
+		self.problems.push(Problem {
+			path: path.into(),
+			code,
+			why: why.into(),
+		});
+	}
+
+	/// Only these keys, all of them required.
+	fn keys(&mut self, path: &str, v: &Map<String, Value>, required: &[&str]) {
+		for key in required {
+			if !v.contains_key(*key) {
+				self.fail(at(path, key), Code::Missing, "missing");
+			}
+		}
+		for key in v.keys() {
+			if !required.contains(&key.as_str()) {
+				self.fail(at(path, key), Code::UnknownField, "unknown field");
+			}
+		}
+	}
+
+	fn int(&mut self, path: &str, v: Option<&Value>, min: i64, max: i64) -> i64 {
+		match v.and_then(safe_integer) {
+			Some(n) if (min..=max).contains(&n) => n,
+			_ => {
+				self.fail(path, Code::Int, format!("an integer from {min} to {max}"));
+				min
+			}
+		}
+	}
+
+	fn slug(&mut self, path: &str, v: Option<&Value>) -> String {
+		match v.and_then(Value::as_str) {
+			Some(s) if InputId::parse(s).is_ok() => s.to_owned(),
+			_ => {
+				self.fail(path, Code::Slug, "a slug, [a-z0-9_-]{1,40}");
+				String::new()
+			}
+		}
+	}
+
+	fn labels(&mut self, path: &str, v: Option<&Value>) -> Labels {
+		let Some(m) = v.and_then(Value::as_object).filter(|m| !m.is_empty()) else {
+			self.fail(path, Code::Labels, "an object of labels by locale, at least one");
+			return Labels::new();
+		};
+		let mut out = Labels::new();
+		for (locale, text) in m {
+			if LocaleTag::parse(locale).is_err() {
+				self.fail(at(path, locale), Code::Locale, "not a locale (fr, en, fr-FR)");
+				continue;
+			}
+			match text.as_str() {
+				Some(t) if !t.trim().is_empty() && js_len(t) <= LIMITS.max_label => {
+					out.insert(locale.clone(), t.to_owned());
+				}
+				_ => self.fail(at(path, locale), Code::Label, format!("a label of 1 to {} characters", LIMITS.max_label)),
+			}
+		}
+		out
+	}
+
+	fn list<'a>(&mut self, path: &str, v: Option<&'a Value>, min: usize, max: usize) -> &'a [Value] {
+		match v.and_then(Value::as_array) {
+			Some(a) if (min..=max).contains(&a.len()) => a,
+			_ => {
+				self.fail(path, Code::List, format!("a list of {min} to {max}"));
+				&[]
+			}
+		}
+	}
+
+	fn unique<'a>(&mut self, path: &str, ids: impl IntoIterator<Item = &'a str>) {
+		let mut seen = BTreeSet::new();
+		if let Some(dup) = ids.into_iter().filter(|id| !id.is_empty()).find(|id| !seen.insert(*id)) {
+			self.fail(path, Code::Duplicate, format!("\"{dup}\" is listed twice"));
+		}
+	}
+
+	fn input(&mut self, path: &str, v: &Value) -> Option<PricingInput> {
+		let Some(v) = v.as_object() else {
+			self.fail(path, Code::Object, "an object");
+			return None;
+		};
+		self.keys(path, v, &["id", "kind", "labels", "options"]);
+		let id = self.slug(&at(path, "id"), v.get("id"));
+		let labels = self.labels(&at(path, "labels"), v.get("labels"));
+		let Some(kind) = v.get("kind").and_then(Value::as_str).and_then(|k| InputKind::parse(k).ok()) else {
+			self.fail(at(path, "kind"), Code::Kind, "add, multiply or discount");
+			return None;
+		};
+		let effect = kind.effect_field();
+		let mut options = Vec::new();
+		for (i, o) in self.list(&at(path, "options"), v.get("options"), 1, LIMITS.max_options).iter().enumerate() {
+			let there = format!("{path}.options[{i}]");
+			let Some(o) = o.as_object() else {
+				self.fail(&there, Code::Object, "an object");
+				options.push((String::new(), Labels::new(), 0));
+				continue;
+			};
+			self.keys(&there, o, &["id", "labels", effect]);
+			options.push((
+				self.slug(&at(&there, "id"), o.get("id")),
+				self.labels(&at(&there, "labels"), o.get("labels")),
+				self.int(&at(&there, effect), o.get(effect), 0, kind.effect_max()),
+			));
+		}
+		self.unique(&at(path, "options"), options.iter().map(|(id, ..)| id.as_str()));
+		Some(PricingInput::new(kind, id, labels, options))
+	}
+
+	fn need(&mut self, path: &str, v: &Value, inputs: &[PricingInput]) -> Option<NeedPricing> {
+		let Some(v) = v.as_object() else {
+			self.fail(path, Code::Object, "an object");
+			return None;
+		};
+		match v.get("kind").and_then(Value::as_str) {
+			Some("fixed") => {
+				self.keys(path, v, &["kind", "cents"]);
+				return Some(NeedPricing::Fixed {
+					cents: self.int(&at(path, "cents"), v.get("cents"), 0, LIMITS.max_price_cents),
+				});
+			}
+			Some("estimate") => {}
+			_ => {
+				self.fail(at(path, "kind"), Code::NeedKind, "estimate or fixed");
+				return None;
+			}
+		}
+		self.keys(path, v, &["kind", "baseCents", "inputs"]);
+		let base_cents = self.int(&at(path, "baseCents"), v.get("baseCents"), 0, LIMITS.max_price_cents);
+		let listed = self.list(&at(path, "inputs"), v.get("inputs"), 0, LIMITS.max_need_inputs);
+		let ids: Vec<String> = listed.iter().enumerate().map(|(i, id)| self.slug(&format!("{path}.inputs[{i}]"), Some(id))).collect();
+		self.unique(&at(path, "inputs"), ids.iter().map(String::as_str));
+		for (i, id) in ids.iter().enumerate() {
+			if !id.is_empty() && !inputs.iter().any(|input| input.id() == id) {
+				self.fail(format!("{path}.inputs[{i}]"), Code::NoInput, format!("no input \"{id}\""));
+			}
+		}
+		Some(NeedPricing::Estimate { base_cents, inputs: ids })
+	}
+
+	/// The dearest answer to every input — each effect only raises the price with its value,
+	/// and rounding half up is monotonic — walked step by step: if no step of it passes the
+	/// cap, no combination does.
+	fn dearest(&mut self, path: &str, base_cents: i64, asked: &[String], inputs: &[PricingInput]) {
+		let asked: Vec<&PricingInput> = asked.iter().filter_map(|id| inputs.iter().find(|i| i.id() == id)).collect();
+		let max = |i: &PricingInput| match i.kind() {
+			InputKind::Add | InputKind::Multiply => i.options().iter().map(|(.., effect)| *effect).max().expect("an input has an option at least"),
+			InputKind::Discount => 0,
+		};
+		let mut total = base_cents;
+		let mut over = total > LIMITS.max_price_cents;
+		for i in asked.iter().filter(|i| i.kind() == InputKind::Add) {
+			total += max(i);
+			over |= total > LIMITS.max_price_cents;
+		}
+		for i in asked.iter().filter(|i| i.kind() == InputKind::Multiply) {
+			total = mul_bp(total, max(i));
+			over |= total > LIMITS.max_price_cents;
+		}
+		if over {
+			self.fail(path, Code::Dearest, format!("its dearest combination passes {} cents", LIMITS.max_price_cents));
+		}
+	}
+}
+
 #[cfg(test)]
 mod tests {
 	use serde_json::json;
@@ -764,9 +762,16 @@ mod tests {
 			assert!(!is_date(bad), "{bad}");
 		}
 		let slug = |s: &str| InputId::parse(s).is_ok();
-		assert!(slug("a-b_1") && !slug("A") && !slug("") && !slug(&"a".repeat(41)));
+		assert!(slug("a-b_1"));
+		assert!(!slug("A"));
+		assert!(!slug(""));
+		assert!(!slug(&"a".repeat(41)));
 		let locale = |s: &str| LocaleTag::parse(s).is_ok();
-		assert!(locale("fr") && locale("fr-FR") && !locale("FR") && !locale("fr-fr") && !locale("fra"));
+		assert!(locale("fr"));
+		assert!(locale("fr-FR"));
+		assert!(!locale("FR"));
+		assert!(!locale("fr-fr"));
+		assert!(!locale("fra"));
 		assert_eq!(parse_locales("fr,en".split(',')).unwrap(), ["fr", "en"]);
 		assert!(parse_locales(["fr", "fr"]).is_err());
 		assert!(parse_locales([]).is_err());

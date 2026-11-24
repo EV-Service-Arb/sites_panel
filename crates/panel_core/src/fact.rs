@@ -14,6 +14,18 @@ use crate::{
 	pricing::InputId,
 };
 
+pub const LIMITS: Limits = Limits {
+	analytics_id: "^[A-Za-z0-9._:-]{1,128}$",
+	message_ref: "^[A-Z]{2,4}-[0-9A-HJKMNP-TV-Z]{4,8}$",
+	max_estimate_inputs: MAX_ESTIMATE_INPUTS,
+};
+
+/// The most estimate inputs one lead may carry.
+pub const MAX_ESTIMATE_INPUTS: usize = 12;
+
+/// Free text a person typed: bounded, so a source cannot park a document in the journal.
+const MAX_TEXT: usize = 1000;
+
 /// ISO 4217 code: three uppercase letters.
 #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct Currency(String);
@@ -49,12 +61,6 @@ pub struct Limits {
 	/// `estimate_inputs`' pairs, at most.
 	pub max_estimate_inputs: usize,
 }
-
-pub const LIMITS: Limits = Limits {
-	analytics_id: "^[A-Za-z0-9._:-]{1,128}$",
-	message_ref: "^[A-Z]{2,4}-[0-9A-HJKMNP-TV-Z]{4,8}$",
-	max_estimate_inputs: MAX_ESTIMATE_INPUTS,
-};
 
 /// An amount in minor units (cents) of its currency.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -210,9 +216,6 @@ pub struct QuotedPrice {
 	pub valid_from: Date,
 }
 
-/// The most estimate inputs one lead may carry.
-pub const MAX_ESTIMATE_INPUTS: usize = 12;
-
 /// What a lead says of its flow and price. The default is a lead that says nothing of either:
 /// what every landing sent before the flows.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -266,64 +269,11 @@ impl LeadOffer {
 	}
 }
 
-/// `YYYY-MM-DD`, a real day: RFC 3339's full-date, nothing looser.
-fn rfc3339_date(raw: &str) -> Option<Date> {
-	let b = raw.as_bytes();
-	let shaped = b.len() == 10 && b[4] == b'-' && b[7] == b'-' && b.iter().enumerate().all(|(i, c)| i == 4 || i == 7 || c.is_ascii_digit());
-	shaped.then(|| raw.parse().ok()).flatten()
-}
-
-vocabulary! {
-	/// How the customer was reached.
-	pub enum ContactChannel, "properties.channel is not one of phone, whatsapp, email, telegram, other" {
-		Phone => "phone",
-		Whatsapp => "whatsapp",
-		Email => "email",
-		Telegram => "telegram",
-		Other => "other",
-	}
-}
-
-vocabulary! {
-	/// Why an operator says a lead was lost: the panel's words, kept few so the reports compare.
-	/// The registry takes any slug (`lead.lost` events journaled before the list).
-	pub enum LostReason, "reason is not one of too_expensive, no_answer, went_elsewhere, out_of_area, not_needed, spam, other" {
-		TooExpensive => "too_expensive",
-		NoAnswer => "no_answer",
-		WentElsewhere => "went_elsewhere",
-		OutOfArea => "out_of_area",
-		NotNeeded => "not_needed",
-		Spam => "spam",
-		Other => "other",
-	}
-}
-
-vocabulary! {
-	/// The channels an operator takes a lead in by hand: a call, or a conversation a customer
-	/// started on a messenger without the landing. A form and a callback are the landing's.
-	pub enum ManualChannel, "channel is not one of phone_inbound, whatsapp, telegram" {
-		PhoneInbound => "phone_inbound",
-		Whatsapp => "whatsapp",
-		Telegram => "telegram",
-	}
-}
-
-impl From<ManualChannel> for LeadChannel {
-	fn from(c: ManualChannel) -> Self {
-		match c {
-			ManualChannel::PhoneInbound => Self::PhoneInbound,
-			ManualChannel::Whatsapp => Self::Whatsapp,
-			ManualChannel::Telegram => Self::Telegram,
-		}
-	}
-}
-
 /// The `distinct_id` a landing's analytics beacon gave the visitor who sent a form: 1–128 of
 /// `[A-Za-z0-9._:-]` (a UUID from `crypto.randomUUID()`, or the beacon's fallback). A random
 /// id, not PII; PostHog knows the visit by it.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct AnalyticsId(String);
-
 impl AnalyticsId {
 	pub fn parse(raw: &str) -> Result<Self, Invalid> {
 		let ok = (1..=128).contains(&raw.len()) && raw.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b':' | b'-'));
@@ -336,18 +286,6 @@ impl AnalyticsId {
 
 	pub fn as_str(&self) -> &str {
 		&self.0
-	}
-}
-
-vocabulary! {
-	/// How a call ended, as the operator tells it. Only what a person can know without
-	/// telephony: no durations, no missed calls (spec §10.1).
-	pub enum CallOutcome, "properties.outcome is not one of answered, no_answer, wrong_number, later" {
-		Answered => "answered",
-		NoAnswer => "no_answer",
-		WrongNumber => "wrong_number",
-		/// The customer asked to be called back.
-		Later => "later",
 	}
 }
 
@@ -444,23 +382,6 @@ pub enum Fact {
 		external_ref: String,
 	},
 }
-
-/// An instant with its offset, `2026-10-06T14:30:00+02:00`: RFC 3339, nothing looser.
-pub fn instant(field: &str, raw: &str) -> Result<Timestamp, Invalid> {
-	// jiff takes a few spellings RFC 3339 does not (a space for the `T`); the `T` and a digit
-	// after the seconds' colon are what is asked for.
-	let shaped = raw.len() >= 20 && raw.as_bytes().get(10) == Some(&b'T');
-	shaped
-		.then(|| raw.parse::<Timestamp>().ok())
-		.flatten()
-		.ok_or_else(|| Invalid::new(format!("{field} is not an RFC 3339 instant like \"2026-10-06T14:30:00+02:00\"")))
-}
-
-/// `YYYY-MM-DD`, a real day.
-pub fn day(field: &str, raw: &str) -> Result<Date, Invalid> {
-	rfc3339_date(raw).ok_or_else(|| Invalid::new(format!("{field} is not a date like \"2026-10-06\"")))
-}
-
 impl Fact {
 	/// A slot: an end, if there is one, after its start.
 	pub fn slot(start: &str, end: Option<&str>) -> Result<(Timestamp, Option<Timestamp>), Invalid> {
@@ -487,12 +408,7 @@ impl Fact {
 		}
 		Ok((provider, external_ref.to_owned(), version.to_owned()))
 	}
-}
 
-/// Free text a person typed: bounded, so a source cannot park a document in the journal.
-const MAX_TEXT: usize = 1000;
-
-impl Fact {
 	/// `lead.quoted`: both or neither of amount and currency.
 	pub fn quote(amount: Option<i64>, currency: Option<&str>) -> Result<Option<Money>, Invalid> {
 		match (amount, currency) {
@@ -591,6 +507,22 @@ impl Fact {
 	}
 }
 
+/// An instant with its offset, `2026-10-06T14:30:00+02:00`: RFC 3339, nothing looser.
+pub fn instant(field: &str, raw: &str) -> Result<Timestamp, Invalid> {
+	// jiff takes a few spellings RFC 3339 does not (a space for the `T`); the `T` and a digit
+	// after the seconds' colon are what is asked for.
+	let shaped = raw.len() >= 20 && raw.as_bytes().get(10) == Some(&b'T');
+	shaped
+		.then(|| raw.parse::<Timestamp>().ok())
+		.flatten()
+		.ok_or_else(|| Invalid::new(format!("{field} is not an RFC 3339 instant like \"2026-10-06T14:30:00+02:00\"")))
+}
+
+/// `YYYY-MM-DD`, a real day.
+pub fn day(field: &str, raw: &str) -> Result<Date, Invalid> {
+	rfc3339_date(raw).ok_or_else(|| Invalid::new(format!("{field} is not a date like \"2026-10-06\"")))
+}
+
 /// Free text, trimmed; empty is none.
 pub fn bounded(field: &str, text: Option<String>) -> Result<Option<String>, Invalid> {
 	let Some(text) = text else { return Ok(None) };
@@ -599,6 +531,70 @@ pub fn bounded(field: &str, text: Option<String>) -> Result<Option<String>, Inva
 		return Err(Invalid::new(format!("{field} is longer than {MAX_TEXT} characters")));
 	}
 	Ok((!text.is_empty()).then(|| text.to_owned()))
+}
+
+/// `YYYY-MM-DD`, a real day: RFC 3339's full-date, nothing looser.
+fn rfc3339_date(raw: &str) -> Option<Date> {
+	let b = raw.as_bytes();
+	let shaped = b.len() == 10 && b[4] == b'-' && b[7] == b'-' && b.iter().enumerate().all(|(i, c)| i == 4 || i == 7 || c.is_ascii_digit());
+	shaped.then(|| raw.parse().ok()).flatten()
+}
+
+vocabulary! {
+	/// How the customer was reached.
+	pub enum ContactChannel, "properties.channel is not one of phone, whatsapp, email, telegram, other" {
+		Phone => "phone",
+		Whatsapp => "whatsapp",
+		Email => "email",
+		Telegram => "telegram",
+		Other => "other",
+	}
+}
+
+vocabulary! {
+	/// Why an operator says a lead was lost: the panel's words, kept few so the reports compare.
+	/// The registry takes any slug (`lead.lost` events journaled before the list).
+	pub enum LostReason, "reason is not one of too_expensive, no_answer, went_elsewhere, out_of_area, not_needed, spam, other" {
+		TooExpensive => "too_expensive",
+		NoAnswer => "no_answer",
+		WentElsewhere => "went_elsewhere",
+		OutOfArea => "out_of_area",
+		NotNeeded => "not_needed",
+		Spam => "spam",
+		Other => "other",
+	}
+}
+
+vocabulary! {
+	/// The channels an operator takes a lead in by hand: a call, or a conversation a customer
+	/// started on a messenger without the landing. A form and a callback are the landing's.
+	pub enum ManualChannel, "channel is not one of phone_inbound, whatsapp, telegram" {
+		PhoneInbound => "phone_inbound",
+		Whatsapp => "whatsapp",
+		Telegram => "telegram",
+	}
+}
+
+impl From<ManualChannel> for LeadChannel {
+	fn from(c: ManualChannel) -> Self {
+		match c {
+			ManualChannel::PhoneInbound => Self::PhoneInbound,
+			ManualChannel::Whatsapp => Self::Whatsapp,
+			ManualChannel::Telegram => Self::Telegram,
+		}
+	}
+}
+
+vocabulary! {
+	/// How a call ended, as the operator tells it. Only what a person can know without
+	/// telephony: no durations, no missed calls (spec §10.1).
+	pub enum CallOutcome, "properties.outcome is not one of answered, no_answer, wrong_number, later" {
+		Answered => "answered",
+		NoAnswer => "no_answer",
+		WrongNumber => "wrong_number",
+		/// The customer asked to be called back.
+		Later => "later",
+	}
 }
 
 #[cfg(test)]

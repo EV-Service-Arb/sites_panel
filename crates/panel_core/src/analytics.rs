@@ -142,19 +142,19 @@ pub fn capture_of(e: &Recorded) -> Option<Capture> {
 	Some(Capture { event, properties: p })
 }
 
-/// Whole hours from `from` to the slot's `start`; negative when it was entered after the fact.
-/// The slot's weekday and part of the day would need the place's time zone, which a fact does
-/// not carry.
-fn lead_time_hours(start: Timestamp, from: Timestamp) -> i64 {
-	start.duration_since(from).as_hours()
-}
-
 /// Who the lead is in PostHog: the landing's analytics id, else one made of the lead.
 pub fn distinct_id(brand: &str, lead: &str, analytics_id: Option<&AnalyticsId>) -> String {
 	match analytics_id {
 		Some(id) => id.as_str().to_owned(),
 		None => format!("sa-lead:{brand}:{lead}"),
 	}
+}
+
+/// Whole hours from `from` to the slot's `start`; negative when it was entered after the fact.
+/// The slot's weekday and part of the day would need the place's time zone, which a fact does
+/// not carry.
+fn lead_time_hours(start: Timestamp, from: Timestamp) -> i64 {
+	start.duration_since(from).as_hours()
 }
 
 #[cfg(test)]
@@ -266,7 +266,9 @@ mod tests {
 		assert_eq!((c.properties["provider"].clone(), c.properties["match"].clone()), (json!("google_calendar"), json!("ref")));
 		assert_eq!(c.properties["lead_time_hours"], 48, "from when it was booked, not when the panel heard");
 		let dump = format!("{:?}", c.properties);
-		assert!(!dump.contains("evt-ref-secret") && !dump.contains("etag-rev-7") && !dump.contains("2026-10-08"), "{dump}");
+		assert!(!dump.contains("evt-ref-secret"), "{dump}");
+		assert!(!dump.contains("etag-rev-7"), "{dump}");
+		assert!(!dump.contains("2026-10-08"), "{dump}");
 
 		let mut heard = rec(created(Some(BookingMatch::Contact), None));
 		heard.occurred_at = "2026-10-07T21:00:00Z".parse().unwrap();

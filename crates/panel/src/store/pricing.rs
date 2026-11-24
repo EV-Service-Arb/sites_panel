@@ -12,6 +12,9 @@ use uuid::Uuid;
 
 use super::{from_db, places::By, to_db};
 
+/// `locales`, `model`, `updated_at`, `updated_by`.
+type Row = (Option<Json<Vec<String>>>, Option<Json<Value>>, Option<i64>, Option<String>);
+
 /// A brand's pricing as stored: its locales if ever set, and its model's row if ever written.
 #[derive(Clone, Debug, Default)]
 pub struct StoredPricing {
@@ -25,24 +28,6 @@ pub struct StoredModel {
 	pub model: Option<Value>,
 	pub updated_at: Timestamp,
 	pub updated_by: String,
-}
-
-/// `locales`, `model`, `updated_at`, `updated_by`.
-type Row = (Option<Json<Vec<String>>>, Option<Json<Value>>, Option<i64>, Option<String>);
-
-fn stored((locales, model, updated_at, updated_by): Row) -> eyre::Result<StoredPricing> {
-	let current = match (updated_at, updated_by) {
-		(Some(at), Some(by)) => Some(StoredModel {
-			model: model.map(|Json(m)| m),
-			updated_at: from_db(at)?,
-			updated_by: by,
-		}),
-		_ => None,
-	};
-	Ok(StoredPricing {
-		locales: locales.map(|Json(l)| l),
-		current,
-	})
 }
 
 pub async fn pricing(conn: &mut SqliteConnection, brand: &BrandId) -> eyre::Result<StoredPricing> {
@@ -176,4 +161,19 @@ pub async fn changes(conn: &mut SqliteConnection, brand: &BrandId, limit: u32) -
 			})
 		})
 		.collect()
+}
+
+fn stored((locales, model, updated_at, updated_by): Row) -> eyre::Result<StoredPricing> {
+	let current = match (updated_at, updated_by) {
+		(Some(at), Some(by)) => Some(StoredModel {
+			model: model.map(|Json(m)| m),
+			updated_at: from_db(at)?,
+			updated_by: by,
+		}),
+		_ => None,
+	};
+	Ok(StoredPricing {
+		locales: locales.map(|Json(l)| l),
+		current,
+	})
 }

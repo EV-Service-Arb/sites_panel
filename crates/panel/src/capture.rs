@@ -29,6 +29,11 @@ pub const MAX_BACKOFF: SignedDuration = SignedDuration::from_mins(15);
 /// A row still failing this long after it was queued is given up.
 pub const GIVE_UP_AFTER: SignedDuration = SignedDuration::from_hours(24 * 7);
 
+/// Where the events go: PostHog's capture API.
+pub trait Capturer {
+	fn send(&self, batch: &[Captured]) -> impl Future<Output = Result<(), SendError>> + Send;
+}
+
 /// One event as PostHog's batch endpoint takes it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Captured {
@@ -50,11 +55,6 @@ pub enum SendError {
 	/// PostHog will never take it as it is: another 4xx.
 	#[error("PostHog refused it: {0}")]
 	Refused(String),
-}
-
-/// Where the events go: PostHog's capture API.
-pub trait Capturer {
-	fn send(&self, batch: &[Captured]) -> impl Future<Output = Result<(), SendError>> + Send;
 }
 
 /// What a pass did.

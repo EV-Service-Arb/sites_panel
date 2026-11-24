@@ -12,6 +12,10 @@ use sa_auth::SourceKind;
 use sa_core::Invalid;
 use serde_json::{Value, json};
 
+const ACCEPTED: Outcome = Outcome::Accepted { unregistered: false };
+
+type OfferRow = (String, Option<String>, Option<i64>, Option<String>, Option<String>);
+
 fn now() -> Timestamp {
 	"2026-10-04T12:00:00Z".parse().unwrap()
 }
@@ -37,13 +41,9 @@ async fn ingest(panel: &Panel, events: &[Value]) -> Vec<Outcome> {
 	got.into_iter().map(|v| v.outcome).collect()
 }
 
-const ACCEPTED: Outcome = Outcome::Accepted { unregistered: false };
-
 fn rejected(why: &str) -> Outcome {
 	Outcome::Rejected(Invalid::new(why))
 }
-
-type OfferRow = (String, Option<String>, Option<i64>, Option<String>, Option<String>);
 
 async fn offers(pool: &sqlx::SqlitePool) -> Vec<OfferRow> {
 	sqlx::query_as("SELECT lead_id, flow, quoted_cents, pricing_valid_from, estimate_inputs FROM reporting_leads ORDER BY lead_id")

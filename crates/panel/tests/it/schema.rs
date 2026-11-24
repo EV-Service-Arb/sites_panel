@@ -2,6 +2,8 @@
 //! refuses what the code must never do: the journal is append-only. (On Postgres a runtime role's grants said so; SQLite has no roles, so the tables'
 //! triggers do.)
 
+use std::path::Path;
+
 use jiff::{SignedDuration, Timestamp};
 use panel::{
 	Outcome, Panel,
@@ -116,7 +118,7 @@ async fn telegram_roles_become_permissions_both_ways() {
 		"sa:work:read",
 	];
 	let db = TestDb::create().await;
-	let migrator = Migrator::new(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("migrations").as_path()).await.unwrap();
+	let migrator = Migrator::new(Path::new(env!("CARGO_MANIFEST_DIR")).join("migrations").as_path()).await.unwrap();
 	let pool = SqlitePoolOptions::new().max_connections(1).connect_with(panel::store::options(db.path())).await.unwrap();
 	migrator.run_to(PERMISSIONS - 1, &pool).await.unwrap();
 	let (ann, bob) = (uuid::Uuid::from_u128(1), uuid::Uuid::from_u128(2));
