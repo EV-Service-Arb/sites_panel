@@ -10,6 +10,18 @@ use uuid::Uuid;
 
 use super::{from_db, to_db};
 
+type LeadCandidateDb = (
+	Uuid,
+	String,
+	String,
+	Option<String>,
+	Option<i64>,
+	Option<Vec<u8>>,
+	Option<Vec<u8>>,
+	Option<String>,
+	Option<String>,
+);
+
 /// A lead's creation not yet fanned out for `rule`, with its sealed PII.
 #[derive(Clone, Debug)]
 pub struct LeadCandidate {
@@ -23,36 +35,6 @@ pub struct LeadCandidate {
 	pub entered_by: Option<Uuid>,
 	/// Why the landing's antispam doubted it; `None` for an ordinary lead.
 	pub suspect: Option<LeadSuspect>,
-}
-
-type LeadCandidateDb = (
-	Uuid,
-	String,
-	String,
-	Option<String>,
-	Option<i64>,
-	Option<Vec<u8>>,
-	Option<Vec<u8>>,
-	Option<String>,
-	Option<String>,
-);
-
-fn lead_candidate((event_id, brand_id, lead_id, location_id, created_at, pii, fp, entered_by, suspect): LeadCandidateDb) -> eyre::Result<LeadCandidate> {
-	Ok(LeadCandidate {
-		suspect: suspect
-			.as_deref()
-			.map(LeadSuspect::parse)
-			.transpose()
-			.wrap_err_with(|| format!("stored suspect mark of lead {brand_id}/{lead_id}"))?,
-		event_id,
-		brand_id,
-		lead_id,
-		location_id,
-		created_at: created_at.map(from_db).transpose()?,
-		pii: pii.zip(fp),
-		// A panel event's source id is the user's concierge id; anything else names no one.
-		entered_by: entered_by.and_then(|id| Uuid::parse_str(&id).ok()),
-	})
 }
 
 /// Leads whose creation (the one that counts: the first journaled) arrived at or after
@@ -140,7 +122,7 @@ pub async fn new_payments(conn: &mut SqliteConnection, since: Timestamp, limit: 
 /// Marks `(rule, event_id)` as fanned out; `false` when it already was (by another replica).
 pub async fn claim_fanout(conn: &mut SqliteConnection, rule: Rule, event_id: Uuid, now: Timestamp) -> eyre::Result<bool> {
 	let done = sqlx::query("INSERT INTO fanout (rule, event_id, fanned_at) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING")
-		.bind(rule.as_str())
+		.bind(rule.as_ref())
 		.bind(event_id)
 		.bind(to_db(now))
 		.execute(&mut *conn)
@@ -167,7 +149,7 @@ pub async fn append(conn: &mut SqliteConnection, n: &NewNote<'_>, now: Timestamp
 		"INSERT INTO notifications (rule, event_id, created_at, brand_id, lead_id, buttons, skip_user, texts_sealed, data_key_fp) \
 		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
 	)
-	.bind(n.rule.as_str())
+	.bind(n.rule.as_ref())
 	.bind(n.event_id)
 	.bind(to_db(now))
 	.bind(n.lead.map(|(b, _)| b))
@@ -189,6 +171,8 @@ pub struct StoredNote {
 	pub event_id: Uuid,
 	pub created_at: Timestamp,
 	pub lead: Option<(String, String)>,
+	/// The GMB whose landing the lead's place is, not withdrawn.
+	pub gmb: Option<i64>,
 	pub buttons: Vec<String>,
 	pub skip_user: Option<Uuid>,
 	pub texts_sealed: Vec<u8>,
@@ -197,10 +181,12 @@ pub struct StoredNote {
 
 /// The notes after `after`, oldest first, at most `limit`.
 pub async fn after(conn: &mut SqliteConnection, after: i64, limit: i64) -> eyre::Result<Vec<StoredNote>> {
-	type Row = (i64, String, Uuid, i64, Option<String>, Option<String>, Json<Vec<String>>, Option<Uuid>, Vec<u8>, Vec<u8>);
+	type Row = (i64, String, Uuid, i64, Option<String>, Option<String>, Json<Vec<String>>, Option<Uuid>, Vec<u8>, Vec<u8>, Option<i64>);
 	let rows: Vec<Row> = sqlx::query_as(
-		"SELECT seq, rule, event_id, created_at, brand_id, lead_id, buttons, skip_user, texts_sealed, data_key_fp \
-		 FROM notifications WHERE seq > $1 ORDER BY seq LIMIT $2",
+		"SELECT n.seq, n.rule, n.event_id, n.created_at, n.brand_id, n.lead_id, n.buttons, n.skip_user, n.texts_sealed, n.data_key_fp, p.gmb_id \
+		 FROM notifications n LEFT JOIN leads l ON l.brand_id = n.brand_id AND l.lead_id = n.lead_id \
+		 LEFT JOIN places p ON p.brand_id = l.brand_id AND p.location_id = l.location_id AND NOT p.withdrawn \
+		 WHERE n.seq > $1 ORDER BY n.seq LIMIT $2",
 	)
 	.bind(after)
 	.bind(limit)
@@ -208,13 +194,14 @@ pub async fn after(conn: &mut SqliteConnection, after: i64, limit: i64) -> eyre:
 	.await
 	.wrap_err("reading the notes")?;
 	rows.into_iter()
-		.map(|(seq, rule, event_id, created_at, brand, lead, Json(buttons), skip_user, texts_sealed, data_key_fp)| {
+		.map(|(seq, rule, event_id, created_at, brand, lead, Json(buttons), skip_user, texts_sealed, data_key_fp, gmb)| {
 			Ok(StoredNote {
 				seq,
 				rule,
 				event_id,
 				created_at: from_db(created_at)?,
 				lead: brand.zip(lead),
+				gmb,
 				buttons,
 				skip_user,
 				texts_sealed,
@@ -258,4 +245,22 @@ pub async fn received_by_key(conn: &mut SqliteConnection) -> eyre::Result<Vec<(S
 		.await
 		.wrap_err("reading each key's last receipt")?;
 	rows.into_iter().map(|(k, at)| Ok((k, from_db(at)?))).collect()
+}
+
+fn lead_candidate((event_id, brand_id, lead_id, location_id, created_at, pii, fp, entered_by, suspect): LeadCandidateDb) -> eyre::Result<LeadCandidate> {
+	Ok(LeadCandidate {
+		suspect: suspect
+			.as_deref()
+			.map(LeadSuspect::parse)
+			.transpose()
+			.wrap_err_with(|| format!("stored suspect mark of lead {brand_id}/{lead_id}"))?,
+		event_id,
+		brand_id,
+		lead_id,
+		location_id,
+		created_at: created_at.map(from_db).transpose()?,
+		pii: pii.zip(fp),
+		// A panel event's source id is the user's concierge id; anything else names no one.
+		entered_by: entered_by.and_then(|id| Uuid::parse_str(&id).ok()),
+	})
 }

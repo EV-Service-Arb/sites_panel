@@ -90,6 +90,11 @@ async fn a_new_lead_is_one_note_with_and_without_its_pii_and_its_buttons_call_ba
 			 "call": {"operation": "no_answer", "path": {"brand": "aquafix", "lead": "L-1"}, "body": null}, "leaves": ["take"]},
 		])
 	);
+	assert_eq!(
+		(note.get("tier"), note.get("gmbs"), &note["link"]),
+		(None, None, &json!("/sites/leads?lead=aquafix%2CL-1")),
+		"its form asked no urgency, its place is no GMB's landing"
+	);
 	assert_eq!(notes(&app, &conductor, body["next"].as_i64().unwrap()).await, json!({"notes": [], "next": body["next"]}));
 
 	// A press: the button's operation, resolved in the document as the conductor's catalog does,
@@ -166,6 +171,60 @@ async fn a_new_lead_is_one_note_with_and_without_its_pii_and_its_buttons_call_ba
 
 	let (status, _) = send(&app, &conductor, &As::Conductor, Method::GET, "/api/conductor/notifications?after=0&limit=501", None, &[]).await;
 	assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn a_lead_matters_as_soon_as_its_customer_needs_it_and_names_its_place_s_gmb() {
+	let db = TestDb::create().await;
+	let conductor = Conductor::new("k1");
+	let panel = panel(&db).await;
+	let app = app(panel.clone(), &conductor);
+	let admin = As::user(panel::testing::admin());
+	for (method, path, body) in [
+		(Method::POST, "/api/v1/places", json!({"brand": "aquafix", "slug": "royat"})),
+		(Method::PUT, "/api/v1/places/aquafix/royat/gmb", json!({"gmb_id": 7})),
+	] {
+		let (status, body) = send(&app, &conductor, &admin, method, path, Some(body), &[]).await;
+		assert!(status.is_success(), "{body}");
+	}
+	let now = Timestamp::now();
+	let lead = |id: &str, urgency: &str, suspect: bool| {
+		let mut e = site_lead(id, now);
+		e["pii"]["urgency"] = json!(urgency);
+		if suspect {
+			e["properties"]["suspect"] = json!("too_fast");
+		}
+		e
+	};
+	let leads = [
+		lead("L-1", "today", false),
+		lead("L-2", "week", false),
+		lead("L-3", "compare", false),
+		lead("L-4", "demain", false),
+		lead("L-5", "today", true),
+	];
+	panel
+		.ingest(&grant("aquafix-site", SourceKind::Site, &["aquafix"]), &batch("aquafix-site", &leads), now)
+		.await
+		.unwrap();
+	assert_eq!(panel.fan_out(now, Locale::En).await.unwrap(), 5);
+	let body = notes(&app, &conductor, 0).await;
+	let mut got: Vec<(&str, Option<&str>, &Value)> = body["notes"]
+		.as_array()
+		.unwrap()
+		.iter()
+		.map(|n| (n["link"].as_str().unwrap(), n["tier"].as_str(), &n["gmbs"]))
+		.collect();
+	got.sort_by_key(|(link, ..)| *link);
+	let gmbs = json!([7]);
+	let want = [
+		("/sites/leads?lead=aquafix%2CL-1", Some("urgent"), &gmbs),
+		("/sites/leads?lead=aquafix%2CL-2", Some("important"), &gmbs),
+		("/sites/leads?lead=aquafix%2CL-3", Some("info"), &gmbs),
+		("/sites/leads?lead=aquafix%2CL-4", None, &gmbs),
+		("/sites/leads?lead=aquafix%2CL-5", Some("info"), &gmbs),
+	];
+	assert_eq!(got, want);
 }
 
 /// The tables an `/api/v1` read's answer says it read.

@@ -14,7 +14,10 @@ use axum::{
 	response::Response,
 	routing::get,
 };
-use ev_lib::api::{Params, Refusal, op_id};
+use ev_lib::{
+	api::{Params, Refusal, op_id},
+	views::Views,
+};
 use jiff::Timestamp;
 use panel::{Panel, notifications::Notification};
 use panel_core::{
@@ -31,13 +34,31 @@ use sa_core::{
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::api::{self, ApiResult, Code, LeadPath};
+use crate::{
+	api::{self, ApiResult, Code, LeadPath, LeadsQuery},
+	views::View,
+};
+
+/// Where the conductor mounts our pages.
+const PAGES: &str = "/sites";
 
 /// The most notes one read answers.
 const MAX_NOTES: i64 = 500;
 
 /// The most brands [`InternalReads`] keeps; the sites are a handful.
 const MAX_READ_BRANDS: usize = 256;
+
+/// How often the fan-out looks for what is due.
+const FAN_OUT_EVERY: Duration = Duration::from_secs(2);
+
+/// The fan-out, every `FAN_OUT_EVERY` until `shutdown` (`serve`'s).
+pub async fn fan_out(panel: Panel, locale: Locale, shutdown: tokio::sync::watch::Receiver<bool>) {
+	crate::every(FAN_OUT_EVERY, shutdown, "the notifications' fan-out", || async {
+		panel.fan_out(jiff::Timestamp::now(), locale).await?;
+		Ok(())
+	})
+	.await;
+}
 
 #[derive(Clone, Copy)]
 pub(crate) enum InternalEndpoint {
@@ -164,18 +185,25 @@ fn button(b: SiteButton, lead: &LeadPath, locale: Locale) -> sa_alerts::Button {
 }
 
 fn note(n: &Notification, locale: Locale) -> ApiResult<Note> {
-	let buttons = match (&n.lead, n.buttons.as_slice()) {
-		(_, []) => Vec::new(),
-		(Some((brand, lead)), buttons) => {
+	let lead = match &n.lead {
+		Some((brand, lead)) => {
 			let stored = |e: sa_core::Invalid| eyre::eyre!("note {}'s lead {brand}/{lead}: {e}", n.seq);
-			let lead = LeadPath {
+			Some(LeadPath {
 				brand: BrandId::parse(brand).map_err(stored)?,
 				lead: LeadId::parse(lead).map_err(stored)?,
-			};
-			buttons.iter().map(|button| self::button(*button, &lead, locale)).collect()
+			})
 		}
-		(None, _) => return Err(Refusal::from(eyre::eyre!("note {} has buttons and no lead", n.seq))),
+		None if n.buttons.is_empty() => None,
+		None => return Err(Refusal::from(eyre::eyre!("note {} has buttons and no lead", n.seq))),
 	};
+	let buttons = lead.iter().flat_map(|lead| n.buttons.iter().map(|b| button(*b, lead, locale))).collect();
+	let link = lead.map(|lead| {
+		let view = View::Leads {
+			filter: LeadsQuery::default(),
+			lead: Some((lead.brand, lead.lead)),
+		};
+		format!("{PAGES}{}", view.href())
+	});
 	let note = Note {
 		seq: n.seq,
 		rule: n.rule,
@@ -185,8 +213,10 @@ fn note(n: &Notification, locale: Locale) -> ApiResult<Note> {
 		text_pii: n.text_pii.as_ref().map(text),
 		skip_user: n.skip_user,
 		buttons,
-		gmbs: Vec::new(),
+		gmbs: n.gmb.into_iter().collect(),
 		photo: None,
+		tier: n.tier,
+		link,
 	};
 	note.check(Service::Sites).map_err(|error| Refusal::from(eyre::Report::from(error)))?;
 	Ok(note)
@@ -224,16 +254,4 @@ async fn internal_reads(_: Conductor, State(r): State<Reads>) -> Json<feeds::Int
 		since: r.internal.since,
 		reads: last.iter().map(|(brand, reads)| (brand.as_str().to_owned(), reads.clone())).collect(),
 	})
-}
-
-/// How often the fan-out looks for what is due.
-const FAN_OUT_EVERY: Duration = Duration::from_secs(2);
-
-/// The fan-out, every `FAN_OUT_EVERY` until `shutdown` (`serve`'s).
-pub async fn fan_out(panel: Panel, locale: Locale, shutdown: tokio::sync::watch::Receiver<bool>) {
-	crate::every(FAN_OUT_EVERY, shutdown, "the notifications' fan-out", || async {
-		panel.fan_out(jiff::Timestamp::now(), locale).await?;
-		Ok(())
-	})
-	.await;
 }

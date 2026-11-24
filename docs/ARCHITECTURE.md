@@ -436,8 +436,8 @@ fan-out (2 s)    new leads (their counted creation ≤ 1 h old, still `created`;
                  one note to `notifications`
 GET /api/conductor/notifications?after=<seq>&limit=<1..500>
                  `sa_alerts::NotePage` {notes: [{seq, rule, event_id, created_at, text,
-                  text_pii | null, skip_user | null, buttons}], next}: the notes after `after`,
-                  oldest first, each passing `Note::check` against sites' feed
+                  text_pii | null, skip_user | null, buttons, gmbs, tier?, link?}], next}: the notes
+                  after `after`, oldest first, each passing `Note::check` against sites' feed
 ```
 
 - **`seq`** is AUTOINCREMENT under the one writer, so it grows in commit order and is never
@@ -450,12 +450,16 @@ GET /api/conductor/notifications?after=<seq>&limit=<1..500>
   digits and `+()-`, the message 3 500), and the name and need are `code` entities — so nothing
   is markup, no link is made of it, and no line of it can read as one of ours ("Взял: …").
   Both are sealed under `PANEL_DATA_KEY`, the rule and the event bound.
+- **`tier`**, a new lead's: what its customer answered (`urgency`, an extra of a landing's form:
+  `today` urgent, `week` important, `compare` and `later` info), a suspect one info; else the
+  rule's. **`link`**: the lead on our pages as the conductor mounts them, `/sites`. **`gmbs`**:
+  the one whose landing the lead's place is, read as the notes are.
 - **`skip_user`**: whoever typed the lead in, or set or closed the slot, knows of it already.
 - **Buttons** (lead notes): `{id, label, pressed, call: {operation, path, body}, leaves}`, the
   operation by its id in the table (`op_id`) and the path by its parameters (`{brand, lead}`).
   "Взял" is `move_lead {stage: contacted}`, "Не дозвонился" `no_answer`; the conductor resolves
   the operation in its catalog and calls it as the user who pressed, with `Idempotency-Key:
-  tg/<its outbox id>/<button id>`, so a press repeated records nothing twice. Labels in
+  alert/<its note>/<user>/<button id>`, so a press repeated records nothing twice. Labels in
   `TELEGRAM_LOCALE` (`ru`, `en`).
 
 ### Each key's last receipt

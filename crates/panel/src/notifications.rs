@@ -14,7 +14,7 @@ use panel_core::{
 	ids::LeadId,
 	notify::{BookingChange, LeadNote, Note, Rendered},
 };
-use sa_alerts::Rule;
+use sa_alerts::{Rule, Tier};
 use sa_core::{ids::BrandId, notify::Locale};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -64,8 +64,12 @@ pub struct Notification {
 	pub text_pii: Option<Rendered>,
 	/// Who did what the note tells (typed the lead in, set the slot): they know of it already.
 	pub skip_user: Option<Uuid>,
-	/// The lead its buttons act on, `(brand, lead)`.
+	/// The lead it is about, `(brand, lead)`.
 	pub lead: Option<(String, String)>,
+	/// The GMB whose landing that lead came to.
+	pub gmb: Option<i64>,
+	/// Its own, where it is not its rule's.
+	pub tier: Option<Tier>,
 	pub buttons: Vec<panel_core::notify::Button>,
 }
 
@@ -73,6 +77,7 @@ pub struct Notification {
 struct SealedTexts {
 	text: Plain,
 	text_pii: Option<Plain>,
+	tier: Option<Tier>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -112,6 +117,16 @@ fn text_field(pii: &Value, field: &str) -> Option<String> {
 	pii.get(field).and_then(Value::as_str).map(str::to_owned)
 }
 
+/// How soon the customer said they need it: the landings' extra `urgency`, where a form asked.
+fn urgency(pii: &Value) -> Option<Tier> {
+	match pii.get("urgency")?.as_str()? {
+		"today" => Some(Tier::Urgent),
+		"week" => Some(Tier::Important),
+		"compare" | "later" => Some(Tier::Info),
+		_ => None, // a landing's own answer: as a lead that said nothing
+	}
+}
+
 impl Panel {
 	/// Appends a note for what the rules say is due at `now`: new leads, overdue leads,
 	/// payments and bookings, each once. Safe on several processes at once: each candidate is
@@ -132,7 +147,11 @@ impl Panel {
 				})
 			};
 			let lead = Some((c.brand_id.as_str(), c.lead_id.as_str()));
-			appended += self.append(&mut conn, Rule::NewLead, c.event_id, lead, c.entered_by, note, now, locale).await?;
+			let tier = match c.suspect {
+				Some(_) => Some(Tier::Info),
+				None => self.lead_pii(c)?.as_ref().and_then(urgency),
+			};
+			appended += self.append(&mut conn, Rule::NewLead, c.event_id, lead, c.entered_by, note, tier, now, locale).await?;
 		}
 		for c in &overdue {
 			let waiting = c.created_at.map_or(CONTACT_SLA, |at| now.duration_since(at));
@@ -143,17 +162,18 @@ impl Panel {
 				})
 			};
 			let lead = Some((c.brand_id.as_str(), c.lead_id.as_str()));
-			appended += self.append(&mut conn, Rule::ContactOverdue, c.event_id, lead, None, note, now, locale).await?;
+			appended += self.append(&mut conn, Rule::ContactOverdue, c.event_id, lead, None, note, None, now, locale).await?;
 		}
 		for p in payments {
+			let lead = Some((p.brand_id.as_str(), p.lead_id.as_str()));
 			let note = Note::PaymentReceived {
-				brand: p.brand_id,
-				lead: p.lead_id,
+				brand: p.brand_id.clone(),
+				lead: p.lead_id.clone(),
 				billed: p.billed,
 				commission: p.commission,
 				currency: p.currency,
 			};
-			appended += self.append(&mut conn, Rule::PaymentReceived, p.event_id, None, None, |_| Ok(note.clone()), now, locale).await?;
+			appended += self.append(&mut conn, Rule::PaymentReceived, p.event_id, lead, None, |_| Ok(note.clone()), None, now, locale).await?;
 		}
 		for t in store::bookings::to_tell(&mut conn, now - BOOKING_WINDOW, BATCH).await? {
 			let change = match (t.kind.as_str(), t.moved) {
@@ -189,7 +209,7 @@ impl Panel {
 				})
 			};
 			let lead = candidate.as_ref().map(|c| (c.brand_id.as_str(), c.lead_id.as_str()));
-			appended += self.append(&mut conn, Rule::Booked, t.event_id, lead, t.by, note, now, locale).await?;
+			appended += self.append(&mut conn, Rule::Booked, t.event_id, lead, t.by, note, None, now, locale).await?;
 		}
 		Ok(appended)
 	}
@@ -205,6 +225,7 @@ impl Panel {
 		lead: Option<(&str, &str)>,
 		skip_user: Option<Uuid>,
 		note: impl Fn(bool) -> eyre::Result<Note>,
+		tier: Option<Tier>,
 		now: Timestamp,
 		locale: Locale,
 	) -> eyre::Result<usize> {
@@ -218,9 +239,10 @@ impl Panel {
 		let texts = SealedTexts {
 			text: Plain::from(&text),
 			text_pii: (with != text).then(|| Plain::from(&with)),
+			tier,
 		};
 		let plain = Zeroizing::new(serde_json::to_vec(&texts).wrap_err("serializing a note")?);
-		let sealed = self.key.seal(&note_aad(rule.as_str(), event), &plain)?;
+		let sealed = self.key.seal(&note_aad(rule.as_ref(), event), &plain)?;
 		db::append(
 			&mut tx,
 			&NewNote {
@@ -267,6 +289,8 @@ impl Panel {
 					text_pii: texts.text_pii.map(Into::into),
 					skip_user: n.skip_user,
 					lead: n.lead,
+					gmb: n.gmb,
+					tier: texts.tier,
 					buttons,
 				})
 			})
@@ -289,14 +313,19 @@ impl Panel {
 		if !pii {
 			return Ok(note);
 		}
-		if let Some((blob, fp)) = &c.pii {
-			eyre::ensure!(fp.as_slice() == self.key.fingerprint(), "the PII of event {} was sealed under another PANEL_DATA_KEY", c.event_id);
-			let plain = self.key.open(&pii_aad(c.event_id), blob).wrap_err_with(|| format!("opening the PII of event {}", c.event_id))?;
-			let pii: Value = serde_json::from_slice(&plain).wrap_err("stored PII is not JSON")?;
+		if let Some(pii) = self.lead_pii(c)? {
 			note.name = text_field(&pii, "name");
 			note.need = text_field(&pii, "need");
 			note.phone = text_field(&pii, "phone");
 		}
 		Ok(note)
+	}
+
+	/// What the customer left at a lead's creation.
+	fn lead_pii(&self, c: &LeadCandidate) -> eyre::Result<Option<Value>> {
+		let Some((blob, fp)) = &c.pii else { return Ok(None) };
+		eyre::ensure!(fp.as_slice() == self.key.fingerprint(), "the PII of event {} was sealed under another PANEL_DATA_KEY", c.event_id);
+		let plain = self.key.open(&pii_aad(c.event_id), blob).wrap_err_with(|| format!("opening the PII of event {}", c.event_id))?;
+		Ok(Some(serde_json::from_slice(&plain).wrap_err("stored PII is not JSON")?))
 	}
 }

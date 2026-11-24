@@ -46,48 +46,10 @@ const MAX_FUNNEL_DAYS: i32 = 366;
 /// real job, well short of anything that overflows a sum.
 const MAX_MINOR: i64 = 10_000_000_000;
 
-/// The currencies a quote or a payment may be in. Checked here, not in the registry: a rebuild
-/// must not re-judge what was journaled under an older list.
-#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, Serialize, strum::IntoStaticStr)]
-#[serde(rename_all = "UPPERCASE")]
-#[strum(serialize_all = "UPPERCASE")]
-pub(crate) enum Currency {
-	Eur,
-	Usd,
-	Gbp,
-	Aud,
-}
-
 /// The header a client sets to make a write safe to retry.
 const IDEMPOTENCY_KEY: &str = "idempotency-key";
 
-fn amount(what: &str, v: i64) -> ApiResult<i64> {
-	if v.unsigned_abs() > MAX_MINOR.unsigned_abs() {
-		return Err(Refusal::new(Code::BadRequest, format!("{what} is more than {MAX_MINOR} minor units")));
-	}
-	Ok(v)
-}
-
-pub(crate) fn routes() -> Vec<ApiRoute> {
-	use axum::http::Method as M;
-	let work = Gate::USER.needs(Work::Read);
-	let edit = Gate::USER.needs(Leads::Edit);
-	vec![
-		ApiRoute::new(M::GET, "/me", Gate::USER, me),
-		ApiRoute::new(M::GET, "/leads", work, list_leads),
-		ApiRoute::new(M::POST, "/leads", edit, create_lead),
-		ApiRoute::new(M::GET, "/leads/counts", work, lead_counts),
-		ApiRoute::new(M::GET, "/leads/{brand}/{lead}", work, get_lead),
-		ApiRoute::new(M::POST, "/leads/{brand}/{lead}/stage", edit, move_lead),
-		ApiRoute::new(M::POST, "/leads/{brand}/{lead}/messaged", edit, mark_messaged),
-		ApiRoute::new(M::POST, "/leads/{brand}/{lead}/no_answer", edit, no_answer),
-		ApiRoute::new(M::POST, "/leads/{brand}/{lead}/calls/attempt", edit, attempt_call),
-		ApiRoute::new(M::POST, "/leads/{brand}/{lead}/calls/{attempt}/outcome", edit, call_outcome),
-		ApiRoute::new(M::POST, "/leads/{brand}/{lead}/payments", edit, record_payment),
-		ApiRoute::new(M::GET, "/funnel", Gate::USER.needs(Analysis::Read), funnel),
-		ApiRoute::new(M::GET, "/places", work, list_places),
-	]
-}
+pub(crate) type ApiResult<T> = Result<T, Refusal<Code>>;
 
 /// Why an `/api/v1` operation refuses, beside its gate's (`sa_auth::Denied`) and its extractors'
 /// (`ev_lib::api::Malformed`): a word the front end and an agent act on, `error` for a person.
@@ -135,6 +97,46 @@ pub enum Code {
 	Internal,
 }
 
+/// The currencies a quote or a payment may be in. Checked here, not in the registry: a rebuild
+/// must not re-judge what was journaled under an older list.
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, Serialize, strum::IntoStaticStr)]
+#[serde(rename_all = "UPPERCASE")]
+#[strum(serialize_all = "UPPERCASE")]
+pub(crate) enum Currency {
+	Eur,
+	Usd,
+	Gbp,
+	Aud,
+}
+
+fn amount(what: &str, v: i64) -> ApiResult<i64> {
+	if v.unsigned_abs() > MAX_MINOR.unsigned_abs() {
+		return Err(Refusal::new(Code::BadRequest, format!("{what} is more than {MAX_MINOR} minor units")));
+	}
+	Ok(v)
+}
+
+pub(crate) fn routes() -> Vec<ApiRoute> {
+	use axum::http::Method as M;
+	let work = Gate::USER.needs(Work::Read);
+	let edit = Gate::USER.needs(Leads::Edit);
+	vec![
+		ApiRoute::new(M::GET, "/me", Gate::USER, me),
+		ApiRoute::new(M::GET, "/leads", work, list_leads),
+		ApiRoute::new(M::POST, "/leads", edit, create_lead),
+		ApiRoute::new(M::GET, "/leads/counts", work, lead_counts),
+		ApiRoute::new(M::GET, "/leads/{brand}/{lead}", work, get_lead),
+		ApiRoute::new(M::POST, "/leads/{brand}/{lead}/stage", edit, move_lead),
+		ApiRoute::new(M::POST, "/leads/{brand}/{lead}/messaged", edit, mark_messaged),
+		ApiRoute::new(M::POST, "/leads/{brand}/{lead}/no_answer", edit, no_answer),
+		ApiRoute::new(M::POST, "/leads/{brand}/{lead}/calls/attempt", edit, attempt_call),
+		ApiRoute::new(M::POST, "/leads/{brand}/{lead}/calls/{attempt}/outcome", edit, call_outcome),
+		ApiRoute::new(M::POST, "/leads/{brand}/{lead}/payments", edit, record_payment),
+		ApiRoute::new(M::GET, "/funnel", Gate::USER.needs(Analysis::Read), funnel),
+		ApiRoute::new(M::GET, "/places", work, list_places),
+	]
+}
+
 impl ErrorCode for Code {
 	fn status(self) -> StatusCode {
 		match self {
@@ -162,8 +164,6 @@ impl ErrorCode for Code {
 		}
 	}
 }
-
-pub(crate) type ApiResult<T> = Result<T, Refusal<Code>>;
 
 impl Refuses<eyre::Report> for Code {
 	fn refusal(e: eyre::Report) -> Refusal<Self> {
@@ -520,7 +520,7 @@ enum Suspect {
 }
 
 /// Which leads to list: the Leads view's query keys too.
-#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[derive(Clone, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 pub(crate) struct LeadsQuery {
 	stage: Option<Stage>,
 	brand: Option<BrandId>,
