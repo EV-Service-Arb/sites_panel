@@ -21,8 +21,9 @@ use panel_contracts::scope::v1::{
 };
 use panel_server::{
 	scope_ledger::ScopeLedger,
-	testing::{As, Client, alias},
+	testing::{As, Client, alias, send},
 };
+use sa_core::notify::Locale;
 use serde_json::{Value, json};
 use tonic::{Request as GrpcRequest, Response as GrpcResponse, Status, transport::server::TcpIncoming};
 
@@ -404,6 +405,43 @@ async fn a_cancelled_or_expired_invoice_ends_so() {
 		.map(|i| (i["invoice_id"].as_str().unwrap(), i["state"].as_str().unwrap()))
 		.collect();
 	assert_eq!(states, HashMap::from([("inv-0", "cancelled"), ("inv-1", "expired")]));
+}
+
+#[tokio::test]
+async fn a_paid_invoice_and_a_lost_one_are_each_one_note_and_what_ended_before_is_not_told() {
+	let db = TestDb::create().await;
+	let fake = Fake::granted();
+	let ledger = serve_fake(fake.clone()).await;
+	let panel = panel(&db).await;
+	let conductor = Conductor::new("k1");
+	let app = app(panel.clone(), &conductor, Some(ledger.clone()));
+	let b = user(&app, &conductor, "sa:admin");
+	for key in ["k-1", "k-2", "k-3"] {
+		issue(&b, Some(key), terms()).await;
+	}
+	fake.push_event("e-1", Kind::InvoicePaid, "inv-0");
+	fake.push_event("e-2", Kind::InvoiceCancelled, "inv-1");
+	fake.push_event("e-3", Kind::InvoiceExpired, "inv-2");
+	panel.confirm_invoices(&*ledger).await.unwrap();
+	sqlx::query("UPDATE invoices SET settled_at = NULL WHERE invoice_id = 'inv-2'")
+		.execute(&db.pool().await)
+		.await
+		.unwrap();
+
+	let now = jiff::Timestamp::from_second(PAID_AT + 3600).unwrap();
+	assert_eq!(panel.fan_out(now, Locale::En).await.unwrap(), 2, "inv-2 ended before settled_at was kept");
+	assert_eq!(panel.fan_out(now, Locale::En).await.unwrap(), 0, "told once");
+	let (status, body) = send(&app, &conductor, &As::Conductor, Method::GET, "/api/conductor/notifications?after=0&limit=10", None, &[]).await;
+	assert_eq!(status, StatusCode::OK, "{body}");
+	let notes: Vec<_> = body["notes"].as_array().unwrap().iter().map(|n| (&n["rule"], &n["text"], &n["link"], &n["skip_user"])).collect();
+	let memo = |head: &str| json!({"text": format!("{head}: 12.5 USDT\nWindow cleaning, 3 rooms"), "entities": [{"type": "code", "offset": head.len() + 12, "length": 24}]});
+	assert_eq!(
+		notes,
+		[
+			(&json!("invoice_paid"), &memo("Invoice paid"), &json!("/sites/invoices"), &Value::Null),
+			(&json!("invoice_lost"), &memo("Invoice cancelled"), &json!("/sites/invoices"), &Value::Null),
+		]
+	);
 }
 
 /// Whether the bus told the `invoices` table, once it has been quiet a moment: a connection

@@ -8,10 +8,11 @@
 //! ```
 
 use eyre::WrapErr;
-use jiff::{SignedDuration, Timestamp};
+use jiff::{SignedDuration, Timestamp, tz::TimeZone};
 use panel_core::{
 	funnel::CONTACT_SLA,
 	ids::LeadId,
+	invoice::InvoiceState,
 	notify::{BookingChange, LeadNote, Note, Rendered},
 };
 use sa_alerts::{Rule, Tier};
@@ -43,6 +44,12 @@ const PAYMENT_WINDOW: SignedDuration = SignedDuration::from_hours(24);
 /// A booking made, moved or canceled is told of while its event is younger than this.
 const BOOKING_WINDOW: SignedDuration = SignedDuration::from_hours(6);
 
+/// An invoice paid, cancelled or expired is told of while that is younger than this.
+const INVOICE_WINDOW: SignedDuration = SignedDuration::from_hours(24);
+
+/// A calendar that stays lost is told of again after this.
+const CALENDAR_AGAIN: SignedDuration = SignedDuration::from_hours(24);
+
 /// How long a note waits for the conductor.
 const NOTE_KEEP: SignedDuration = SignedDuration::from_hours(24);
 
@@ -64,6 +71,8 @@ pub struct Notification {
 	pub text_pii: Option<Rendered>,
 	/// Who did what the note tells (typed the lead in, set the slot): they know of it already.
 	pub skip_user: Option<Uuid>,
+	/// The brand it is about.
+	pub brand: Option<String>,
 	/// The lead it is about, `(brand, lead)`.
 	pub lead: Option<(String, String)>,
 	/// The GMB whose landing that lead came to.
@@ -146,7 +155,7 @@ impl Panel {
 					Some(suspect) => Note::SuspectLead { lead, suspect },
 				})
 			};
-			let lead = Some((c.brand_id.as_str(), c.lead_id.as_str()));
+			let lead = Some((c.brand_id.as_str(), Some(c.lead_id.as_str())));
 			let tier = match c.suspect {
 				Some(_) => Some(Tier::Info),
 				None => self.lead_pii(c)?.as_ref().and_then(urgency),
@@ -161,11 +170,11 @@ impl Panel {
 					waiting,
 				})
 			};
-			let lead = Some((c.brand_id.as_str(), c.lead_id.as_str()));
+			let lead = Some((c.brand_id.as_str(), Some(c.lead_id.as_str())));
 			appended += self.append(&mut conn, Rule::ContactOverdue, c.event_id, lead, None, note, None, now, locale).await?;
 		}
 		for p in payments {
-			let lead = Some((p.brand_id.as_str(), p.lead_id.as_str()));
+			let lead = Some((p.brand_id.as_str(), Some(p.lead_id.as_str())));
 			let note = Note::PaymentReceived {
 				brand: p.brand_id.clone(),
 				lead: p.lead_id.clone(),
@@ -173,7 +182,9 @@ impl Panel {
 				commission: p.commission,
 				currency: p.currency,
 			};
-			appended += self.append(&mut conn, Rule::PaymentReceived, p.event_id, lead, None, |_| Ok(note.clone()), None, now, locale).await?;
+			appended += self
+				.append(&mut conn, Rule::PaymentReceived, p.event_id, lead, None, |_| Ok(note.clone()), None, now, locale)
+				.await?;
 		}
 		for t in store::bookings::to_tell(&mut conn, now - BOOKING_WINDOW, BATCH).await? {
 			let change = match (t.kind.as_str(), t.moved) {
@@ -208,10 +219,49 @@ impl Panel {
 					provider: t.provider.clone().unwrap_or_else(|| "manual".to_owned()),
 				})
 			};
-			let lead = candidate.as_ref().map(|c| (c.brand_id.as_str(), c.lead_id.as_str()));
+			let lead = candidate.as_ref().map(|c| (c.brand_id.as_str(), Some(c.lead_id.as_str())));
 			appended += self.append(&mut conn, Rule::Booked, t.event_id, lead, t.by, note, None, now, locale).await?;
 		}
+		for i in db::settled_invoices(&mut conn, now - INVOICE_WINDOW, BATCH).await? {
+			let (rule, note) = match i.state {
+				InvoiceState::Paid => (Rule::InvoicePaid, Note::InvoicePaid { amount: i.amount, memo: i.memo }),
+				state => (
+					Rule::InvoiceLost,
+					Note::InvoiceLost {
+						amount: i.amount,
+						memo: i.memo,
+						expired: state == InvoiceState::Expired,
+					},
+				),
+			};
+			appended += self.append(&mut conn, rule, i.id, None, None, |_| Ok(note.clone()), None, now, locale).await?;
+		}
 		Ok(appended)
+	}
+
+	/// `brand`'s Google Calendar has failed to be read for a while, with `why`: told at most
+	/// once in `CALENDAR_AGAIN`, under an event named by the brand and the UTC day.
+	pub async fn alerts_calendar_lost(&self, brand: &BrandId, why: &str, now: Timestamp, locale: Locale) -> eyre::Result<()> {
+		let mut conn = self.store.pool().acquire().await.wrap_err("a connection for a calendar lost")?;
+		let of = |days_ago: i64| {
+			let day = (now - SignedDuration::from_hours(24 * days_ago)).to_zoned(TimeZone::UTC).date().to_string();
+			crate::derived_id(
+				b"sa-panel/calendar-lost/v1/",
+				&[Rule::CalendarLost.as_ref().as_bytes(), brand.as_str().as_bytes(), day.as_bytes()],
+			)
+		};
+		for days_ago in [0, 1] {
+			if db::told_since(&mut conn, Rule::CalendarLost, of(days_ago), now - CALENDAR_AGAIN).await? {
+				return Ok(());
+			}
+		}
+		let note = Note::CalendarLost {
+			brand: brand.as_str().to_owned(),
+			error: why.to_owned(),
+		};
+		self.append(&mut conn, Rule::CalendarLost, of(0), Some((brand.as_str(), None)), None, |_| Ok(note.clone()), None, now, locale)
+			.await?;
+		Ok(())
 	}
 
 	/// One candidate: claimed, and its note appended, in one transaction, so a claim never
@@ -222,7 +272,7 @@ impl Panel {
 		conn: &mut sqlx::SqliteConnection,
 		rule: Rule,
 		event: Uuid,
-		lead: Option<(&str, &str)>,
+		lead: Option<(&str, Option<&str>)>,
 		skip_user: Option<Uuid>,
 		note: impl Fn(bool) -> eyre::Result<Note>,
 		tier: Option<Tier>,
@@ -248,7 +298,8 @@ impl Panel {
 			&NewNote {
 				rule,
 				event_id: event,
-				lead,
+				brand: lead.map(|(b, _)| b),
+				lead: lead.and_then(|(_, l)| l),
 				buttons: without.buttons().iter().map(|b| b.as_str()).collect(),
 				skip_user,
 				texts_sealed: &sealed,
@@ -288,6 +339,7 @@ impl Panel {
 					text: texts.text.into(),
 					text_pii: texts.text_pii.map(Into::into),
 					skip_user: n.skip_user,
+					brand: n.brand,
 					lead: n.lead,
 					gmb: n.gmb,
 					tier: texts.tier,

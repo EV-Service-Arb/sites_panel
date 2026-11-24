@@ -119,11 +119,13 @@ pub async fn insert(conn: &mut SqliteConnection, i: &Invoice) -> eyre::Result<()
 }
 
 /// What banking said of the invoice: its id and pay page once issued, its state, and the
-/// payment once paid. The payment, once stored, is kept as first stored.
-pub async fn update(conn: &mut SqliteConnection, i: &Invoice) -> eyre::Result<()> {
+/// payment once paid. The payment, once stored, is kept as first stored; so is the moment a
+/// cancelled or expired state was taken (`now`).
+pub async fn update(conn: &mut SqliteConnection, i: &Invoice, now: Timestamp) -> eyre::Result<()> {
 	sqlx::query(
 		"UPDATE invoices SET invoice_id = $2, state = $3, pay_url = $4, \
-		 paid_at = COALESCE(paid_at, $5), paid_by = COALESCE(paid_by, $6) WHERE id = $1",
+		 paid_at = COALESCE(paid_at, $5), paid_by = COALESCE(paid_by, $6), \
+		 settled_at = COALESCE(settled_at, CASE WHEN $3 IN ('cancelled', 'expired') THEN $7 END) WHERE id = $1",
 	)
 	.bind(i.id)
 	.bind(&i.invoice_id)
@@ -131,6 +133,7 @@ pub async fn update(conn: &mut SqliteConnection, i: &Invoice) -> eyre::Result<()
 	.bind(&i.pay_url)
 	.bind(i.paid.as_ref().map(|p| to_db(p.at)))
 	.bind(i.paid.as_ref().map(|p| p.by.as_str()))
+	.bind(to_db(now))
 	.execute(&mut *conn)
 	.await
 	.wrap_err_with(|| format!("updating invoice {}", i.id))?;

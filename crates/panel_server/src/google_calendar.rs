@@ -37,7 +37,7 @@ use panel::{
 	booking::{BookingEvent, Change, Contact, GoogleConsent, Provider, PullError, PullSource, Pulled},
 };
 use panel_core::{phone, place::Editor};
-use sa_core::ids::BrandId;
+use sa_core::{ids::BrandId, notify::Locale};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use tokio::sync::{Mutex, watch};
@@ -65,6 +65,8 @@ pub const SCOPE: &str = "https://www.googleapis.com/auth/calendar.events.readonl
 pub const FULL_PULL_DAYS: i64 = 7;
 /// Pages of 250 one pull follows at most: past it the pull fails rather than run on.
 const MAX_PAGES: usize = 40;
+/// How long a brand's pull fails before its owner is told.
+const LOST_AFTER: SignedDuration = SignedDuration::from_mins(15);
 /// How often a replica asks whether a brand's sync is due; the lease makes it once per period.
 const TICK: Duration = Duration::from_secs(60);
 
@@ -406,14 +408,28 @@ pub fn booking_of(item: &Value, now: Timestamp) -> Option<BookingEvent> {
 
 /// Pulls every consented brand's calendar until `shutdown`: each minute, the brands whose sync is
 /// due (`every`) and not held by another process, read from the consents as they stand then.
-pub async fn run(panel: Panel, google: GoogleCalendar, every: SignedDuration, shutdown: watch::Receiver<bool>) {
+pub async fn run(panel: Panel, google: GoogleCalendar, every: SignedDuration, locale: Locale, shutdown: watch::Receiver<bool>) {
 	let holder = Uuid::now_v7();
+	let failing = std::sync::Mutex::new(BTreeMap::<BrandId, Timestamp>::new());
 	crate::every(TICK, shutdown, "the google calendar sync", || async {
 		let google = google.of(panel.google_calendars().await?);
 		for brand in google.brands() {
+			let now = Timestamp::now();
 			// One brand's failure is reported and does not hold the others back.
-			if let Err(e) = panel.sync_bookings(&google, &brand, holder, Timestamp::now(), every, false, false).await {
-				crate::report(&e, "a google calendar sync");
+			match panel.sync_bookings(&google, &brand, holder, now, every, false, false).await {
+				Ok(Some(_)) => {
+					failing.lock().expect("no panic while held").remove(&brand);
+				}
+				Ok(None) => {}
+				Err(e) => {
+					crate::report(&e, "a google calendar sync");
+					let since = *failing.lock().expect("no panic while held").entry(brand.clone()).or_insert(now);
+					if now.duration_since(since) >= LOST_AFTER
+						&& let Err(e) = panel.alerts_calendar_lost(&brand, &format!("{e:#}"), now, locale).await
+					{
+						crate::report(&e, "telling of a calendar lost");
+					}
+				}
 			}
 		}
 		Ok(())

@@ -383,3 +383,21 @@ async fn the_conductor_reads_which_place_each_gmb_is_the_landing_of() {
 	let (status, _) = send(&app, &conductor, &As::Nobody, Method::GET, "/api/conductor/places", None, &[]).await;
 	assert_eq!(status, StatusCode::UNAUTHORIZED);
 }
+
+#[tokio::test]
+async fn a_lost_calendar_is_told_once_a_day_and_again_the_next_day() {
+	let db = TestDb::create().await;
+	let conductor = Conductor::new("k1");
+	let panel = panel(&db).await;
+	let app = app(panel.clone(), &conductor);
+	let brand = BrandId::parse("aquafix").unwrap();
+	let at = Timestamp::from_second(1_793_000_000).unwrap();
+	for (later, why) in [(0, "invalid_grant"), (3600, "invalid_grant"), (23 * 3600, "still"), (25 * 3600, "invalid_grant")] {
+		panel.alerts_calendar_lost(&brand, why, at + jiff::SignedDuration::from_secs(later), Locale::En).await.unwrap();
+	}
+	let body = notes(&app, &conductor, 0).await;
+	let told: Vec<_> = body["notes"].as_array().unwrap().iter().map(|n| (&n["rule"], &n["text"]["text"], &n["link"])).collect();
+	let text = json!("Calendar not read: aquafix\nBookings made in it are missed until its owner connects it again.\ninvalid_grant");
+	assert_eq!(told.len(), 2, "within the day, once; after it, again");
+	assert_eq!(told[0], (&json!("calendar_lost"), &text, &json!("/sites/places?brand=aquafix")));
+}

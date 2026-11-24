@@ -3,7 +3,7 @@
 
 use eyre::WrapErr;
 use jiff::Timestamp;
-use panel_core::fact::LeadSuspect;
+use panel_core::{fact::LeadSuspect, invoice::InvoiceState};
 use sa_alerts::Rule;
 use sqlx::{SqliteConnection, types::Json};
 use uuid::Uuid;
@@ -119,6 +119,52 @@ pub async fn new_payments(conn: &mut SqliteConnection, since: Timestamp, limit: 
 		.collect())
 }
 
+/// An invoice settled and not yet told of: paid, or cancelled or expired.
+#[derive(Clone, Debug)]
+pub struct InvoiceCandidate {
+	pub id: Uuid,
+	pub amount: String,
+	pub memo: String,
+	pub state: InvoiceState,
+}
+
+/// Invoices paid (`paid_at`) or cancelled or expired (`settled_at`) at or after `since`, not yet
+/// told of. Those that ended before `settled_at` was kept have none, and are never told.
+pub async fn settled_invoices(conn: &mut SqliteConnection, since: Timestamp, limit: i64) -> eyre::Result<Vec<InvoiceCandidate>> {
+	let rows: Vec<(Uuid, String, String, String)> = sqlx::query_as(
+		"SELECT i.id, i.amount, i.memo, i.state FROM invoices i \
+		 WHERE ((i.state = 'paid' AND i.paid_at >= $1) OR (i.state IN ('cancelled', 'expired') AND i.settled_at >= $1)) \
+		 AND NOT EXISTS (SELECT 1 FROM fanout t WHERE t.event_id = i.id AND t.rule = CASE i.state WHEN 'paid' THEN 'invoice_paid' ELSE 'invoice_lost' END) \
+		 ORDER BY coalesce(i.paid_at, i.settled_at), i.id LIMIT $2",
+	)
+	.bind(to_db(since))
+	.bind(limit)
+	.fetch_all(&mut *conn)
+	.await
+	.wrap_err("finding invoices to tell of")?;
+	rows.into_iter()
+		.map(|(id, amount, memo, state)| {
+			Ok(InvoiceCandidate {
+				id,
+				amount,
+				memo,
+				state: InvoiceState::parse(&state).wrap_err_with(|| format!("invoice {id}"))?,
+			})
+		})
+		.collect()
+}
+
+/// Whether `(rule, event_id)` was fanned out at or after `since`.
+pub async fn told_since(conn: &mut SqliteConnection, rule: Rule, event_id: Uuid, since: Timestamp) -> eyre::Result<bool> {
+	sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM fanout WHERE rule = $1 AND event_id = $2 AND fanned_at >= $3)")
+		.bind(rule.as_ref())
+		.bind(event_id)
+		.bind(to_db(since))
+		.fetch_one(&mut *conn)
+		.await
+		.wrap_err("looking for an earlier fan-out")
+}
+
 /// Marks `(rule, event_id)` as fanned out; `false` when it already was (by another replica).
 pub async fn claim_fanout(conn: &mut SqliteConnection, rule: Rule, event_id: Uuid, now: Timestamp) -> eyre::Result<bool> {
 	let done = sqlx::query("INSERT INTO fanout (rule, event_id, fanned_at) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING")
@@ -136,7 +182,8 @@ pub async fn claim_fanout(conn: &mut SqliteConnection, rule: Rule, event_id: Uui
 pub struct NewNote<'a> {
 	pub rule: Rule,
 	pub event_id: Uuid,
-	pub lead: Option<(&'a str, &'a str)>,
+	pub brand: Option<&'a str>,
+	pub lead: Option<&'a str>,
 	pub buttons: Vec<&'static str>,
 	pub skip_user: Option<Uuid>,
 	pub texts_sealed: &'a [u8],
@@ -152,8 +199,8 @@ pub async fn append(conn: &mut SqliteConnection, n: &NewNote<'_>, now: Timestamp
 	.bind(n.rule.as_ref())
 	.bind(n.event_id)
 	.bind(to_db(now))
-	.bind(n.lead.map(|(b, _)| b))
-	.bind(n.lead.map(|(_, l)| l))
+	.bind(n.brand)
+	.bind(n.lead)
 	.bind(Json(&n.buttons))
 	.bind(n.skip_user)
 	.bind(n.texts_sealed)
@@ -170,6 +217,7 @@ pub struct StoredNote {
 	pub rule: String,
 	pub event_id: Uuid,
 	pub created_at: Timestamp,
+	pub brand: Option<String>,
 	pub lead: Option<(String, String)>,
 	/// The GMB whose landing the lead's place is, not withdrawn.
 	pub gmb: Option<i64>,
@@ -181,7 +229,19 @@ pub struct StoredNote {
 
 /// The notes after `after`, oldest first, at most `limit`.
 pub async fn after(conn: &mut SqliteConnection, after: i64, limit: i64) -> eyre::Result<Vec<StoredNote>> {
-	type Row = (i64, String, Uuid, i64, Option<String>, Option<String>, Json<Vec<String>>, Option<Uuid>, Vec<u8>, Vec<u8>, Option<i64>);
+	type Row = (
+		i64,
+		String,
+		Uuid,
+		i64,
+		Option<String>,
+		Option<String>,
+		Json<Vec<String>>,
+		Option<Uuid>,
+		Vec<u8>,
+		Vec<u8>,
+		Option<i64>,
+	);
 	let rows: Vec<Row> = sqlx::query_as(
 		"SELECT n.seq, n.rule, n.event_id, n.created_at, n.brand_id, n.lead_id, n.buttons, n.skip_user, n.texts_sealed, n.data_key_fp, p.gmb_id \
 		 FROM notifications n LEFT JOIN leads l ON l.brand_id = n.brand_id AND l.lead_id = n.lead_id \
@@ -200,7 +260,8 @@ pub async fn after(conn: &mut SqliteConnection, after: i64, limit: i64) -> eyre:
 				rule,
 				event_id,
 				created_at: from_db(created_at)?,
-				lead: brand.zip(lead),
+				lead: brand.clone().zip(lead),
+				brand,
 				gmb,
 				buttons,
 				skip_user,

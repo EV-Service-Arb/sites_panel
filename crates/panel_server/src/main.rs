@@ -180,7 +180,7 @@ async fn serve(panel: Panel, keys: sa_auth::Keys, locale: sa_core::notify::Local
 		match &peers.google {
 			Some(g) => {
 				tracing::info!(minutes = g.every.as_mins(), "google calendar booking pull on, for every brand whose owner consented");
-				google_calendar::run(panel.clone(), g.api.clone(), g.every, stopped.clone()).await;
+				google_calendar::run(panel.clone(), g.api.clone(), g.every, locale, stopped.clone()).await;
 			}
 			None => tracing::warn!("GOOGLE_OAUTH_* unset: no Google Calendar bookings pulled, no consent asked"),
 		}

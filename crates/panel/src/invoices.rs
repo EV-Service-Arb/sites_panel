@@ -279,7 +279,7 @@ impl Panel {
 			..current.clone()
 		};
 		if updated != current {
-			db::update(&mut tx, &updated).await?;
+			db::update(&mut tx, &updated, Timestamp::now()).await?;
 			tx.commit().await.wrap_err("committing an invoice's state")?;
 		}
 		Ok(updated)
@@ -335,7 +335,7 @@ async fn ended(conn: &mut sqlx::SqliteConnection, invoice_id: &str, to: InvoiceS
 	let Some(row) = db::by_invoice_id(conn, invoice_id).await? else { return Ok(()) };
 	let state = row.state.after(to);
 	if state != row.state {
-		db::update(conn, &Invoice { state, ..row }).await?;
+		db::update(conn, &Invoice { state, ..row }, Timestamp::now()).await?;
 	}
 	Ok(())
 }

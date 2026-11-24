@@ -99,6 +99,20 @@ pub enum Note {
 		slot: Option<String>,
 		provider: String,
 	},
+	InvoicePaid {
+		amount: String,
+		memo: String,
+	},
+	/// An invoice cancelled, or lapsed unpaid.
+	InvoiceLost {
+		amount: String,
+		memo: String,
+		expired: bool,
+	},
+	CalendarLost {
+		brand: String,
+		error: String,
+	},
 }
 
 /// What became of a slot.
@@ -116,6 +130,9 @@ impl Note {
 			Self::ContactOverdue { .. } => Rule::ContactOverdue,
 			Self::PaymentReceived { .. } => Rule::PaymentReceived,
 			Self::Booking { .. } => Rule::Booked,
+			Self::InvoicePaid { .. } => Rule::InvoicePaid,
+			Self::InvoiceLost { .. } => Rule::InvoiceLost,
+			Self::CalendarLost { .. } => Rule::CalendarLost,
 		}
 	}
 
@@ -123,7 +140,7 @@ impl Note {
 	pub fn buttons(&self) -> &'static [Button] {
 		match self {
 			Self::NewLead(_) | Self::SuspectLead { .. } | Self::ContactOverdue { .. } => &[Button::Take, Button::NoAnswer],
-			Self::PaymentReceived { .. } | Self::Booking { .. } => &[],
+			Self::PaymentReceived { .. } | Self::Booking { .. } | Self::InvoicePaid { .. } | Self::InvoiceLost { .. } | Self::CalendarLost { .. } => &[],
 		}
 	}
 
@@ -204,6 +221,33 @@ impl Note {
 				}
 				out.push(&format!("\n{} {provider}", if ru { "Через:" } else { "Via:" }));
 			}
+			Self::InvoicePaid { amount, memo } => {
+				let head = if ru { "Счёт оплачен" } else { "Invoice paid" };
+				out.push(&format!("{head}: {amount} {}", crate::invoice::CURRENCY));
+				out.memo(memo);
+			}
+			Self::InvoiceLost { amount, memo, expired } => {
+				let head = match (expired, ru) {
+					(false, true) => "Счёт отменён",
+					(false, false) => "Invoice cancelled",
+					(true, true) => "Счёт истёк",
+					(true, false) => "Invoice expired",
+				};
+				out.push(&format!("{head}: {amount} {}", crate::invoice::CURRENCY));
+				out.memo(memo);
+			}
+			Self::CalendarLost { brand, error } => {
+				out.push(&format!(
+					"{}: {brand}\n{}\n",
+					if ru { "Календарь не читается" } else { "Calendar not read" },
+					if ru {
+						"Брони в нём пропускаются, пока владелец не подключит его снова."
+					} else {
+						"Bookings made in it are missed until its owner connects it again."
+					}
+				));
+				out.code(&one_line(error, MAX_NEED));
+			}
 		}
 		out.clamp(MAX_MESSAGE);
 		out
@@ -239,6 +283,15 @@ impl Rendered {
 
 	fn push(&mut self, s: &str) {
 		self.text.push_str(s);
+	}
+
+	/// A memo on a line of its own, as `code`; nothing when it is empty.
+	fn memo(&mut self, memo: &str) {
+		let memo = one_line(memo, MAX_NEED);
+		if !memo.is_empty() {
+			self.push("\n");
+			self.code(&memo);
+		}
 	}
 
 	/// `s` as `code`; nothing when it is empty.

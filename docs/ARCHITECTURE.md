@@ -431,7 +431,10 @@ conductor's.
 fan-out (2 s)    new leads (their counted creation ≤ 1 h old, still `created`; a suspect one
                  headed "Suspect lead (antispam: …)"), leads created 30 min – 6.5 h ago never
                  contacted (suspect ones not), payments (≤ 24 h), bookings made, moved or
-                 canceled (≤ 6 h; "… без заявки" for one without a lead)
+                 canceled (≤ 6 h; "… без заявки" for one without a lead), invoices paid
+                 (`paid_at`) or cancelled / expired (`settled_at`, ≤ 24 h; `invoice_paid`,
+                 `invoice_lost`; event = the invoice's id), a brand's calendar lost
+                 (`calendar_lost`, below)
                  → `fanout` claims (rule, event) once and, in the same transaction, appends
                  one note to `notifications`
 GET /api/conductor/notifications?after=<seq>&limit=<1..500>
@@ -452,7 +455,8 @@ GET /api/conductor/notifications?after=<seq>&limit=<1..500>
   Both are sealed under `PANEL_DATA_KEY`, the rule and the event bound.
 - **`tier`**, a new lead's: what its customer answered (`urgency`, an extra of a landing's form:
   `today` urgent, `week` important, `compare` and `later` info), a suspect one info; else the
-  rule's. **`link`**: the lead on our pages as the conductor mounts them, `/sites`. **`gmbs`**:
+  rule's. **`link`**: the lead on our pages as the conductor mounts them, `/sites`; the invoices'
+  page for the invoice rules, the brand's place for `calendar_lost`. **`gmbs`**:
   the one whose landing the lead's place is, read as the notes are.
 - **`skip_user`**: whoever typed the lead in, or set or closed the slot, knows of it already.
 - **Buttons** (lead notes): `{id, label, pressed, call: {operation, path, body}, leaves}`, the
@@ -657,7 +661,9 @@ and opens its pay page on evinvest.ltd for the customer. Banking is the authorit
 `POST /api/v1/invoices` (`sa:sites:work:invoices:create`, Idempotency-Key required) stores the
 row `creating` with the terms, then asks banking (OpenAccount `sa:invoices` once, CreateInvoice
 under a key derived from the row, subject_ref sa_invoice:<row id>); `GET /api/v1/invoices`
-reads the rows; `GET /api/v1/invoices/{id}` asks banking (GetInvoice) unless final.
+reads the rows; `GET /api/v1/invoices/{id}` asks banking (GetInvoice) unless final. A row that
+turns cancelled or expired keeps when (`settled_at`); the notes tell of it, and of a paid one,
+within a day (Notifications), never of what ended before `settled_at` was kept.
 
 ```text
 confirm (15 s)             MoneyEvents.Pull after the stored cursor: INVOICE_PAID marks the
@@ -770,6 +776,10 @@ description — "Booked by" / "Réservé par", a schedule link, or a phone label
 "Phone number", …; the schedule's form must ask for it). The phone is the line after (or
 beside) its label. Version: the event's `etag`; moved: the same id with a new start; a
 `cancelled` item is passed on by id (a sync gives its id alone).
+
+A brand whose pull has failed for 15 minutes (in memory, from the first failure of a run of them;
+a person's sync does not count) is told as `calendar_lost`, with the error, and again at most
+once a day while it goes on; event = the brand and the UTC day.
 
 **Consent, from the editor.** `GOOGLE_OAUTH_CLIENT_ID` / `GOOGLE_OAUTH_CLIENT_SECRET` (one
 client, Web kind) and `GOOGLE_OAUTH_REDIRECT_URI` (the conductor's path to the callback, as the

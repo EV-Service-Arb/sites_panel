@@ -24,7 +24,7 @@ use panel_core::{
 	ids::LeadId,
 	notify::{Button as SiteButton, Rendered},
 };
-use sa_alerts::{Call, Note, NotePage, NoteText};
+use sa_alerts::{Call, Note, NotePage, NoteText, Rule};
 use sa_auth::{Conductor, Service, Verifier};
 use sa_core::{
 	feeds::{self, BrandReads, Place, Places, Received},
@@ -197,13 +197,19 @@ fn note(n: &Notification, locale: Locale) -> ApiResult<Note> {
 		None => return Err(Refusal::from(eyre::eyre!("note {} has buttons and no lead", n.seq))),
 	};
 	let buttons = lead.iter().flat_map(|lead| n.buttons.iter().map(|b| button(*b, lead, locale))).collect();
-	let link = lead.map(|lead| {
-		let view = View::Leads {
+	let view = match n.rule {
+		Rule::InvoicePaid | Rule::InvoiceLost => Some(View::Invoices),
+		Rule::CalendarLost => {
+			let brand = n.brand.as_deref().ok_or_else(|| Refusal::from(eyre::eyre!("note {} has no brand", n.seq)))?;
+			let brand = BrandId::parse(brand).map_err(|e| eyre::eyre!("note {}'s brand {brand}: {e}", n.seq))?;
+			Some(View::Places { brand: Some(brand), location: None })
+		}
+		_ => lead.map(|lead| View::Leads {
 			filter: LeadsQuery::default(),
 			lead: Some((lead.brand, lead.lead)),
-		};
-		format!("{PAGES}{}", view.href())
-	});
+		}),
+	};
+	let link = view.map(|view| format!("{PAGES}{}", view.href()));
 	let note = Note {
 		seq: n.seq,
 		rule: n.rule,
