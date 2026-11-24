@@ -2728,7 +2728,7 @@ checksum = "9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f"
 [[package]]
 name = "sa_alerts"
 version = "0.1.0"
-source = "git+https://github.com/EV-Service-Arb/site_conductor?branch=main#4e8df7f2638bf8f0fa533928f87cb9ef6f2faac6"
+source = "git+https://github.com/EV-Service-Arb/site_conductor?branch=main#6efbf94d9550701b124893c151a9acd3260d491a"
 dependencies = [
  "jiff",
  "sa_auth",
@@ -2743,7 +2743,7 @@ dependencies = [
 [[package]]
 name = "sa_auth"
 version = "0.1.0"
-source = "git+https://github.com/EV-Service-Arb/site_conductor?branch=main#4e8df7f2638bf8f0fa533928f87cb9ef6f2faac6"
+source = "git+https://github.com/EV-Service-Arb/site_conductor?branch=main#6efbf94d9550701b124893c151a9acd3260d491a"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -2763,7 +2763,7 @@ dependencies = [
 [[package]]
 name = "sa_core"
 version = "0.1.0"
-source = "git+https://github.com/EV-Service-Arb/site_conductor?branch=main#4e8df7f2638bf8f0fa533928f87cb9ef6f2faac6"
+source = "git+https://github.com/EV-Service-Arb/site_conductor?branch=main#6efbf94d9550701b124893c151a9acd3260d491a"
 dependencies = [
  "axum",
  "ev_lib 0.34.1",
