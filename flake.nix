@@ -71,7 +71,7 @@
           inherit pkgs pname rs;
           enable = true;
           inherit oldestSupportedVersion; inherit newestSupportedNightly;
-          containerRelease = { registry = "ghcr.io/ev-service-arb"; };
+          containerRelease = { };
           # ts/sites-contract: `@evinvest/sites-contract-vX.Y.Z` tags publish it
           npmRelease = {
             scope = "evinvest";
@@ -150,20 +150,24 @@
         # (Recreate), never two at once on the volume.
         dbPath = "/data/sites_panel.db";
 
-        # What the deploy must provide, beyond what `container.implement` records. Plain
-        # data on the contract, read by the devops generator; `checks.contract-env` holds
-        # `requiredEnv` to the binary's own `--print-required-vars`.
+        # The keys of its Secret it reads. `checks.contract-env` holds the "required" ones with
+        # `deploy.requiredEnv` to the binary's own `--print-required-vars`.
+        secretEnv = {
+          PANEL_DATA_KEY = "required";
+          PANEL_ASSERTION_KEYS = "required"; # the conductor's public keys, `<kid>:<base64>`, comma-separated
+          SENTRY_DSN = "optional";
+          GOOGLE_OAUTH_CLIENT_SECRET = "optional";
+          # the files SCOPE_LEDGER_TLS_*_PEM_FILE name, mounted at /etc/settings/<KEY>
+          SCOPE_LEDGER_TLS_CA_PEM = "optional";
+          SCOPE_LEDGER_TLS_CERT_PEM = "optional";
+          SCOPE_LEDGER_TLS_KEY_PEM = "optional";
+        };
+
+        # What the deploy must provide beyond its Secret and what `container.implement` records.
+        # Plain data on the contract, read by the devops generator.
         deploy = {
-          # Settings::required_var_names("production"): the pod exits 78 without any of them.
-          # PANEL_DB_PATH is the container's own env (below); the rest the deploy supplies.
-          requiredEnv = [ "PANEL_DB_PATH" "PANEL_DATA_KEY" "PANEL_ASSERTION_KEYS" ];
-          # from the sops-backed Secret, never literal env
-          secretEnv = [
-            "PANEL_DATA_KEY"
-            "SENTRY_DSN"
-            "GOOGLE_OAUTH_CLIENT_SECRET"
-          ];
-          # PANEL_ASSERTION_KEYS: the conductor's public keys (not secret), `<kid>:<base64>`, comma-separated.
+          # the container's own env (below); with secretEnv's "required", the pod exits 78 without any of them
+          requiredEnv = [ "PANEL_DB_PATH" ];
           # POSTHOG_PROJECT_API_KEY (phc_, public like the landings', not a secret; + POSTHOG_HOST):
           # serve sends the leads' life to PostHog; unset, nothing is sent (serve warns).
           # POSTHOG_PROJECT_ID (+ POSTHOG_APP_HOST): the experiments link to their funnels in
@@ -174,16 +178,14 @@
           # SCOPE_LEDGER_* (docs/ARCHITECTURE.md, Invoices): banking's ScopeLedger over mTLS, the
           # address and the three *_PEM_FILE paths all or none; unset, /api/v1/invoices answers
           # 503. The *_PEM_FILE values are literal paths (`/etc/settings/<VAR>`) to files mounted
-          # from the Secret, as invest's are: the paths are not secrets, so not in secretEnv.
+          # from the Secret, as invest's are.
           optionalEnv = [
-            "SENTRY_DSN"
             "TELEGRAM_LOCALE"
             "POSTHOG_PROJECT_API_KEY"
             "POSTHOG_HOST"
             "POSTHOG_PROJECT_ID"
             "POSTHOG_APP_HOST"
             "GOOGLE_OAUTH_CLIENT_ID"
-            "GOOGLE_OAUTH_CLIENT_SECRET"
             "GOOGLE_OAUTH_REDIRECT_URI"
             "GOOGLE_CALENDAR_SYNC_MINUTES"
             "SCOPE_LEDGER_ADDR"
@@ -203,9 +205,9 @@
         };
 
         containerStd = v_flakes.container.implement {
-          inherit pkgs pname;
+          inherit pkgs;
           containers."" = {
-            inherit port;
+            inherit port secretEnv;
             mounts = [ "/data" ];
             sqlite = [ dbPath ];
             healthPath = "/health";
@@ -233,8 +235,8 @@
 
         contractEnv = pkgs.runCommand "${pname}-contract-env" { } ''
           ${bin}/bin/${pname} --print-required-vars production | sort > got
-          printf '%s\n' ${lib.escapeShellArgs deploy.requiredEnv} | sort > want
-          diff -u want got || { echo "flake.nix deploy.requiredEnv disagrees with the binary" >&2; exit 1; }
+          printf '%s\n' ${lib.escapeShellArgs (deploy.requiredEnv ++ lib.attrNames (lib.filterAttrs (_: v: v == "required") secretEnv))} | sort > want
+          diff -u want got || { echo "flake.nix deploy.requiredEnv and secretEnv's required disagree with the binary" >&2; exit 1; }
           touch "$out"
         '';
 
@@ -251,7 +253,7 @@
             cat <<'EOF'
             nix develop                       toolchain, sqlite
             nix build                         the sites_panel binary
-            nix build .#${pname}-container    OCI image, the front end's bundle in it (Linux only)
+            nix build .#container            OCI image, the front end's bundle in it (Linux only)
             nix build .#frontend              the front end's bundle
             nix run .#publish -- major|minor|patch [note]
                                               tag the next vX.Y.Z and push it: CI ships the image
