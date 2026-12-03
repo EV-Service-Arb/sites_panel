@@ -8,7 +8,7 @@ export PANEL_DB_PATH=./panel.db
 # Every command migrates on open; this one does nothing else.
 sites_panel migrate
 
-# Source keys are the conductor's (site_conductor, `POST /api/v1/sources`); none are issued here.
+# Source keys are the conductor's (`POST /api/v1/sources`); none are issued here.
 
 # HTTP behind the conductor, trusting only its assertions: PANEL_ASSERTION_KEYS are its public
 # keys. TELEGRAM_LOCALE=ru|en is the notes' buttons' language.

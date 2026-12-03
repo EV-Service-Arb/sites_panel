@@ -40,7 +40,7 @@ tests/               vitest, in Node: the rules the screens obey live in plain m
 npm ci
 ```
 
-Against the real stack: site_conductor's `nix run .#local-stack` (`SITES_DIR` names this checkout, `SITES_MFE_DIR` its
+Against the real stack: conductor's `nix run .#local-stack` (`SITES_DIR` names this checkout, `SITES_MFE_DIR` its
 `dist/`). After a change under `src/`, `npm run build` and reload. Checks: `npm run typecheck`, `npm run lint`, `npm test`,
 `npm run build`.
 

@@ -5,7 +5,7 @@ the sites and asks of them: a lead that started as a conversation, the fact that
 actually wrote, and the lead a messenger ref names (MESSENGER-CHANNELS-SPEC §3). It is the
 ingest API with a source of kind `bot`: the same signature, the same contract
 ([`contracts/proto/sa/v1/events.proto`](../contracts/proto/sa/v1/events.proto)), in-cluster
-only (the public ingress does not route `/api/ingest`). The conductor (site_conductor) holds the
+only (the public ingress does not route `/api/ingest`). The conductor holds the
 keys and checks the signature; sites_panel decides what the key may write and answers.
 
 ## A key

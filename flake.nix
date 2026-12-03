@@ -10,7 +10,7 @@
 
   outputs = { self, v_flakes }:
     let
-      # the first of sites' ten in SA_PORT_RANGE: site_conductor's docs/port_range.md
+      # the first of sites' ten in SA_PORT_RANGE: conductor's docs/port_range.md
       SA_PORTS = 52820;
       inherit (v_flakes) flake-utils pre-commit-hooks;
       manifest = (builtins.fromTOML (builtins.readFile ./Cargo.toml)).workspace.package;

@@ -1,7 +1,7 @@
 # Architecture
 
 sites_panel is the Service-Arb sites business — the leads journal and its projections, places,
-pricing, experiments, booking, invoices — behind the conductor (site_conductor). The conductor
+pricing, experiments, booking, invoices — behind the conductor. The conductor
 signs people in, holds the source keys and the Telegram bot, and calls this service with an
 assertion it signs for each request; sites_panel trusts nothing else. § numbers in the code refer
 to `SA-PANEL-SPEC.md`.
