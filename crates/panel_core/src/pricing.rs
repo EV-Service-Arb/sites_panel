@@ -9,12 +9,11 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use sa_core::Invalid;
 use serde::{Serialize, Serializer};
 use serde_json::{Map, Value};
 use ts_rs::TS;
 
-use crate::safe_integer;
+use crate::{Invalid, safe_integer};
 
 /// The model's format; a model of another is refused whole.
 pub const FORMAT: i64 = 1;

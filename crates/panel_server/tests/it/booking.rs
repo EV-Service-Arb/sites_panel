@@ -28,7 +28,7 @@ use panel_server::{
 	testing::{As, Client, alias, app, app_with, raw, send},
 };
 use sa_auth::SourceKind;
-use sa_core::ids::BrandId;
+use sa_wire::ids::BrandId;
 use serde_json::{Value, json};
 use tower::ServiceExt;
 use uuid::Uuid;

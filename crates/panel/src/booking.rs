@@ -32,7 +32,7 @@ use panel_core::{
 	ids::{EventId, LeadId},
 	phone,
 };
-use sa_core::ids::BrandId;
+use sa_wire::ids::BrandId;
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 

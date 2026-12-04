@@ -160,7 +160,7 @@ fn lead_time_hours(start: Timestamp, from: Timestamp) -> i64 {
 #[cfg(test)]
 mod tests {
 	use sa_auth::SourceKind;
-	use sa_core::ids::BrandId;
+	use sa_wire::ids::BrandId;
 	use uuid::Uuid;
 
 	use super::*;

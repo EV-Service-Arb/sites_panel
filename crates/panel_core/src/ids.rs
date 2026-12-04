@@ -1,12 +1,13 @@
-//! Identities. Events are keyed by the UUIDv7 their source issues; a brand is `sa_core`'s
+//! Identities. Events are keyed by the UUIDv7 their source issues; a brand is `sa_wire`'s
 //! `BrandId`; everything else a source names (location, lead, job) is an opaque string the
 //! panel only checks the shape of.
 
 use std::fmt;
 
 use ev_lib::architecture::Id;
-use sa_core::Invalid;
 use uuid::Uuid;
+
+use crate::Invalid;
 
 /// The event's idempotency key, a UUIDv7 issued by the source.
 pub type EventId = Id<EventTag, Uuid>;

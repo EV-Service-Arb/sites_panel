@@ -9,7 +9,7 @@ use panel_core::{
 	place::Editor,
 	pricing::{self, ModelPart, PricingInputs, PricingModel, Problem},
 };
-use sa_core::ids::BrandId;
+use sa_wire::ids::BrandId;
 use serde_json::Value;
 use uuid::Uuid;
 

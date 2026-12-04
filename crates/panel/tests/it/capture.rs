@@ -18,7 +18,7 @@ use panel_core::{
 	ids::LeadId,
 };
 use sa_auth::SourceKind;
-use sa_core::ids::BrandId;
+use sa_wire::ids::BrandId;
 use serde_json::{Value, json};
 
 /// Answers each send with the next of `answers` (then Ok), and remembers every batch.

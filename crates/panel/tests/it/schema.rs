@@ -12,9 +12,9 @@ use panel::{
 	store::Store,
 	testing::{TestDb, batch, event, grant},
 };
-use panel_core::ids::LocationId;
+use panel_core::{ids::LocationId, notify::Locale};
 use sa_auth::{PermissionSet, SourceKind};
-use sa_core::{ids::BrandId, notify::Locale};
+use sa_wire::ids::BrandId;
 use serde_json::json;
 use sqlx::{migrate::Migrator, sqlite::SqlitePoolOptions};
 

@@ -14,7 +14,7 @@ use panel_core::{
 	ids::{EventId, JobId, LeadId, LocationId},
 	lead::{self, LeadState, Recorded},
 };
-use sa_core::ids::BrandId;
+use sa_wire::ids::BrandId;
 use sqlx::{SqliteConnection, types::Json};
 
 use super::{

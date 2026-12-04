@@ -1438,7 +1438,6 @@ checksum = "175dc66334db3b9ab9985bf8b61cfed50dc16d20964bb47f9e479adcae984a7f"
 dependencies = [
  "jiff-core",
  "jiff-static",
- "jiff-tzdb",
  "jiff-tzdb-platform",
  "log",
  "portable-atomic",
@@ -2021,7 +2020,7 @@ dependencies = [
  "panel_core",
  "sa_alerts",
  "sa_auth",
- "sa_core",
+ "sa_wire",
  "schemars",
  "serde",
  "serde_json",
@@ -2061,7 +2060,7 @@ dependencies = [
  "regex",
  "sa_alerts",
  "sa_auth",
- "sa_core",
+ "sa_wire",
  "schemars",
  "serde",
  "serde_json",
@@ -2109,7 +2108,7 @@ dependencies = [
  "rustls",
  "sa_alerts",
  "sa_auth",
- "sa_core",
+ "sa_wire",
  "schemars",
  "serde",
  "serde_json",
@@ -2728,7 +2727,7 @@ checksum = "9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f"
 [[package]]
 name = "sa_alerts"
 version = "0.1.0"
-source = "git+https://github.com/EV-Service-Arb/conductor?branch=main#6efbf94d9550701b124893c151a9acd3260d491a"
+source = "git+https://github.com/EV-Service-Arb/conductor?branch=main#d1518cfff0296d6074ad1df751f7f919c6b89769"
 dependencies = [
  "jiff",
  "sa_auth",
@@ -2743,7 +2742,7 @@ dependencies = [
 [[package]]
 name = "sa_auth"
 version = "0.1.0"
-source = "git+https://github.com/EV-Service-Arb/conductor?branch=main#6efbf94d9550701b124893c151a9acd3260d491a"
+source = "git+https://github.com/EV-Service-Arb/conductor?branch=main#d1518cfff0296d6074ad1df751f7f919c6b89769"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -2761,25 +2760,20 @@ dependencies = [
 ]
 
 [[package]]
-name = "sa_core"
+name = "sa_wire"
 version = "0.1.0"
-source = "git+https://github.com/EV-Service-Arb/conductor?branch=main#6efbf94d9550701b124893c151a9acd3260d491a"
+source = "git+https://github.com/EV-Service-Arb/conductor?branch=main#d1518cfff0296d6074ad1df751f7f919c6b89769"
 dependencies = [
  "axum",
  "ev_lib 0.34.1",
  "futures",
- "hex",
- "hmac",
  "jiff",
  "regex",
- "sa_alerts",
  "sa_auth",
  "schemars",
  "serde",
  "serde_json",
- "sha2 0.11.1",
  "strum",
- "subtle",
  "thiserror",
  "tokio",
  "url",

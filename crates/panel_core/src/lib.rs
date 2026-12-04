@@ -33,8 +33,8 @@ macro_rules! vocabulary {
 				}
 			}
 
-			pub fn parse(raw: &str) -> Result<Self, ::sa_core::Invalid> {
-				Self::ALL.into_iter().find(|v| v.as_str() == raw).ok_or_else(|| ::sa_core::Invalid::new($refused))
+			pub fn parse(raw: &str) -> Result<Self, $crate::Invalid> {
+				Self::ALL.into_iter().find(|v| v.as_str() == raw).ok_or_else(|| $crate::Invalid::new($refused))
 			}
 		}
 
@@ -56,9 +56,9 @@ macro_rules! checked_str {
 		pub struct $name(String);
 
 		impl $name {
-			pub fn parse(raw: &str) -> Result<Self, ::sa_core::Invalid> {
+			pub fn parse(raw: &str) -> Result<Self, $crate::Invalid> {
 				let $s = raw;
-				if $rule { Ok(Self(raw.to_owned())) } else { Err(::sa_core::Invalid::new($refused)) }
+				if $rule { Ok(Self(raw.to_owned())) } else { Err($crate::Invalid::new($refused)) }
 			}
 
 			pub fn as_str(&self) -> &str {
@@ -67,9 +67,9 @@ macro_rules! checked_str {
 		}
 
 		impl TryFrom<String> for $name {
-			type Error = ::sa_core::Invalid;
+			type Error = $crate::Invalid;
 
-			fn try_from(raw: String) -> Result<Self, ::sa_core::Invalid> {
+			fn try_from(raw: String) -> Result<Self, $crate::Invalid> {
 				Self::parse(&raw)
 			}
 		}
@@ -118,6 +118,17 @@ pub mod phone;
 pub mod place;
 pub mod pricing;
 
+/// Why an input cannot be accepted. The message is what the caller is told, so it names the
+/// field and never echoes a secret or PII.
+#[derive(Clone, Debug, Eq, PartialEq, thiserror::Error)]
+#[error("{0}")]
+pub struct Invalid(pub String);
+impl Invalid {
+	pub fn new(msg: impl Into<String>) -> Self {
+		Self(msg.into())
+	}
+}
+
 /// JavaScript's `Number.isSafeInteger`, on a JSON number: `100.0` and `1e2` are the integer
 /// 100 there, as they are here — the sites read the contract's JSON with JavaScript.
 pub(crate) fn safe_integer(v: &serde_json::Value) -> Option<i64> {
@@ -132,4 +143,16 @@ pub(crate) fn safe_integer(v: &serde_json::Value) -> Option<i64> {
 	let f = n.as_f64()?;
 	// A float within ±2^53 with no fraction is exactly an integer, so the cast is exact.
 	(f.fract() == 0.0 && f.abs() <= MAX_SAFE as f64).then_some(f as i64)
+}
+
+impl From<sa_auth::UnknownKind> for Invalid {
+	fn from(e: sa_auth::UnknownKind) -> Self {
+		Self(e.to_string())
+	}
+}
+
+impl From<sa_wire::Invalid> for Invalid {
+	fn from(e: sa_wire::Invalid) -> Self {
+		Self(e.0)
+	}
 }

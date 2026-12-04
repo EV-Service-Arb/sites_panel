@@ -29,7 +29,7 @@ use panel_core::{
 	ids::LeadId,
 };
 use sa_auth::{Gate, Leads, Places, Work};
-use sa_core::ids::BrandId;
+use sa_wire::ids::BrandId;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tokio::sync::Semaphore;

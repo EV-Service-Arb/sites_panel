@@ -38,13 +38,14 @@ use std::{collections::BTreeSet, sync::Arc};
 use eyre::WrapErr;
 use jiff::Timestamp;
 use panel_core::{
+	Invalid,
 	event::{Envelope, KeyGrant},
 	fact::{Fact, LeadChannel, LeadFlow, MessageRef},
 	ids::{LeadId, LocationId},
 	lead::Recorded,
 };
 use sa_auth::SourceKind;
-use sa_core::{Invalid, ids::BrandId};
+use sa_wire::ids::BrandId;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
@@ -223,7 +224,7 @@ impl Panel {
 	/// The brand's newest lead carrying `message_ref`, for a bot's key of that brand (`GET
 	/// /api/ingest/v1/leads/by-ref/{brand}/{ref}`). `Ok(None)` when no lead of the brand carries it.
 	pub async fn lead_by_ref(&self, grant: &KeyGrant, brand: &str, message_ref: &str) -> Result<Option<RefLead>, IngestError> {
-		let brand = BrandId::parse(brand).map_err(IngestError::BadRequest)?;
+		let brand = BrandId::parse(brand).map_err(|e| IngestError::BadRequest(e.into()))?;
 		let message_ref = MessageRef::parse(message_ref).map_err(|_| IngestError::BadRequest(Invalid::new("the ref is not like \"AQ-7K3F\"")))?;
 		// What the customer asked for is read back only to what holds a conversation with them.
 		if grant.kind != SourceKind::Bot {

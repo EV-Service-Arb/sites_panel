@@ -12,7 +12,7 @@ use panel_core::{
 	place::Editor,
 };
 use sa_auth::SourceKind;
-use sa_core::ids::BrandId;
+use sa_wire::ids::BrandId;
 use serde_json::json;
 use uuid::Uuid;
 

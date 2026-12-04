@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use eyre::WrapErr;
 use panel::seal::DataKey;
-use sa_core::notify::Locale;
+use panel_core::notify::Locale;
 
 ev_lib::settings! {
 	/// Each secret is needed only by what uses it; a missing one fails that, with an error

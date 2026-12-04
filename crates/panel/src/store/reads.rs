@@ -13,7 +13,7 @@ use panel_core::{
 	lead::Stage,
 	pricing::InputId,
 };
-use sa_core::ids::BrandId;
+use sa_wire::ids::BrandId;
 use serde_json::Value;
 use sqlx::{SqliteConnection, types::Json};
 use uuid::Uuid;

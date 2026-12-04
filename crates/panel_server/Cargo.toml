@@ -37,7 +37,7 @@ reqwest.workspace = true
 rustls.workspace = true
 sa_alerts.workspace = true
 sa_auth = { workspace = true, features = ["axum", "catalog"] }
-sa_core = { workspace = true, features = ["api"] }
+sa_wire = { workspace = true, features = ["api"] }
 schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true

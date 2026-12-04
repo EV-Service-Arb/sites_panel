@@ -1,4 +1,4 @@
-//! What the conductor's hubs read (`sa_core::feeds`, under its own assertion): the change feed
+//! What the conductor's hubs read (`sa_wire::feeds`, under its own assertion): the change feed
 //! its live sockets relay, the notes its Telegram sends, when each source key last sent, which
 //! place each GMB is the landing of, and the sites' reads since boot.
 
@@ -22,14 +22,13 @@ use jiff::Timestamp;
 use panel::{Panel, notifications::Notification};
 use panel_core::{
 	ids::LeadId,
-	notify::{Button as SiteButton, Rendered},
+	notify::{Button as SiteButton, Locale, Rendered},
 };
 use sa_alerts::{Call, Note, NotePage, NoteText, Rule};
 use sa_auth::{Conductor, Service, Verifier};
-use sa_core::{
+use sa_wire::{
 	feeds::{self, BrandReads, Place, Places, Received},
 	ids::BrandId,
-	notify::Locale,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -187,9 +186,9 @@ fn button(b: SiteButton, lead: &LeadPath, locale: Locale) -> sa_alerts::Button {
 fn note(n: &Notification, locale: Locale) -> ApiResult<Note> {
 	let lead = match &n.lead {
 		Some((brand, lead)) => {
-			let stored = |e: sa_core::Invalid| eyre::eyre!("note {}'s lead {brand}/{lead}: {e}", n.seq);
+			let stored = |e: panel_core::Invalid| eyre::eyre!("note {}'s lead {brand}/{lead}: {e}", n.seq);
 			Some(LeadPath {
-				brand: BrandId::parse(brand).map_err(stored)?,
+				brand: BrandId::parse(brand).map_err(|e| stored(e.into()))?,
 				lead: LeadId::parse(lead).map_err(stored)?,
 			})
 		}

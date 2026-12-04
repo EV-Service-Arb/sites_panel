@@ -10,9 +10,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use jiff::Timestamp;
-use sa_core::Invalid;
 
-use crate::ids::EventId;
+use crate::{Invalid, ids::EventId};
 
 pub const LIMITS: Limits = Limits {
 	max_experiments: 64,

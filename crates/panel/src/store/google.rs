@@ -2,7 +2,7 @@
 
 use eyre::WrapErr;
 use jiff::Timestamp;
-use sa_core::ids::BrandId;
+use sa_wire::ids::BrandId;
 use sqlx::SqliteConnection;
 
 use super::{from_db, to_db};

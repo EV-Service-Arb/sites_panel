@@ -4,9 +4,8 @@
 
 use jiff::SignedDuration;
 use sa_alerts::Rule;
-use sa_core::notify::Locale;
 
-use crate::fact::LeadSuspect;
+use crate::{Invalid, fact::LeadSuspect};
 
 /// A message's length, in characters, whatever went into it: well under Telegram's 4096.
 pub const MAX_MESSAGE: usize = 3500;
@@ -15,7 +14,27 @@ pub const MAX_MESSAGE: usize = 3500;
 pub const MAX_NAME: usize = 80;
 
 pub const MAX_PHONE: usize = 40;
+
 pub const MAX_NEED: usize = 500;
+/// The language the conductor's Telegram is handed the sites' texts in (`TELEGRAM_LOCALE`).
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum Locale {
+	#[default]
+	Ru,
+	En,
+}
+
+impl std::str::FromStr for Locale {
+	type Err = Invalid;
+
+	fn from_str(s: &str) -> Result<Self, Invalid> {
+		match s.trim() {
+			"ru" => Ok(Self::Ru),
+			"en" => Ok(Self::En),
+			other => Err(Invalid::new(format!("TELEGRAM_LOCALE {other:?} is not one of ru, en"))),
+		}
+	}
+}
 /// A button under a lead's message.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Button {

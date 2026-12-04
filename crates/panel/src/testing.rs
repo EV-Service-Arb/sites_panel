@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use jiff::Timestamp;
 use panel_core::event::KeyGrant;
 use sa_auth::{Assertion, Keys, Principal, Service, Signer, Source, SourceKind, User};
-use sa_core::ids::BrandId;
+use sa_wire::ids::BrandId;
 use serde_json::{Value, json};
 use sqlx::sqlite::SqlitePoolOptions;
 use uuid::Uuid;

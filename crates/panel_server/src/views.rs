@@ -5,7 +5,7 @@
 use ev_lib::views::Views;
 use panel_core::ids::{LeadId, LocationId};
 use sa_auth::{Analysis, Work};
-use sa_core::ids::BrandId;
+use sa_wire::ids::BrandId;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 

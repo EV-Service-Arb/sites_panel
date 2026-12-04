@@ -39,9 +39,9 @@ use axum::{
 use ev_lib::api::{Refusal, Route, serve};
 use panel::{IngestError, Outcome, Panel, booking::PushSources};
 use panel_contracts::v1::{EventResult, IngestResponse};
-use panel_core::event::KeyGrant;
+use panel_core::{event::KeyGrant, notify::Locale};
 use sa_auth::{Denied, Gate, Keys, Service, Verifier};
-use sa_core::{ids::BrandId, notify::Locale};
+use sa_wire::ids::BrandId;
 use serde_json::{Value, json};
 use tower::{BoxError, ServiceBuilder, limit::GlobalConcurrencyLimitLayer};
 use tower_http::{

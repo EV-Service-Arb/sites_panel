@@ -21,7 +21,7 @@ use panel::{
 };
 use panel_core::pricing::{LocaleTag, ModelPart, PricingModel, parse_locales};
 use sa_auth::{Gate, Pricing, Work};
-use sa_core::ids::BrandId;
+use sa_wire::ids::BrandId;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use uuid::Uuid;

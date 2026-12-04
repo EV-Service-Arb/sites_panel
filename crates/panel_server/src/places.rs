@@ -29,7 +29,7 @@ use panel_core::{
 	place::{ChangeKind, Editor, FieldErrors, PlaceLive, PlaceSettings},
 };
 use sa_auth::{Gate, Places, Work};
-use sa_core::ids::BrandId;
+use sa_wire::ids::BrandId;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::sync::Semaphore;

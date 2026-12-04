@@ -13,10 +13,10 @@ use panel_core::{
 	funnel::CONTACT_SLA,
 	ids::LeadId,
 	invoice::InvoiceState,
-	notify::{BookingChange, LeadNote, Note, Rendered},
+	notify::{BookingChange, LeadNote, Locale, Note, Rendered},
 };
 use sa_alerts::{Rule, Tier};
-use sa_core::{ids::BrandId, notify::Locale};
+use sa_wire::ids::BrandId;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;

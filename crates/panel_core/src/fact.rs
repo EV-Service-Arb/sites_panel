@@ -5,9 +5,9 @@
 use std::{collections::BTreeMap, fmt};
 
 use jiff::{Timestamp, civil::Date};
-use sa_core::Invalid;
 
 use crate::{
+	Invalid,
 	booking::{BookingMatch, Closed, DayPart, Provider},
 	event::Subject,
 	experiment::{Declaration, Patch},
@@ -599,7 +599,7 @@ vocabulary! {
 
 #[cfg(test)]
 mod tests {
-	use sa_core::ids::BrandId;
+	use sa_wire::ids::BrandId;
 
 	use super::*;
 	use crate::ids::{JobId, LeadId};

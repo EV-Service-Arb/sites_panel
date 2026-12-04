@@ -36,8 +36,8 @@ use panel::{
 	Panel,
 	booking::{BookingEvent, Change, Contact, GoogleConsent, Provider, PullError, PullSource, Pulled},
 };
-use panel_core::{phone, place::Editor};
-use sa_core::{ids::BrandId, notify::Locale};
+use panel_core::{notify::Locale, phone, place::Editor};
+use sa_wire::ids::BrandId;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use tokio::sync::{Mutex, watch};

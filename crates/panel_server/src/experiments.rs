@@ -19,9 +19,12 @@ use panel::{
 	Panel,
 	experiment::{ExperimentError, ExperimentView, LiveExperiments},
 };
-use panel_core::experiment::{ExperimentKey, Patch, Variant};
+use panel_core::{
+	Invalid,
+	experiment::{ExperimentKey, Patch, Variant},
+};
 use sa_auth::{Analysis, Experiments, Gate};
-use sa_core::{Invalid, ids::BrandId};
+use sa_wire::ids::BrandId;
 use serde::{Deserialize, Serialize};
 
 use crate::{

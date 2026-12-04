@@ -11,10 +11,11 @@ use eyre::WrapErr;
 use jiff::Timestamp;
 use panel_contracts::SCHEMA;
 use panel_core::{
+	Invalid,
 	experiment::{Field, Patch, State, label},
 	place::Editor,
 };
-use sa_core::{Invalid, ids::BrandId};
+use sa_wire::ids::BrandId;
 use serde::Serialize;
 use serde_json::json;
 use ts_rs::TS;

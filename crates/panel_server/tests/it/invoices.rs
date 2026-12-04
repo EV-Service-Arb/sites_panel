@@ -19,11 +19,11 @@ use panel_contracts::scope::v1::{
 	scope_auth_service_server::{ScopeAuthService, ScopeAuthServiceServer},
 	scope_ledger_service_server::{ScopeLedgerService, ScopeLedgerServiceServer},
 };
+use panel_core::notify::Locale;
 use panel_server::{
 	scope_ledger::ScopeLedger,
 	testing::{As, Client, alias, send},
 };
-use sa_core::notify::Locale;
 use serde_json::{Value, json};
 use tonic::{Request as GrpcRequest, Response as GrpcResponse, Status, transport::server::TcpIncoming};
 

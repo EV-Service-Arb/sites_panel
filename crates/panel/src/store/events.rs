@@ -8,7 +8,7 @@ use panel_core::{
 	ids::{EventId, JobId, LeadId, LocationId},
 };
 use sa_auth::SourceKind;
-use sa_core::ids::BrandId;
+use sa_wire::ids::BrandId;
 use serde_json::Value;
 use sqlx::{SqliteConnection, types::Json};
 use uuid::Uuid;

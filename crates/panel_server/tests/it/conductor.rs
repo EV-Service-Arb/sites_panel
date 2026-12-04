@@ -12,10 +12,10 @@ use panel::{
 	operator::{Actor, NewLead},
 	testing::{Conductor, TestDb, batch, event, grant, panel},
 };
-use panel_core::{fact::ManualChannel, ids::LocationId};
+use panel_core::{fact::ManualChannel, ids::LocationId, notify::Locale};
 use panel_server::testing::{As, alias, app, send};
 use sa_auth::SourceKind;
-use sa_core::{ids::BrandId, notify::Locale};
+use sa_wire::ids::BrandId;
 use serde_json::{Value, json};
 use tower::ServiceExt;
 
@@ -246,7 +246,7 @@ async fn a_write_is_told_by_its_tables_and_refreshes_only_the_reads_of_them() {
 	let conductor = Conductor::new("k1");
 	let panel = panel(&db).await;
 	let app = app(panel.clone(), &conductor);
-	let path = sa_core::feeds::CHANGES;
+	let path = sa_wire::feeds::CHANGES;
 	let req = Request::get(path).header(sa_auth::HEADER, conductor.conductor("GET", path)).body(Body::empty()).unwrap();
 	let res = app.clone().oneshot(req).await.unwrap();
 	assert_eq!(res.status(), StatusCode::OK);

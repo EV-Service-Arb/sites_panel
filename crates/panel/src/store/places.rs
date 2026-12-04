@@ -8,7 +8,7 @@ use panel_core::{
 	ids::LocationId,
 	place::{Change, ChangeKind, PlaceSettings},
 };
-use sa_core::ids::BrandId;
+use sa_wire::ids::BrandId;
 use serde_json::Value;
 use sqlx::{SqliteConnection, types::Json};
 use uuid::Uuid;

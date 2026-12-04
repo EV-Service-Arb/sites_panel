@@ -17,7 +17,7 @@ use panel_core::{
 	ids::LeadId,
 };
 use sa_auth::SourceKind;
-use sa_core::ids::BrandId;
+use sa_wire::ids::BrandId;
 use serde_json::{Value, json};
 use sqlx::{migrate::Migrator, sqlite::SqlitePoolOptions};
 

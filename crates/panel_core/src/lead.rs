@@ -6,7 +6,7 @@
 
 use jiff::Timestamp;
 use sa_auth::SourceKind;
-use sa_core::ids::BrandId;
+use sa_wire::ids::BrandId;
 
 use crate::{
 	event::Subject,

@@ -24,6 +24,7 @@ use panel::{
 	store::events::Status as EventStatus,
 };
 use panel_core::{
+	Invalid,
 	booking::{BookingMatch, BookingStatus, DayPart, Provider},
 	fact::{self, ContactChannel, LeadChannel, LeadFlow, LeadSuspect, LostReason, ManualChannel, MessageRef, Messenger},
 	funnel::{MIN_SAMPLE, Share, Totals},
@@ -32,7 +33,7 @@ use panel_core::{
 	pricing::InputId,
 };
 use sa_auth::{Analysis, Catalog, Denied, Gate, Leads, PermissionSet, Pii as SeesPii, Service, SourceKind, User, Work};
-use sa_core::{Invalid, ids::BrandId};
+use sa_wire::ids::BrandId;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 use uuid::Uuid;

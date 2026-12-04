@@ -7,7 +7,7 @@ use panel_core::{
 	experiment::{self, Declaration, ExperimentKey, Happened, Override, State, Variant},
 	fact::Fact,
 };
-use sa_core::ids::BrandId;
+use sa_wire::ids::BrandId;
 use sqlx::{SqliteConnection, types::Json};
 
 use super::{events, from_db, projections::registered, to_db};

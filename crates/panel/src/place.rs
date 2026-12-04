@@ -9,7 +9,7 @@ use panel_core::{
 	ids::LocationId,
 	place::{Change, ChangeKind, Editor, FieldErrors, PlaceSettings},
 };
-use sa_core::ids::BrandId;
+use sa_wire::ids::BrandId;
 use serde_json::{Map, Value};
 use uuid::Uuid;
 

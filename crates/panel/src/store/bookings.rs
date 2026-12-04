@@ -14,7 +14,7 @@ use panel_core::{
 	ids::{EventId, LeadId},
 	lead::Recorded,
 };
-use sa_core::ids::BrandId;
+use sa_wire::ids::BrandId;
 use sqlx::SqliteConnection;
 use uuid::Uuid;
 

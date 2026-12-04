@@ -28,7 +28,7 @@ crates/panel_contracts/              those protos, generated at build time: pros
                                      serde (protojson); tonic clients for the ledger
 crates/panel_core/                   no I/O: no database, network, clock or randomness
   src/ids.rs                         EventId (UUIDv7, ev_lib's Id), location/lead/job ids; a brand
-                                     is sa_core's BrandId, a refusal sa_core's Invalid
+                                     is sa_wire's BrandId; a refusal is `Invalid` (lib.rs)
   src/event.rs                       Envelope, TypeKey (type@version), KeyGrant: which kind and
                                      brands a key may write
   src/fact.rs                        the registered types, typed (Fact), and what each needs of
@@ -87,7 +87,7 @@ crates/panel_server/                 the `sites_panel` binary: CLI and HTTP, thi
   src/views.rs                       where a person can be on the pages (`ev_lib::views`): each
                                      view's path, query, permission and nav key; the document's
                                      `x-views`, the front end's `VIEWS`
-  src/conductor.rs                   sa_core::feeds: the change feed, the notes, the receipts;
+  src/conductor.rs                   sa_wire::feeds: the change feed, the notes, the receipts;
                                      the fan-out's schedule
   src/places.rs                      a place's settings: the editor's routes, and the sites'
                                      GET /api/internal/…
@@ -112,8 +112,8 @@ ts/sites-contract/                   @evinvest/sites-contract (npm): the contrac
                                      — what the sites build against, the front end imports by
                                      path; released by an `@evinvest/sites-contract-v*` tag
 sa_auth (the conductor's crate)      the `sa` permissions and the assertion: verified here
-sa_core (the conductor's crate)      what both sides name alike: BrandId and its slug, Invalid, the
-                                     notes' Locale
+sa_wire (the conductor's crate)      what both sides name alike: BrandId and its slug, the feeds'
+                                     paths and pages
 frontend/                            the `mfe-sites` bundle: <mfe-sites-panel> (the page, routes
                                      under `base`) and <mfe-sites-nav> (the conductor's Sites
                                      dropdown); `npm run build` → dist/ (PANEL_MFE_DIR); the
@@ -397,8 +397,8 @@ The conductor's one live socket per screen is told when what it read may have ch
 comes from here, the data always from `/api/v1` under its checks.
 
 ```text
-GET sa_core::feeds::CHANGES    application/x-ndjson of sa_core::feeds::Line, open until the
-                               process stops (sa_core::feeds::changes)
+GET sa_wire::feeds::CHANGES    application/x-ndjson of sa_wire::feeds::Line, open until the
+                               process stops (sa_wire::feeds::changes)
   {"type":"resync"}            first on every connection, and when the reader fell 1024 behind
   {"type":"changed","topic"}   sites.<table>: a table a committed write touched
   {"type":"ping"}              every 25 s: a quiet feed is told from a dead one
@@ -468,7 +468,7 @@ GET /api/conductor/notifications?after=<seq>&limit=<1..500>
 
 ### Each key's last receipt
 
-`GET /api/conductor/internal-reads` → `sa_core::feeds::InternalReads` (`{since, reads: {<brand>:
+`GET /api/conductor/internal-reads` → `sa_wire::feeds::InternalReads` (`{since, reads: {<brand>:
 {locations, pricing, experiments}}}`, null for one not read since): the last `/api/internal` read per brand and endpoint, kept in memory
 only (`conductor::InternalReads`, nothing written on the read path, so it restarts empty; `since`
 says from when). At most 256 brands: past that a new brand is not recorded and none is evicted, so

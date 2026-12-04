@@ -11,12 +11,13 @@ use eyre::WrapErr;
 use jiff::{Timestamp, civil::Date};
 use panel_contracts::SCHEMA;
 use panel_core::{
+	Invalid,
 	fact::{ContactChannel, LeadChannel, LeadFlow, LostReason, ManualChannel, MessageRef, Messenger, bounded},
 	funnel::{self, Totals},
 	ids::{EventId, JobId, LeadId, LocationId},
 	lead::Stage,
 };
-use sa_core::{Invalid, ids::BrandId};
+use sa_wire::ids::BrandId;
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
