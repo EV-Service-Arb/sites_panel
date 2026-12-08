@@ -196,6 +196,23 @@ pub struct SlotDay {
 	pub starts: Vec<String>,
 }
 
+/// A local day's free starts, in order.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct FreeDay {
+	pub date: Date,
+	pub starts: Vec<FreeStart>,
+}
+
+/// A start some member is free at, and who.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct FreeStart {
+	/// `HH:MM`, local.
+	pub time: String,
+	pub at: Timestamp,
+	/// The members free then, in the members' order.
+	pub workers: Vec<i64>,
+}
+
 /// A calendar's time: its zone and its settings.
 #[derive(Clone, Debug)]
 pub struct Grid {
@@ -254,7 +271,7 @@ impl Grid {
 
 	/// The free starts of `days` local days from `from`, as of `now`: a start some member is free
 	/// at, no sooner than the notice; none past the horizon or before today.
-	pub fn days(&self, members: &[Member], busy: &[Busy], now: Timestamp, from: Date, days: u32) -> Vec<SlotDay> {
+	pub fn free(&self, members: &[Member], busy: &[Busy], now: Timestamp, from: Date, days: u32) -> Vec<FreeDay> {
 		let today = now.to_zoned(self.tz.clone()).date();
 		let last = self.last_day(now);
 		let soonest = now + SignedDuration::from_mins(i64::from(self.settings.notice_minutes));
@@ -268,11 +285,18 @@ impl Grid {
 					(0..24 * 60)
 						.step_by(step)
 						.filter_map(|m| start_of(&self.tz, date, m).map(|t| (m, t)))
-						.filter(|(_, t)| *t >= soonest && members.iter().any(|mm| self.is_free(mm, busy, *t)))
-						.map(|(m, _)| format!("{:02}:{:02}", m / 60, m % 60))
+						.filter(|(_, t)| *t >= soonest)
+						.filter_map(|(m, at)| {
+							let workers: Vec<i64> = members.iter().filter(|mm| self.is_free(mm, busy, at)).map(|mm| mm.worker).collect();
+							(!workers.is_empty()).then(|| FreeStart {
+								time: format!("{:02}:{:02}", m / 60, m % 60),
+								at,
+								workers,
+							})
+						})
 						.collect()
 				};
-				SlotDay { date: date.to_string(), starts }
+				FreeDay { date, starts }
 			})
 			.collect()
 	}

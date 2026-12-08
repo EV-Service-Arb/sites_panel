@@ -27,6 +27,7 @@
   /* A calendar's settings: its own fields, then its workers. */
   --grid-calendar-settings: 26rem minmax(0, 1fr);
   /* A worker's row: name, email, the week's bars, time off, active. */
+  --grid-free-week: 3.5rem minmax(0, 1fr) 3.5rem;
   --grid-calendar-worker: minmax(8rem, 1fr) minmax(10rem, 1.3fr) auto minmax(7rem, 1fr) auto;
 }
 

@@ -3,7 +3,7 @@ import { Badge, Button, Settled, Skeleton, cn, toast } from "@evinvest/uikit";
 import { ArrowLeft, Check, ChevronRight, Map as MapIcon, MapPin, Phone } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
-import type { Job } from "@/entities/calendar";
+import { type Job, addDays, dayTitle, hhmm, initials, wallOf, windowOf } from "@/entities/calendar";
 import { BookingBadge, PriceText, contactOf, dialable, fieldsOf, quotedPrice } from "@/entities/lead";
 import { api } from "@/shared/api";
 import { useLocale, useT } from "@/shared/i18n";
@@ -15,32 +15,27 @@ import { ErrorState } from "@/shared/ui/error-state";
 import { notifyFailure } from "@/shared/ui/notify";
 import { ScreenFrame } from "@/shared/ui/screen-frame";
 
-const DAY_MS = 86_400_000;
-
-// shortcut: a job names no calendar, so its times are read on the phone's own clock; a worker in another zone than the calendar reads them shifted (needs the calendar's zone on Job).
-const localDay = (iso: string) => dayOfDate(new Date(iso));
-const clock = (iso: string, locale: string) => new Date(iso).toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 const keyOf = (j: Job) => `${j.brand}/${j.lead_id}`;
 
-/** A job with its start: `/jobs` answers slots only. */
-type Slotted = Job & { start: string };
+/** A job with its start, on its calendar's clock: `/jobs` answers slots only. */
+type Slotted = Job & { start: string; tz: string; day: string };
 
 function slotted(j: Job): Slotted {
   if (j.booking.start_at === null) throw new Error(`${keyOf(j)}: a job without a slot`);
-  return { ...j, start: j.booking.start_at };
+  const tz = j.time_zone ?? "UTC"; // its place left every calendar: its clock is said as UTC
+  return { ...j, start: j.booking.start_at, tz, day: wallOf(j.booking.start_at, tz).date };
 }
+
+/** "10:00", on the job's calendar's clock; "10:00 UTC" for a job in no calendar any more. */
+const clock = (j: Slotted, iso: string) => `${hhmm(wallOf(iso, j.tz).minutes)}${j.time_zone === null ? " UTC" : ""}`;
 
 /** A worker's own jobs (Figma 18e): today with the next one up top, tomorrow below; one opened in full. */
 export function JobsView() {
   const t = useT();
   const locale = useLocale();
   const now = useNow(30_000);
-  // Fixed when the screen opens: a window that moved with the clock would re-read on every tick.
-  const [range] = useState(() => {
-    const midnight = new Date();
-    midnight.setHours(0, 0, 0, 0);
-    return { from: midnight.toISOString(), to: new Date(midnight.getTime() + 2 * DAY_MS).toISOString() };
-  });
+  // Fixed when the screen opens (one moving with the clock would re-read on every tick); wide enough that any zone's today and tomorrow are in it.
+  const [range] = useState(() => windowOf(addDays(dayOfDate(new Date()), -1), 4));
   const jobs = useResource(api(), "/jobs", { params: { query: range } });
   const [open, setOpen] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -62,11 +57,13 @@ export function JobsView() {
       </ScreenFrame>
     );
 
+  const worker = jobs.data.worker;
   const list = jobs.data.jobs.map(slotted).sort((a, b) => a.start.localeCompare(b.start));
-  const today = dayOfDate(new Date(now));
-  const tomorrow = dayOfDate(new Date(now + DAY_MS));
-  const todays = list.filter((j) => localDay(j.start) === today);
-  const tomorrows = list.filter((j) => localDay(j.start) === tomorrow);
+  const todayOf = (tz: string) => wallOf(now, tz).date;
+  const todays = list.filter((j) => j.day === todayOf(j.tz));
+  const tomorrows = list.filter((j) => j.day === addDays(todayOf(j.tz), 1));
+  // The header's days: the clock of the jobs' calendar, or the phone's while there is none.
+  const today = todayOf(list[0]?.tz ?? Intl.DateTimeFormat().resolvedOptions().timeZone);
   const next = todays.find((j) => j.booking.status === "booked" && Date.parse(j.booking.end_at ?? j.start) > now) ?? null;
   const shown = list.find((j) => keyOf(j) === open);
   const startsIn = (j: Slotted) => Math.round((Date.parse(j.start) - now) / 1000);
@@ -74,10 +71,20 @@ export function JobsView() {
 
   if (shown) return <JobDetail job={shown} startsIn={startsIn(shown)} onBack={() => setOpen(null)} actions={actions(shown)} />;
   return (
-    <ScreenFrame title={t("jobs.title")}>
+    <ScreenFrame
+      title={t("jobs.title")}
+      description={worker?.name ?? t("jobs.noWorker")}
+      actions={
+        worker && (
+          <span aria-hidden className="flex size-9 items-center justify-center rounded-full bg-muted font-mono text-sm text-ink">
+            {initials(worker.name)}
+          </span>
+        )
+      }
+    >
       <div className="mx-auto flex w-full max-w-md flex-col gap-4">
         <div className="flex items-baseline justify-between text-sm">
-          <h2 className="font-semibold text-ink">{t("jobs.today", { day: new Date(now).toLocaleDateString(locale, { weekday: "short", day: "numeric", month: "short" }) })}</h2>
+          <h2 className="font-semibold text-ink">{t("jobs.today", { day: dayTitle(today, locale) })}</h2>
           <span className="text-ink-soft">{t("jobs.count", { n: todays.length, done: todays.filter((j) => j.booking.status === "done").length })}</span>
         </div>
         {todays.length === 0 && <EmptyState title={t("jobs.none")} />}
@@ -86,8 +93,8 @@ export function JobsView() {
             <div className="flex items-center justify-between">
               <Badge tone="warn">{startsIn(next) > 0 ? t("jobs.next.in", { wait: formatWait(startsIn(next), t) }) : t("jobs.next.now")}</Badge>
               <span className="font-mono text-sm font-semibold text-ink">
-                {clock(next.start, locale)}
-                {next.booking.end_at && `–${clock(next.booking.end_at, locale)}`}
+                {clock(next, next.start)}
+                {next.booking.end_at && `–${clock(next, next.booking.end_at)}`}
               </span>
             </div>
             <Customer job={next} big />
@@ -106,14 +113,14 @@ export function JobsView() {
         {tomorrows.length > 0 && (
           <section className="flex flex-col gap-2 rounded-xl bg-muted p-4">
             <h2 className="flex justify-between text-sm font-semibold text-ink">
-              {t("jobs.tomorrow", { day: new Date(now + DAY_MS).toLocaleDateString(locale, { weekday: "short", day: "numeric", month: "short" }) })}
+              {t("jobs.tomorrow", { day: dayTitle(addDays(today, 1), locale) })}
               <span className="font-normal text-ink-soft">{t("jobs.count.short", { n: tomorrows.length })}</span>
             </h2>
             {tomorrows.map((j) => {
               const c = contactOf(j.customer ?? undefined);
               return (
                 <button key={keyOf(j)} type="button" className="flex gap-3 text-left text-sm" onClick={() => setOpen(keyOf(j))}>
-                  <span className="font-mono font-semibold text-ink">{clock(j.start, locale)}</span>
+                  <span className="font-mono font-semibold text-ink">{clock(j, j.start)}</span>
                   <span className="truncate text-ink-soft">{[c.name, c.need, fieldsOf(j.customer ?? undefined).locality].filter(Boolean).join(" · ")}</span>
                 </button>
               );
@@ -127,14 +134,13 @@ export function JobsView() {
 
 function JobRow({ job, isNext, onOpen }: { job: Slotted; isNext: boolean; onOpen: () => void }) {
   const t = useT();
-  const locale = useLocale();
   const c = contactOf(job.customer ?? undefined);
   const address = textOf(job, "address");
   const done = job.booking.status === "done";
   return (
     <li>
       <button type="button" className="flex w-full items-start gap-3 py-3 text-left" onClick={onOpen}>
-        <span className={cn("font-mono text-sm font-semibold", done ? "text-ink-soft" : "text-ink")}>{clock(job.start, locale)}</span>
+        <span className={cn("font-mono text-sm font-semibold", done ? "text-ink-soft" : "text-ink")}>{clock(job, job.start)}</span>
         <span className="flex min-w-0 flex-1 flex-col text-sm">
           <span className={cn("flex min-w-0 items-center gap-2", done ? "text-ink-soft" : "text-ink")}>
             <span className="truncate">{c.name ?? job.lead_id}</span>
@@ -239,8 +245,8 @@ function JobDetail({ job, startsIn, onBack, actions }: { job: Slotted; startsIn:
             <ArrowLeft aria-hidden />
           </Button>
           <span className="text-sm text-ink-soft">
-            {new Date(start).toLocaleDateString(locale, { weekday: "short", day: "numeric", month: "short" })} · {clock(start, locale)}
-            {job.booking.end_at && `–${clock(job.booking.end_at, locale)}`}
+            {dayTitle(job.day, locale)} · {clock(job, start)}
+            {job.booking.end_at && `–${clock(job, job.booking.end_at)}`}
           </span>
         </div>
         <div className="flex gap-2">

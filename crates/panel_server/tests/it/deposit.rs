@@ -17,7 +17,7 @@ use axum::{
 	routing::post,
 };
 use hmac::{KeyInit, Mac};
-use jiff::{Timestamp, ToSpan, tz::TimeZone};
+use jiff::{SignedDuration, Timestamp, ToSpan, tz::TimeZone};
 use panel::{
 	Panel,
 	operator::Pii,
@@ -259,6 +259,17 @@ async fn a_held_slot_is_paid_through_checkout_and_booked_once() {
 	let url = serde_json::from_str::<Value>(&read).unwrap()["url"].as_str().unwrap().to_owned();
 	let path = url.strip_prefix(PAY_BASE).expect("on the public base").to_owned();
 	let token = path.strip_prefix("/api/hooks/booking/native/pay/").expect("the pay redirect").to_owned();
+	let calendar = &admin.get("/api/v1/calendars").await.1["calendars"][0]["id"];
+	let appointments = format!(
+		"/api/v1/calendars/{calendar}/appointments?from={}&to={}",
+		start - SignedDuration::from_hours(1),
+		start + SignedDuration::from_hours(1)
+	);
+	assert_eq!(
+		admin.get(&appointments).await.1["appointments"][0]["pay_url"],
+		json!(url),
+		"the operator copies the link the landing sends to"
+	);
 
 	let (status, location, _) = open(&app, Method::GET, &path, &[], "").await;
 	assert_eq!((status, location.as_deref()), (StatusCode::SEE_OTHER, Some("https://checkout.stripe.com/c/pay/cs_test_1")));
@@ -311,6 +322,7 @@ async fn a_held_slot_is_paid_through_checkout_and_booked_once() {
 	assert!(!page.contains("<script"));
 	let (status, _, body) = open(&app, Method::GET, &format!("/api/internal/brands/aquafix/leads/{lead}/pay"), &[], "").await;
 	assert_eq!((status, body.as_str()), (StatusCode::NOT_FOUND, r#"{"error":"not_held"}"#), "booked: nothing to pay");
+	assert_eq!(admin.get(&appointments).await.1["appointments"][0]["pay_url"], Value::Null, "nor for the operator");
 	let (status, location, _) = open(&app, Method::GET, &path, &[], "").await;
 	assert_eq!(
 		(status, location),

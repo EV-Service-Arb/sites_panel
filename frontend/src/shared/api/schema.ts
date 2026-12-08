@@ -179,6 +179,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/calendars/{id}/slots": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The calendar's free starts over `days` local days from `from`: the starts its landings offer (no sooner than the notice, none past the horizon), each with the workers free at it.
+         * @description 400 for `days` out of 1–31.
+         */
+        get: operations["free_starts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/calendars/{id}/workers/{worker}": {
         parameters: {
             query?: never;
@@ -328,7 +348,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The caller's own slots starting in `[from, to)`, with their customers' contact: the appointments given to the worker their verified email makes them. */
+        /** Who the caller is, and their own slots starting in `[from, to)` with their customers' contact: the appointments given to the worker their verified email makes them. */
         get: operations["jobs"];
         put?: never;
         post?: never;
@@ -908,6 +928,11 @@ export interface components {
             flow: components["schemas"]["LeadFlow"] | null;
             lead_id: string;
             location: string | null;
+            /**
+             * @description While its slot is held for a deposit: the link the customer pays by, the one the landing
+             *     sends them to.
+             */
+            pay_url: string | null;
             /** @description The customer's name, phone, address and need, for a caller holding `sa:sites:work:pii:see`. */
             pii?: unknown;
             /** Format: int64 */
@@ -1074,6 +1099,12 @@ export interface components {
              */
             step_minutes: number;
         };
+        /** @description A calendar's free starts, each with who is free at it. */
+        CalendarSlots: {
+            days: components["schemas"]["FreeDay"][];
+            /** @description IANA: what `date` and `time` are local to. */
+            time_zone: string;
+        };
         /** @description A worker's standing in a calendar. */
         CalendarWorker: {
             /** @description Given slots. */
@@ -1230,6 +1261,23 @@ export interface components {
         };
         Experiments: {
             experiments: components["schemas"]["Experiment"][];
+        };
+        /** @description A local day's free starts, in order; none on a day past the horizon, before today, or all taken. */
+        FreeDay: {
+            /** Format: date */
+            date: string;
+            starts: components["schemas"]["FreeStart"][];
+        };
+        FreeStart: {
+            /** Format: date-time */
+            start_at: string;
+            /** @description `HH:MM`, local. */
+            time: string;
+            /**
+             * @description The active workers free then: within their hours, off no time off, clear of every
+             *     appointment (in any calendar) and its buffer.
+             */
+            worker_ids: number[];
         };
         FreeWorker: {
             /** @description Within their hours, clear of time off and buffers; false: an operator's call past them. */
@@ -1388,6 +1436,8 @@ export interface components {
             location: string | null;
             /** Format: int64 */
             quoted_cents: number | null;
+            /** @description IANA: the clock of its place's calendar; null: its place left every calendar since. */
+            time_zone: string | null;
         };
         /**
          * @description How a worker closes a slot.
@@ -1399,6 +1449,13 @@ export interface components {
         };
         Jobs: {
             jobs: components["schemas"]["Job"][];
+            /** @description Who the caller is; null: no worker has their verified email. */
+            worker: components["schemas"]["JobsWorker"] | null;
+        };
+        JobsWorker: {
+            /** Format: int64 */
+            id: number;
+            name: string;
         };
         /** @description The event a write journaled. */
         Journaled: {
@@ -2238,6 +2295,7 @@ export type CalendarChange = components['schemas']['CalendarChange'];
 export type CalendarDeleted = components['schemas']['CalendarDeleted'];
 export type CalendarHistory = components['schemas']['CalendarHistory'];
 export type CalendarSettings = components['schemas']['CalendarSettings'];
+export type CalendarSlots = components['schemas']['CalendarSlots'];
 export type CalendarWorker = components['schemas']['CalendarWorker'];
 export type Calendars = components['schemas']['Calendars'];
 export type CallAttempt = components['schemas']['CallAttempt'];
@@ -2259,6 +2317,8 @@ export type ExperimentKey = components['schemas']['ExperimentKey'];
 export type ExperimentOverride = components['schemas']['ExperimentOverride'];
 export type ExperimentSplit = components['schemas']['ExperimentSplit'];
 export type Experiments = components['schemas']['Experiments'];
+export type FreeDay = components['schemas']['FreeDay'];
+export type FreeStart = components['schemas']['FreeStart'];
 export type FreeWorker = components['schemas']['FreeWorker'];
 export type FreeWorkers = components['schemas']['FreeWorkers'];
 export type Funnel = components['schemas']['Funnel'];
@@ -2279,6 +2339,7 @@ export type Job = components['schemas']['Job'];
 export type JobClosed = components['schemas']['JobClosed'];
 export type JobStatus = components['schemas']['JobStatus'];
 export type Jobs = components['schemas']['Jobs'];
+export type JobsWorker = components['schemas']['JobsWorker'];
 export type Journaled = components['schemas']['Journaled'];
 export type Lead = components['schemas']['Lead'];
 export type LeadBooking = components['schemas']['LeadBooking'];
@@ -3477,6 +3538,105 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CalendarHistory"];
+                };
+            };
+            /** @description `bad_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `forbidden` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `not_found` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `internal` */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted`, `payments_unavailable` */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    free_starts: {
+        parameters: {
+            query: {
+                /** @description 1–31. */
+                days: number;
+                /** @description The first local day. */
+                from: string;
+            };
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A calendar's free starts, each with who is free at it. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalendarSlots"];
                 };
             };
             /** @description `bad_request` */

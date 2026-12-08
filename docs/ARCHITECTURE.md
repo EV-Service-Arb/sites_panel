@@ -271,7 +271,7 @@ POST   /calendars
 GET    /calendars/{id}
 PUT    /calendars/{id}
 DELETE /calendars/{id}
-GET    /calendars/{id}/{history,appointments}
+GET    /calendars/{id}/{history,appointments,slots}
 GET    /calendars/{id}/appointments/{brand}/{lead}/free
 PUT    /calendars/{id}/workers/{worker}
 GET    /workers
@@ -910,10 +910,12 @@ Under `/api/v1`: calendars and workers (writes `sa:sites:work:places:edit`, read
 `gmb=` narrowing calendars to those holding a linked place), a calendar's appointments
 `?from&to` (RFC 3339, ≤ 62 days: every lead of its places with a slot starting then, any provider,
 with its worker, who gave it — `assigned.by` null for the panel's pick — and what the lead chose;
-name, phone, address, need with `…:pii:see`; `gmb=` as every read), and a worker's own
-(`sa:sites:jobs:own`): `GET /jobs?from&to`, their slots only with the customer's name, phone,
-address, need and locality, and `POST /jobs/{brand}/{lead}/status {done|no_show}` (404 for one not
-theirs). The `booked` note names the worker.
+name, phone, address, need with `…:pii:see`; `gmb=` as every read; `pay_url`, the landing's pay
+link, while held), its free starts `GET …/slots?from&days` (the landings' read, `Grid::free`, each
+start with the workers free at it), and a worker's own (`sa:sites:jobs:own`): `GET /jobs?from&to`,
+who they are and their slots only, each with its calendar's `time_zone` and the customer's name,
+phone, address, need and locality, and `POST /jobs/{brand}/{lead}/status {done|no_show}` (404 for
+one not theirs). The `booked` note names the worker.
 
 ## Invariants
 

@@ -20,6 +20,7 @@ use axum::{
 	response::{IntoResponse, Response},
 };
 use ev_lib::api::{Body, Created, Ids, JsonSchema, Params, Refusal, Refuses, Upserted};
+use eyre::WrapErr;
 use jiff::{SignedDuration, Timestamp};
 use panel::{
 	Panel,
@@ -27,7 +28,7 @@ use panel::{
 	store::calendars::{StoredChange, StoredWorker},
 };
 use panel_core::{
-	booking::Closed,
+	booking::{BookingStatus, Closed},
 	calendar::{LIMITS, Settings, TimeOff},
 	fact::LeadFlow,
 	ids::{LeadId, LocationId},
@@ -72,6 +73,7 @@ pub(crate) fn routes() -> Vec<ApiRoute> {
 		ApiRoute::new(M::DELETE, "/calendars/{id}", edit, delete_calendar),
 		ApiRoute::new(M::GET, "/calendars/{id}/history", work, calendar_history),
 		ApiRoute::new(M::PUT, "/calendars/{id}/workers/{worker}", edit, set_member),
+		ApiRoute::new(M::GET, "/calendars/{id}/slots", work, free_starts),
 		ApiRoute::new(M::GET, "/calendars/{id}/appointments", work, appointments),
 		ApiRoute::new(M::GET, "/calendars/{id}/appointments/{brand}/{lead}/free", work, free_workers),
 		ApiRoute::new(M::GET, "/workers", work, list_workers),
@@ -392,6 +394,9 @@ struct AppointmentDto {
 	pii: Option<Value>,
 	/// Who gave its worker the slot last; null while none did.
 	assigned: Option<AssignedDto>,
+	/// While its slot is held for a deposit: the link the customer pays by, the one the landing
+	/// sends them to.
+	pay_url: Option<String>,
 }
 
 /// Who gave a worker a slot.
@@ -422,6 +427,7 @@ impl From<Appointment> for AppointmentDto {
 			estimate_inputs: r.estimate_inputs,
 			pii: picked(a.pii, &["name", "phone", "address", "need"]),
 			assigned: a.assigned.map(|x| AssignedDto { by: x.by, at: x.at }),
+			pay_url: None,
 		}
 	}
 }
@@ -434,12 +440,94 @@ struct AppointmentsDto {
 
 /// Every lead of the calendar's places with a slot starting in `[from, to)`, any provider, the
 /// earliest first, with its worker; `gmb` narrows to the places linked to those GMBs.
-async fn appointments(State(panel): State<Panel>, caller: Caller, Ids(CalendarPath { id }): Ids<CalendarPath>, Params(q): Params<WindowQuery>) -> ApiResult<Json<AppointmentsDto>> {
+async fn appointments(
+	State(panel): State<Panel>,
+	caller: Caller,
+	stripe: MaybeStripe,
+	Ids(CalendarPath { id }): Ids<CalendarPath>,
+	Params(q): Params<WindowQuery>,
+) -> ApiResult<Json<AppointmentsDto>> {
 	window(q.from, q.to)?;
+	let now = Timestamp::now();
 	let rows = panel.appointments(id, q.from, q.to, q.gmb.as_ref().map(|g| g.0.as_slice()), pii(&caller)).await?;
-	Ok(Json(AppointmentsDto {
-		appointments: rows.into_iter().map(Into::into).collect(),
-	}))
+	let mut appointments = Vec::with_capacity(rows.len());
+	for a in rows {
+		let b = &a.lead.booking;
+		let pay_url = match &stripe {
+			Some(Extension(s)) if b.status == BookingStatus::Held && b.hold_until.is_some_and(|h| h > now) => Some(s.pay_url(
+				&panel,
+				&BrandId::parse(&a.lead.brand_id).wrap_err("a stored brand")?,
+				&LeadId::parse(&a.lead.lead_id).wrap_err("a stored lead")?,
+			)),
+			_ => None,
+		};
+		appointments.push(AppointmentDto { pay_url, ..a.into() });
+	}
+	Ok(Json(AppointmentsDto { appointments }))
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct SlotsQuery {
+	/// The first local day.
+	from: jiff::civil::Date,
+	/// 1–31.
+	days: u32,
+}
+
+/// A calendar's free starts, each with who is free at it.
+#[derive(JsonSchema, Serialize)]
+#[schemars(rename = "CalendarSlots")]
+struct SlotsDto {
+	/// IANA: what `date` and `time` are local to.
+	time_zone: String,
+	days: Vec<FreeDayDto>,
+}
+
+/// A local day's free starts, in order; none on a day past the horizon, before today, or all taken.
+#[derive(JsonSchema, Serialize)]
+#[schemars(rename = "FreeDay")]
+struct FreeDayDto {
+	date: jiff::civil::Date,
+	starts: Vec<FreeStartDto>,
+}
+
+#[derive(JsonSchema, Serialize)]
+#[schemars(rename = "FreeStart")]
+struct FreeStartDto {
+	/// `HH:MM`, local.
+	time: String,
+	start_at: Timestamp,
+	/// The active workers free then: within their hours, off no time off, clear of every
+	/// appointment (in any calendar) and its buffer.
+	worker_ids: Vec<i64>,
+}
+
+/// The calendar's free starts over `days` local days from `from`: the starts its landings offer
+/// (no sooner than the notice, none past the horizon), each with the workers free at it.
+///
+/// 400 for `days` out of 1–31.
+async fn free_starts(State(panel): State<Panel>, Ids(CalendarPath { id }): Ids<CalendarPath>, Params(q): Params<SlotsQuery>) -> ApiResult<Json<SlotsDto>> {
+	if !(1..=LIMITS.max_slot_days).contains(&q.days) {
+		return Err(Refusal::new(Code::BadRequest, "days is 1 to 31"));
+	}
+	let (time_zone, days) = panel.free_starts(id, q.from, q.days, Timestamp::now()).await?;
+	let days = days
+		.into_iter()
+		.map(|d| FreeDayDto {
+			date: d.date,
+			starts: d
+				.starts
+				.into_iter()
+				.map(|s| FreeStartDto {
+					time: s.time,
+					start_at: s.at,
+					worker_ids: s.workers,
+				})
+				.collect(),
+		})
+		.collect();
+	Ok(Json(SlotsDto { time_zone, days }))
 }
 
 /// `{id}/appointments/{brand}/{lead}`.
@@ -643,10 +731,12 @@ struct JobDto {
 	estimate_inputs: Option<BTreeMap<InputId, InputId>>,
 	/// The customer's name, phone, address, need and locality, as they left them.
 	customer: Option<Value>,
+	/// IANA: the clock of its place's calendar; null: its place left every calendar since.
+	time_zone: Option<String>,
 }
 
-impl From<Appointment> for JobDto {
-	fn from(a: Appointment) -> Self {
+impl From<(Appointment, Option<String>)> for JobDto {
+	fn from((a, time_zone): (Appointment, Option<String>)) -> Self {
 		let r = a.lead;
 		Self {
 			brand: r.brand_id,
@@ -657,6 +747,7 @@ impl From<Appointment> for JobDto {
 			quoted_cents: r.quoted_cents,
 			estimate_inputs: r.estimate_inputs,
 			customer: picked(a.pii, &["name", "phone", "address", "need", "locality"]),
+			time_zone,
 		}
 	}
 }
@@ -664,16 +755,27 @@ impl From<Appointment> for JobDto {
 #[derive(JsonSchema, Serialize)]
 #[schemars(rename = "Jobs")]
 struct JobsDto {
+	/// Who the caller is; null: no worker has their verified email.
+	worker: Option<JobsWorkerDto>,
 	jobs: Vec<JobDto>,
 }
 
-/// The caller's own slots starting in `[from, to)`, with their customers' contact: the
-/// appointments given to the worker their verified email makes them.
+#[derive(JsonSchema, Serialize)]
+#[schemars(rename = "JobsWorker")]
+struct JobsWorkerDto {
+	id: i64,
+	name: String,
+}
+
+/// Who the caller is, and their own slots starting in `[from, to)` with their customers' contact:
+/// the appointments given to the worker their verified email makes them.
 async fn jobs(State(panel): State<Panel>, caller: Caller, Params(q): Params<JobsQuery>) -> ApiResult<Json<JobsDto>> {
 	window(q.from, q.to)?;
 	panel.bind_worker(caller.user_id, &caller.email, caller.email_verified).await?;
+	let j = panel.jobs(caller.user_id, q.from, q.to).await?;
 	Ok(Json(JobsDto {
-		jobs: panel.jobs(caller.user_id, q.from, q.to).await?.into_iter().map(Into::into).collect(),
+		worker: j.worker.map(|w| JobsWorkerDto { id: w.id, name: w.name }),
+		jobs: j.jobs.into_iter().map(Into::into).collect(),
 	}))
 }
 

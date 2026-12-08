@@ -3,7 +3,7 @@ import { Badge, Button, ToggleGroup, ToggleGroupItem, cn, toast } from "@evinves
 import { ChevronLeft, ChevronRight, Globe, Settings } from "lucide-react";
 import { useCallback, useState } from "react";
 
-import { type Appointment, type Calendar, StatusLegend, addDays, dayHead, dayTitle, hhmm, instantAt, mondayOf, rangeText, wallOf, windowOf, workerColor } from "@/entities/calendar";
+import { type Appointment, type Calendar, StatusLegend, addDays, dayHead, dayTitle, hhmm, initials, instantAt, mondayOf, rangeText, wallOf, windowOf, workerColor } from "@/entities/calendar";
 import { useMe } from "@/entities/session";
 import { api } from "@/shared/api";
 import { useLocale, useT } from "@/shared/i18n";
@@ -19,6 +19,7 @@ import { ScreenFrame } from "@/shared/ui/screen-frame";
 import { type Placed, gaps, gridHours, placeDay, spanOf, workedOn } from "../model/board";
 import { useAssign } from "../model/use-assign";
 import { AppointmentPanel } from "./appointment-panel";
+import { FreeWeek } from "./free-week";
 import { type BookTarget, BookDialog } from "./book-dialog";
 import { CalendarPicker } from "./calendar-picker";
 import { CalendarSettings } from "./calendar-settings";
@@ -37,11 +38,9 @@ export function CalendarBoard({ calendar, calendars, onCreate }: { calendar: Cal
   const gmb = gmbParam(useGmbs());
   const tz = calendar.time_zone;
   const now = wallOf(useNow(30_000), tz);
-  const monday = mondayOf(params.week ?? now.date);
-  const [mode, setMode] = useState<Mode>(isDesktop ? "week" : "day");
-  const [picked, setPicked] = useState<string | null>(null);
-  const day = picked !== null && mondayOf(picked) === monday ? picked : mondayOf(now.date) === monday ? now.date : monday;
-  const [settings, setSettings] = useState(false);
+  const day = params.day ?? now.date;
+  const monday = mondayOf(day);
+  const mode: Mode = params.mode ?? (isDesktop ? "week" : "day");
   const [page, setPage] = useState(false);
   const [book, setBook] = useState<BookTarget | null>(null);
   const [only, setOnly] = useState<number | null>(null);
@@ -52,21 +51,35 @@ export function CalendarBoard({ calendar, calendars, onCreate }: { calendar: Cal
 
   const appts = useResource(api(), "/calendars/{id}/appointments", { params: { path: { id: calendar.id }, query: { ...windowOf(monday, 7), gmb } } });
   useRereadOn(version, appts.reload);
+  const slots = useResource(api(), "/calendars/{id}/slots", { params: { path: { id: calendar.id }, query: { from: monday, days: 7 } } });
+  useRereadOn(version, slots.reload);
+  const free = new Map(slots.status === "ok" ? slots.data.days.map((d) => [d.date, new Map(d.starts.map((s) => [wallOf(s.start_at, tz).minutes, s.worker_ids]))]) : []);
 
   const lead = params.lead ?? null;
-  const go = (next: { week?: string; lead?: [string, string] | null }) => {
-    const week = next.week ?? params.week;
+  /** The URL as the board stands, with `next` changed; `day: null` is today. */
+  const go = (next: { day?: string | null; mode?: Mode; settings?: boolean; lead?: [string, string] | null }) => {
+    const d = next.day === undefined ? params.day : next.day;
+    const m = next.mode ?? params.mode;
     const l = next.lead === undefined ? lead : next.lead;
-    openView({ view: "calendar", params: { calendar: calendar.id, ...(week === undefined ? {} : { week }), ...(l === null ? {} : { lead: l }) } }, { replace: true });
+    const s = next.settings ?? params.settings === true;
+    const at = { calendar: calendar.id, ...(d == null ? {} : { day: d }), ...(m === undefined ? {} : { mode: m }), ...(s ? { settings: true } : {}), ...(l === null ? {} : { lead: l }) };
+    openView({ view: "calendar", params: at }, { replace: next.settings === undefined });
   };
   const openAppt = (a: Pick<Appointment, "brand" | "lead_id">) => go({ lead: [a.brand, a.lead_id] });
-  const shift = (n: number) => {
-    if (mode === "day") {
-      const d = addDays(day, n);
-      setPicked(d);
-      go({ week: mondayOf(d) });
-    } else go({ week: addDays(monday, 7 * n) });
+  const shift = (n: number) => go({ day: addDays(day, mode === "day" ? n : 7 * n) });
+  const ghost = (cell: Cell) => {
+    const who = free.get(cell.date)?.get(cell.minutes);
+    if (who === undefined) return t("cal.book.ghost", { time: hhmm(cell.minutes) });
+    const names = who
+      .map((id) => {
+        const w = calendar.workers.find((x) => x.worker_id === id);
+        if (w === undefined) throw new Error(`worker ${id} is free in calendar ${calendar.id} without being in it`);
+        return initials(w.name);
+      })
+      .join(", ");
+    return t("cal.book.ghost.free", { time: hhmm(cell.minutes), n: who.length, names });
   };
+  const freeLeft = slots.status === "ok" ? slots.data.days.reduce((n, d) => n + d.starts.length, 0) : null;
 
   const week = Array.from({ length: 7 }, (_, i) => addDays(monday, i));
   const all = appts.status === "ok" ? appts.data.appointments.filter((a) => a.booking.start_at !== null).map((a) => spanOf(a, calendar)) : [];
@@ -121,11 +134,12 @@ export function CalendarBoard({ calendar, calendars, onCreate }: { calendar: Cal
           ...unassigned(shown.filter((s) => s.date === day), day, t("cal.lane.nobody")),
         ];
   const placedShown = columns.flatMap((c) => c.items);
+  const payUrl = lead === null || appts.status !== "ok" ? null : (appts.data.appointments.find((a) => a.brand === lead[0] && a.lead_id === lead[1])?.pay_url ?? null);
   const hours = gridHours(calendar, mode === "week" ? week : [day], placedShown);
   const booked = inWeek.filter((s) => s.appt.booking.status === "booked").length;
   const held = inWeek.filter((s) => s.appt.booking.status === "held").length;
 
-  if (settings) return <CalendarSettings calendar={calendar} calendars={calendars} jobs={counts} onClose={() => setSettings(false)} />;
+  if (params.settings === true) return <CalendarSettings calendar={calendar} calendars={calendars} jobs={counts} onClose={() => go({ settings: false })} />;
   if (page && lead !== null)
     return (
       <AppointmentPanel
@@ -133,6 +147,7 @@ export function CalendarBoard({ calendar, calendars, onCreate }: { calendar: Cal
         calendar={calendar}
         leadRef={{ brand: lead[0], lead: lead[1] }}
         layout="page"
+        payUrl={payUrl}
         onLayout={() => setPage(false)}
         onClose={() => {
           setPage(false);
@@ -159,24 +174,21 @@ export function CalendarBoard({ calendar, calendars, onCreate }: { calendar: Cal
           <Button
             variant="outline"
             size="sm"
-            onClick={() => {
-              setPicked(now.date);
-              go({ week: mondayOf(now.date) });
-            }}
+            onClick={() => go({ day: null })}
           >
             {t("cal.today")}
           </Button>
-          <ToggleGroup type="single" variant="outline" size="sm" value={mode} onValueChange={(v) => (v === "week" || v === "day") && setMode(v)}>
+          <ToggleGroup type="single" variant="outline" size="sm" value={mode} onValueChange={(v) => (v === "week" || v === "day") && go({ mode: v })}>
             <ToggleGroupItem value="day">{t("cal.day")}</ToggleGroupItem>
             <ToggleGroupItem value="week">{t("cal.week")}</ToggleGroupItem>
           </ToggleGroup>
-          <CalendarPicker calendar={calendar} calendars={calendars} onPick={(id) => openView({ view: "calendar", params: { calendar: id, ...(params.week === undefined ? {} : { week: params.week }) } }, { replace: false })} onCreate={onCreate} />
+          <CalendarPicker calendar={calendar} calendars={calendars} onPick={(id) => openView({ view: "calendar", params: { calendar: id, ...(params.day === undefined ? {} : { day: params.day }), ...(params.mode === undefined ? {} : { mode: params.mode }) } }, { replace: false })} onCreate={onCreate} />
           <Badge tone="neutral" className="gap-1 font-mono">
             <Globe aria-hidden className="size-3" />
             {tz}
           </Badge>
           {calendar.can_edit && (
-            <Button variant="ghost" size="sm" icon aria-label={t("cal.settings")} onClick={() => setSettings(true)}>
+            <Button variant="ghost" size="sm" icon aria-label={t("cal.settings")} onClick={() => go({ settings: true })}>
               <Settings aria-hidden />
             </Button>
           )}
@@ -198,9 +210,10 @@ export function CalendarBoard({ calendar, calendars, onCreate }: { calendar: Cal
               </Button>
             ))}
         </div>
-        <p className="text-sm text-ink-soft">{t("cal.summary", { booked, held, workers: calendar.workers.filter((w) => w.active).length })}</p>
+        <p className="text-sm text-ink-soft">{t(freeLeft === null ? "cal.summary" : "cal.summary.free", { booked, held, free: freeLeft ?? 0, workers: calendar.workers.filter((w) => w.active).length })}</p>
       </div>
       {appts.status === "error" && <ErrorState failure={appts.failure} onRetry={appts.reload} />}
+      {slots.status === "error" && <ErrorState failure={slots.failure} onRetry={slots.reload} />}
       <div className="flex flex-col gap-4 xl:flex-row xl:items-start">
         <div className="flex min-w-0 flex-1 flex-col gap-2">
           {columns.length === 0 ? (
@@ -215,12 +228,16 @@ export function CalendarBoard({ calendar, calendars, onCreate }: { calendar: Cal
               onOpen={openAppt}
               onBook={mayBook ? (cell) => setBook({ cell }) : null}
               onDrop={mayBook ? (a, cell) => void moveTo(a, cell) : null}
+              ghost={ghost}
             />
           )}
           <StatusLegend />
           {mayBook && <p className="text-xs text-ink-soft">{t(mode === "day" ? "cal.hint.day" : "cal.hint.week")}</p>}
         </div>
-        <WaitingLeads calendar={calendar} version={version} mayBook={mayBook} onBook={(l) => setBook({ lead: l })} />
+        <div className="flex flex-col gap-4 xl:w-80 xl:flex-none">
+          <FreeWeek calendar={calendar} week={week} today={now.date} hours={hours} free={slots.status === "ok" ? free : null} onDay={(d) => go({ day: d, mode: "day" })} />
+          <WaitingLeads calendar={calendar} version={version} mayBook={mayBook} onBook={(l) => setBook({ lead: l })} />
+        </div>
       </div>
       {book !== null && <BookDialog calendar={calendar} target={book} today={now.date} onClose={() => setBook(null)} onBooked={changed} />}
       <PanelOverlay open={lead !== null && !page} onOpenChange={(o) => !o && go({ lead: null })} title={t("cal.appointment")} desktop="sheet">
@@ -230,6 +247,7 @@ export function CalendarBoard({ calendar, calendars, onCreate }: { calendar: Cal
             calendar={calendar}
             leadRef={{ brand: lead[0], lead: lead[1] }}
             layout="sheet"
+            payUrl={payUrl}
             onLayout={() => setPage(true)}
             onClose={() => go({ lead: null })}
             onChanged={changed}

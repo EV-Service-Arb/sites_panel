@@ -2,7 +2,6 @@ import { cn } from "@evinvest/uikit";
 import { type ReactNode, useRef, useState } from "react";
 
 import { type Appointment, type Calendar, hhmm } from "@/entities/calendar";
-import { useT } from "@/shared/i18n";
 
 import type { Placed, Span } from "../model/board";
 import { AppointmentBlock } from "./appointment-block";
@@ -40,11 +39,12 @@ export interface TimeGridProps {
   /** Null: the caller may not book. */
   onBook: ((cell: Cell) => void) | null;
   onDrop: ((a: Appointment, cell: Cell) => void) | null;
+  /** What the hover over an empty cell says. */
+  ghost: (cell: Cell) => string;
 }
 
 /** Hours down, columns across; appointments where they fall, the hours nobody works shaded, a line at now. */
-export function TimeGrid({ calendar, columns, hours, now, selected, onOpen, onBook, onDrop }: TimeGridProps) {
-  const t = useT();
+export function TimeGrid({ calendar, columns, hours, now, selected, onOpen, onBook, onDrop, ghost: label }: TimeGridProps) {
   const [lo, hi] = hours;
   const step = calendar.settings.step_minutes;
   const [ghost, setGhost] = useState<{ key: string; minutes: number } | null>(null);
@@ -122,7 +122,7 @@ export function TimeGrid({ calendar, columns, hours, now, selected, onOpen, onBo
                 className="pointer-events-none absolute inset-x-0.5 z-10 rounded-md border border-dashed border-primary-border bg-tint-primary-wash px-1.5 py-0.5 text-xs text-ink"
                 style={{ top: px(ghost.minutes - lo), height: px(Math.min(calendar.settings.duration_minutes, hi - ghost.minutes)) }}
               >
-                {t("cal.book.ghost", { time: hhmm(ghost.minutes) })}
+                {label({ date: col.date, minutes: ghost.minutes, workerId: col.workerId })}
               </div>
             )}
             {col.date === now.date && now.minutes >= lo && now.minutes < hi && (

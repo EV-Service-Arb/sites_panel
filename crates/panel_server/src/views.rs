@@ -29,11 +29,16 @@ pub(crate) enum View {
 	/// The brands' price lists; one brand's open.
 	#[view("/pricing", needs = Work::Read, key = 'r')]
 	Pricing { brand: Option<BrandId> },
-	/// The calendars: a week of one, its workers as lanes; an appointment open.
+	/// The calendars: a week of one, or a day with its workers as lanes; its settings or an
+	/// appointment open.
 	#[view("/calendar", needs = Work::Read, key = 'c')]
 	Calendar {
 		calendar: Option<i64>,
-		week: Option<jiff::civil::Date>,
+		/// The day shown, or the week holding it; absent: today.
+		day: Option<jiff::civil::Date>,
+		/// Absent: the screen's pick, a week on a desktop and a day on a phone.
+		mode: Option<CalendarMode>,
+		settings: bool,
 		lead: Option<(BrandId, LeadId)>,
 	},
 	/// A subcontracted worker's own appointments.
@@ -48,6 +53,13 @@ pub(crate) enum View {
 	/// The landings' experiments and their overrides, of every brand or one.
 	#[view("/experiments", needs = Analysis::Read, key = 'e')]
 	Experiments { brand: Option<BrandId> },
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum CalendarMode {
+	Day,
+	Week,
 }
 
 /// The days the overview's funnel spans, ending today; absent, the funnel's own window.
@@ -79,7 +91,9 @@ mod tests {
 			View::Pricing { brand: None },
 			View::Calendar {
 				calendar: Some(3),
-				week: Some("2026-12-07".parse().unwrap()),
+				day: Some("2026-12-09".parse().unwrap()),
+				mode: Some(CalendarMode::Day),
+				settings: true,
 				lead: None,
 			},
 			View::Jobs,

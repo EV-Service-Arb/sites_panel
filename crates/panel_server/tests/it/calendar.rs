@@ -97,6 +97,15 @@ async fn an_operator_runs_a_calendar_and_a_worker_sees_their_jobs() {
 	assert_eq!(read["days"].as_array().unwrap().len(), 2);
 	assert_eq!(read["days"][0]["date"], json!(day.to_string()));
 	assert!(read["days"][0]["starts"].as_array().unwrap().contains(&json!("10:00")), "{read}");
+	let operator = format!("/api/v1/calendars/{id}/slots?from={day}&days=2");
+	let (status, free) = admin.get(&operator).await;
+	assert_eq!(status, StatusCode::OK, "{free}");
+	assert_eq!((&free["time_zone"], free["days"].as_array().unwrap().len()), (&json!("Europe/Paris"), 2));
+	let ten = |free: &Value| free["days"][0]["starts"].as_array().unwrap().iter().find(|s| s["time"] == "10:00").cloned();
+	assert_eq!(ten(&free), Some(json!({"time": "10:00", "start_at": start.to_string(), "worker_ids": [w]})), "{free}");
+	let times: Vec<Value> = free["days"][0]["starts"].as_array().unwrap().iter().map(|s| s["time"].clone()).collect();
+	assert_eq!(json!(times), read["days"][0]["starts"], "the starts a landing is offered, each with who is free");
+	assert_eq!(admin.get(&format!("/api/v1/calendars/{id}/slots?from={day}&days=32")).await.0, StatusCode::BAD_REQUEST);
 	assert_eq!(
 		nobody.get(&format!("/api/internal/brands/aquafix/locations/chamalieres/slots?from={day}&days=1")).await.1,
 		json!({}),
@@ -130,6 +139,7 @@ async fn an_operator_runs_a_calendar_and_a_worker_sees_their_jobs() {
 		.unwrap();
 	assert!(got.iter().all(|v| v.outcome == panel::Outcome::Accepted { unregistered: false }), "{got:?}");
 	assert!(!nobody.get(&slots).await.1["days"][0]["starts"].as_array().unwrap().contains(&json!("10:00")), "taken");
+	assert_eq!(ten(&admin.get(&operator).await.1), None, "taken, for the operator too");
 
 	let window = format!("from={}&to={}", start - SignedDuration::from_hours(1), start + SignedDuration::from_hours(1));
 	let (status, list) = admin.get(&format!("/api/v1/calendars/{id}/appointments?{window}")).await;
@@ -171,6 +181,11 @@ async fn an_operator_runs_a_calendar_and_a_worker_sees_their_jobs() {
 	let (status, jobs) = ana.get(&format!("/api/v1/jobs?{window}")).await;
 	assert_eq!(status, StatusCode::OK, "{jobs}");
 	assert_eq!(
+		(&jobs["worker"]["name"], &jobs["jobs"][0]["time_zone"]),
+		(&json!("Ana"), &json!("Europe/Paris")),
+		"who they are, and the clock their jobs are on"
+	);
+	assert_eq!(
 		jobs["jobs"][0]["customer"],
 		json!({"name": "Jean Dupont", "phone": "+33612345678", "need": "fuite", "locality": "Royat"})
 	);
@@ -184,7 +199,7 @@ async fn an_operator_runs_a_calendar_and_a_worker_sees_their_jobs() {
 		conductor: &conductor,
 		who: As::user(contractor),
 	};
-	assert_eq!(stranger.get(&format!("/api/v1/jobs?{window}")).await.1["jobs"], json!([]));
+	assert_eq!(stranger.get(&format!("/api/v1/jobs?{window}")).await.1, json!({"worker": null, "jobs": []}));
 	assert_eq!(
 		stranger.post(&format!("/api/v1/jobs/aquafix/{LEAD}/status"), json!({"status": "done"})).await.0,
 		StatusCode::NOT_FOUND

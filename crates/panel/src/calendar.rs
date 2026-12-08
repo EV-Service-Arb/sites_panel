@@ -4,7 +4,8 @@
 //! one; a worker's own appointments; the holds that lapse unpaid.
 //!
 //! ```text
-//! landing ─ GET …/slots ─────────────▶ Grid::days (members, their appointments)
+//! landing ─ GET …/slots ─────────────▶ Grid::free (members, their appointments)
+//! operator ─ GET …/{id}/slots ────────▶ the same, with who is free at each start
 //! landing ─ booking.requested{native} ─▶ journal_in: Grid::check_start, Grid::pick ─▶ booking.assigned (kind booking)
 //!                                                     nobody free ─▶ rejected slot_taken, nothing journaled
 //! operator ─ assign {worker, start?} ──▶ booking.assigned (kind panel), the worker free and in the calendar
@@ -18,7 +19,7 @@ use jiff::{SignedDuration, Timestamp, civil::Date, tz::TimeZone};
 use panel_contracts::SCHEMA;
 use panel_core::{
 	booking::{BookingStatus, Closed, OperatorAction, Provider, Rejection},
-	calendar::{Grid, LIMITS, Member, Settings, SlotDay, Slots, TimeOff, check_name, check_time_off},
+	calendar::{FreeDay, Grid, LIMITS, Member, Settings, SlotDay, Slots, TimeOff, check_name, check_time_off},
 	event::Envelope,
 	ids::{EventId, LeadId, LocationId},
 	place::{Editor, FieldErrors, OpeningHours, PlaceSettings, check_hours},
@@ -155,6 +156,15 @@ pub struct Appointment {
 	pub pii: Option<Value>,
 	/// Who gave its worker the slot last.
 	pub assigned: Option<Assigned>,
+}
+
+/// A worker's own appointments, as their screen reads them.
+#[derive(Clone, Debug)]
+pub struct Jobs {
+	/// Who the caller is; `None`: no worker yet.
+	pub worker: Option<StoredWorker>,
+	/// Each with its calendar's time zone; `None`: its place left every calendar since.
+	pub jobs: Vec<(Appointment, Option<String>)>,
 }
 
 /// Who gave a worker a slot, and when: the panel picking as the request was journaled, or an
@@ -437,24 +447,32 @@ impl Panel {
 		let Some(c) = calendars::of_place(&mut conn, brand, slug.as_str()).await? else {
 			return Ok(LiveSlots::None);
 		};
-		let g = grid(&c)?;
-		let members = active(&mut conn, c.id).await?;
-		let start = from.to_zoned(g.tz.clone()).wrap_err("a day's start")?.timestamp() - SignedDuration::from_hours(24);
-		let last =
-			from.checked_add(jiff::Span::new().days(i64::from(days)))
-				.wrap_err("the last day")?
-				.to_zoned(g.tz.clone())
-				.wrap_err("a day's start")?
-				.timestamp() + SignedDuration::from_hours(24);
-		let workers: Vec<i64> = members.iter().map(|m| m.worker).collect();
-		let busy = calendars::busy(&mut conn, &workers, start, last, now, None).await?;
-		let days: Vec<SlotDay> = g.days(&members, &busy, now, from, days);
+		let days = free(&mut conn, &c, from, days, now)
+			.await?
+			.into_iter()
+			.map(|d| SlotDay {
+				date: d.date.to_string(),
+				starts: d.starts.into_iter().map(|s| s.time).collect(),
+			})
+			.collect();
 		Ok(LiveSlots::Slots(Slots {
 			time_zone: c.time_zone,
 			duration_minutes: c.settings.duration_minutes,
 			prepay: c.settings.prepay,
 			days,
 		}))
+	}
+
+	/// A calendar's free starts over `days` local days from `from`, each with who is free at it, as
+	/// its landings offer them; and its time zone.
+	pub async fn free_starts(&self, calendar: i64, from: Date, days: u32, now: Timestamp) -> Result<(String, Vec<FreeDay>), CalendarError> {
+		let mut conn = self.store.pool().acquire().await.wrap_err("a connection")?;
+		let c = match calendars::calendar(&mut conn, calendar).await? {
+			Some(c) if !c.deleted => c,
+			_ => return Err(CalendarError::NotFound),
+		};
+		let days = free(&mut conn, &c, from, days, now).await?;
+		Ok((c.time_zone, days))
 	}
 
 	/// The leads of a calendar's places with a slot starting in `[from, to)`.
@@ -533,13 +551,24 @@ impl Panel {
 		Ok(())
 	}
 
-	/// The appointments given to the worker `sub` signed in as, with their customers' contact.
-	pub async fn jobs(&self, sub: Uuid, from: Timestamp, to: Timestamp) -> eyre::Result<Vec<Appointment>> {
-		let rows = {
+	/// The worker `sub` signed in as, and the appointments given to them, with their customers'
+	/// contact.
+	pub async fn jobs(&self, sub: Uuid, from: Timestamp, to: Timestamp) -> eyre::Result<Jobs> {
+		let (worker, rows) = {
 			let mut conn = self.store.pool().acquire().await.wrap_err("a connection")?;
-			reads::jobs(&mut conn, sub, from, to).await?
+			(calendars::worker_by_sub(&mut conn, sub).await?, reads::jobs(&mut conn, sub, from, to).await?)
 		};
-		self.appointed(rows, Pii::Reveal).await
+		let appointed = self.appointed(rows, Pii::Reveal).await?;
+		let mut conn = self.store.pool().acquire().await.wrap_err("a connection")?;
+		let mut jobs = Vec::with_capacity(appointed.len());
+		for a in appointed {
+			let time_zone = match &a.lead.location_id {
+				Some(slug) => calendars::of_place(&mut conn, &BrandId::parse(&a.lead.brand_id)?, slug).await?.map(|c| c.time_zone),
+				None => None,
+			};
+			jobs.push((a, time_zone));
+		}
+		Ok(Jobs { worker, jobs })
 	}
 
 	/// A worker closes a slot given to them: done or no show. Another's is not found.
@@ -781,6 +810,23 @@ async fn native_stays(conn: &mut SqliteConnection, brand: &BrandId, leaving: &[L
 		}
 	}
 	Ok(())
+}
+
+/// A calendar's free starts over `days` local days from `from`, among its active workers' appointments in any calendar.
+async fn free(conn: &mut SqliteConnection, c: &StoredCalendar, from: Date, days: u32, now: Timestamp) -> eyre::Result<Vec<FreeDay>> {
+	let g = grid(c)?;
+	let members = active(conn, c.id).await?;
+	let start = from.to_zoned(g.tz.clone()).wrap_err("a day's start")?.timestamp() - SignedDuration::from_hours(24);
+	let last = from
+		.checked_add(jiff::Span::new().days(i64::from(days)))
+		.wrap_err("the last day")?
+		.to_zoned(g.tz.clone())
+		.wrap_err("a day's start")?
+		.timestamp()
+		+ SignedDuration::from_hours(24);
+	let workers: Vec<i64> = members.iter().map(|m| m.worker).collect();
+	let busy = calendars::busy(conn, &workers, start, last, now, None).await?;
+	Ok(g.free(&members, &busy, now, from, days))
 }
 
 /// A calendar's active workers.

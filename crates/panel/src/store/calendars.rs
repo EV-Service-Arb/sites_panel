@@ -294,6 +294,16 @@ pub async fn worker_by_id(conn: &mut SqliteConnection, id: i64) -> eyre::Result<
 	row.map(worker).transpose()
 }
 
+/// The worker a user is bound to.
+pub async fn worker_by_sub(conn: &mut SqliteConnection, sub: Uuid) -> eyre::Result<Option<StoredWorker>> {
+	let row: Option<WorkerRow> = sqlx::query_as("SELECT id, name, email, phone, sub IS NOT NULL, updated_at FROM workers WHERE sub = $1")
+		.bind(sub)
+		.fetch_optional(&mut *conn)
+		.await
+		.wrap_err("reading a user's worker")?;
+	row.map(worker).transpose()
+}
+
 /// Whether another worker than `but` has this (lowercase) email.
 pub async fn email_taken(conn: &mut SqliteConnection, email: &str, but: Option<i64>) -> eyre::Result<bool> {
 	let other: Option<i64> = sqlx::query_scalar("SELECT id FROM workers WHERE email = $1")

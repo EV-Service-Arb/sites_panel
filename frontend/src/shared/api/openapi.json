@@ -98,6 +98,13 @@
               "null"
             ]
           },
+          "pay_url": {
+            "description": "While its slot is held for a deposit: the link the customer pays by, the one the landing\nsends them to.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "pii": {
             "description": "The customer's name, phone, address and need, for a caller holding `sa:sites:work:pii:see`."
           },
@@ -117,7 +124,8 @@
           "flow",
           "quoted_cents",
           "estimate_inputs",
-          "assigned"
+          "assigned",
+          "pay_url"
         ],
         "type": "object"
       },
@@ -528,6 +536,26 @@
           "notice_minutes",
           "horizon_days",
           "prepay"
+        ],
+        "type": "object"
+      },
+      "CalendarSlots": {
+        "description": "A calendar's free starts, each with who is free at it.",
+        "properties": {
+          "days": {
+            "items": {
+              "$ref": "#/components/schemas/FreeDay"
+            },
+            "type": "array"
+          },
+          "time_zone": {
+            "description": "IANA: what `date` and `time` are local to.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "time_zone",
+          "days"
         ],
         "type": "object"
       },
@@ -1012,6 +1040,52 @@
         ],
         "type": "object"
       },
+      "FreeDay": {
+        "description": "A local day's free starts, in order; none on a day past the horizon, before today, or all taken.",
+        "properties": {
+          "date": {
+            "format": "date",
+            "type": "string"
+          },
+          "starts": {
+            "items": {
+              "$ref": "#/components/schemas/FreeStart"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "date",
+          "starts"
+        ],
+        "type": "object"
+      },
+      "FreeStart": {
+        "properties": {
+          "start_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "time": {
+            "description": "`HH:MM`, local.",
+            "type": "string"
+          },
+          "worker_ids": {
+            "description": "The active workers free then: within their hours, off no time off, clear of every\nappointment (in any calendar) and its buffer.",
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "time",
+          "start_at",
+          "worker_ids"
+        ],
+        "type": "object"
+      },
       "FreeWorker": {
         "properties": {
           "fits": {
@@ -1472,6 +1546,13 @@
               "integer",
               "null"
             ]
+          },
+          "time_zone": {
+            "description": "IANA: the clock of its place's calendar; null: its place left every calendar since.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -1482,7 +1563,8 @@
           "flow",
           "quoted_cents",
           "estimate_inputs",
-          "customer"
+          "customer",
+          "time_zone"
         ],
         "type": "object"
       },
@@ -1513,10 +1595,38 @@
               "$ref": "#/components/schemas/Job"
             },
             "type": "array"
+          },
+          "worker": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JobsWorker"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who the caller is; null: no worker has their verified email."
           }
         },
         "required": [
+          "worker",
           "jobs"
+        ],
+        "type": "object"
+      },
+      "JobsWorker": {
+        "properties": {
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
         ],
         "type": "object"
       },
@@ -5789,6 +5899,183 @@
         "x-permission": "sa:sites:work:read"
       }
     },
+    "/calendars/{id}/slots": {
+      "get": {
+        "description": "400 for `days` out of 1–31.",
+        "operationId": "free_starts",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "style": "simple"
+          },
+          {
+            "description": "1–31.",
+            "in": "query",
+            "name": "days",
+            "required": true,
+            "schema": {
+              "description": "1–31.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "style": "form"
+          },
+          {
+            "description": "The first local day.",
+            "in": "query",
+            "name": "from",
+            "required": true,
+            "schema": {
+              "description": "The first local day.",
+              "format": "date",
+              "type": "string"
+            },
+            "style": "form"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalendarSlots"
+                }
+              }
+            },
+            "description": "A calendar's free starts, each with who is free at it."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`bad_request`"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`unauthenticated`"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`forbidden`"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`not_found`"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar`"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`internal`"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted`, `payments_unavailable`"
+          }
+        },
+        "summary": "The calendar's free starts over `days` local days from `from`: the starts its landings offer (no sooner than the notice, none past the horizon), each with the workers free at it.",
+        "tags": [
+          "calendars"
+        ],
+        "x-errors": {
+          "already_attached": 409,
+          "bad_request": 400,
+          "booking_done": 409,
+          "consent_expired": 409,
+          "email_taken": 409,
+          "forbidden": 403,
+          "gmb_taken": 409,
+          "google_refused": 409,
+          "google_unavailable": 503,
+          "idempotency_conflict": 409,
+          "idempotency_key_taken": 409,
+          "internal": 500,
+          "invalid_calendar": 422,
+          "invalid_pricing": 422,
+          "invalid_settings": 422,
+          "invoice_not_open": 409,
+          "invoice_processing": 409,
+          "invoices_unavailable": 503,
+          "ledger_refused": 409,
+          "ledger_unavailable": 503,
+          "native_without_calendar": 422,
+          "no_booking": 409,
+          "no_calendar": 409,
+          "no_won_job": 409,
+          "not_booked": 409,
+          "not_found": 404,
+          "not_granted": 503,
+          "payments_unavailable": 503,
+          "place_exists": 409,
+          "place_taken": 409,
+          "scope_frozen": 409,
+          "stale": 409,
+          "unauthenticated": 401,
+          "worker_busy": 409,
+          "worker_unavailable": 409
+        },
+        "x-permission": "sa:sites:work:read"
+      }
+    },
     "/calendars/{id}/workers/{worker}": {
       "put": {
         "description": "404 for a calendar or worker not there; 409 `stale`; 422 `invalid_calendar` naming each\nrefused field (`hours[0].opens`, `time_off[1].to`).",
@@ -7262,7 +7549,7 @@
             "description": "`google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted`, `payments_unavailable`"
           }
         },
-        "summary": "The caller's own slots starting in `[from, to)`, with their customers' contact: the appointments given to the worker their verified email makes them.",
+        "summary": "Who the caller is, and their own slots starting in `[from, to)` with their customers' contact: the appointments given to the worker their verified email makes them.",
         "tags": [
           "calendars"
         ],
@@ -13350,7 +13637,7 @@
     },
     "views": {
       "calendar": {
-        "description": "The calendars: a week of one, its workers as lanes; an appointment open.",
+        "description": "The calendars: a week of one, or a day with its workers as lanes; its settings or an\nappointment open.",
         "key": "c",
         "needs": "sa:sites:work:read",
         "params": {
@@ -13365,6 +13652,14 @@
               "format": "int64",
               "type": [
                 "integer",
+                "null"
+              ]
+            },
+            "day": {
+              "description": "The day shown, or the week holding it; absent: today.",
+              "format": "date",
+              "type": [
+                "string",
                 "null"
               ]
             },
@@ -13393,12 +13688,20 @@
                 "null"
               ]
             },
-            "week": {
-              "format": "date",
+            "mode": {
+              "description": "Absent: the screen's pick, a week on a desktop and a day on a phone.",
+              "enum": [
+                "day",
+                "week",
+                null
+              ],
               "type": [
                 "string",
                 "null"
               ]
+            },
+            "settings": {
+              "type": "boolean"
             }
           },
           "required": [],

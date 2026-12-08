@@ -12,8 +12,7 @@
 //! Every POST to Stripe carries an `Idempotency-Key`: one session per hold, one refund per
 //! payment. Without `STRIPE_*` and `PANEL_PUBLIC_PAY_BASE` none of this answers but with 404s.
 
-use std::collections::BTreeMap;
-use std::{sync::Arc, time::Duration};
+use std::{collections::BTreeMap, sync::Arc, time::Duration};
 
 use axum::{
 	Extension, Json, Router,
@@ -111,6 +110,11 @@ impl Stripe {
 			message: said("message"),
 		})
 		.wrap_err_with(|| format!("Stripe {path}"))
+	}
+
+	/// Where a lead's deposit is paid: the pay redirect, under the public base.
+	pub(crate) fn pay_url(&self, panel: &Panel, brand: &BrandId, lead: &LeadId) -> String {
+		format!("{}/api/hooks/booking/native/pay/{}", self.pay_base, panel.pay_token(brand, lead))
 	}
 
 	/// A Checkout Session for a held slot's deposit: its URL. One per hold, however often asked.
@@ -223,7 +227,7 @@ pub(crate) async fn pay_link(State(panel): State<Panel>, stripe: MaybeStripe, Pa
 		return not_held();
 	};
 	match panel.held_deposit(&brand, &lead, Timestamp::now()).await {
-		Ok(Some(_)) => Json(json!({ "url": format!("{}/api/hooks/booking/native/pay/{}", stripe.pay_base, panel.pay_token(&brand, &lead)) })).into_response(),
+		Ok(Some(_)) => Json(json!({ "url": stripe.pay_url(&panel, &brand, &lead) })).into_response(),
 		Ok(None) => not_held(),
 		Err(e) => failed(&e, "a pay link"),
 	}

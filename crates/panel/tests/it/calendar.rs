@@ -255,11 +255,14 @@ async fn a_native_request_is_given_a_worker_as_it_is_journaled() {
 	// Ana's own jobs, once she signs in with her email verified.
 	let sub = Uuid::from_u128(42);
 	panel.bind_worker(sub, "ana@example.com", false).await.unwrap();
-	assert!(panel.jobs(sub, now(), now() + SignedDuration::from_hours(72)).await.unwrap().is_empty(), "not verified: not her");
+	assert!(
+		panel.jobs(sub, now(), now() + SignedDuration::from_hours(72)).await.unwrap().jobs.is_empty(),
+		"not verified: not her"
+	);
 	panel.bind_worker(sub, "ANA@example.com", true).await.unwrap();
-	let jobs = panel.jobs(sub, now(), now() + SignedDuration::from_hours(72)).await.unwrap();
-	assert_eq!(jobs.iter().map(|j| j.lead.lead_id.clone()).collect::<Vec<_>>(), [lead_ref(4)]);
-	assert_eq!(jobs[0].pii.as_ref().unwrap()["phone"], "+33612345678", "her customer's contact");
+	let jobs = panel.jobs(sub, now(), now() + SignedDuration::from_hours(72)).await.unwrap().jobs;
+	assert_eq!(jobs.iter().map(|(j, _)| j.lead.lead_id.clone()).collect::<Vec<_>>(), [lead_ref(4)]);
+	assert_eq!(jobs[0].0.pii.as_ref().unwrap()["phone"], "+33612345678", "her customer's contact");
 	let lead5 = LeadId::parse(&lead_ref(5)).unwrap();
 	assert!(panel.close_job(Actor(sub), sub, &brand(), &lead5, Closed::Done, now()).await.is_err(), "bo's");
 	panel

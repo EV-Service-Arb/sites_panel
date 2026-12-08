@@ -1,6 +1,6 @@
 import { useResource } from "@evinvest/api/react";
-import { Badge, Button, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Separator, Settled, Skeleton, cn } from "@evinvest/uikit";
-import { ArrowLeft, ChevronRight, Clock, Maximize2, Minimize2, Phone, X } from "lucide-react";
+import { Badge, Button, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Separator, Settled, Skeleton, cn, toast } from "@evinvest/uikit";
+import { ArrowLeft, ChevronRight, Clock, Copy, Maximize2, Minimize2, Phone, X } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
 import { type Calendar, dayTitle, hhmm, wallOf } from "@/entities/calendar";
@@ -23,6 +23,8 @@ export interface AppointmentPanelProps {
   leadRef: LeadRef;
   /** In the board's sheet, or the page it expands to (Figma 18b / 18c). */
   layout: "sheet" | "page";
+  /** While held: the link the customer pays the deposit by; null when the board's week holds no such appointment. */
+  payUrl: string | null;
   onLayout: () => void;
   onClose: () => void;
   onChanged: () => void;
@@ -56,7 +58,7 @@ const EVENT_WORDS: Record<string, MessageKey> = {
   "booking.refunded": "cal.event.refunded",
 };
 
-function Body({ calendar, leadRef, layout, onLayout, onClose, onChanged, card }: AppointmentPanelProps & { card: LeadCard }) {
+function Body({ calendar, leadRef, layout, payUrl, onLayout, onClose, onChanged, card }: AppointmentPanelProps & { card: LeadCard }) {
   const t = useT();
   const locale = useLocale();
   const me = useMe();
@@ -179,6 +181,22 @@ function Body({ calendar, leadRef, layout, onLayout, onClose, onChanged, card }:
       </div>
       {money !== null && <Facts rows={[[t("cal.deposit.ref"), <span key="r" className="font-mono text-xs">{money.ref}</span>]]} />}
       {holdLeft !== null && worker && <p className="text-sm text-ink-soft">{t("cal.deposit.holdNote", { name: worker.name })}</p>}
+      {holdLeft !== null && payUrl !== null && (
+        <Button
+          variant="outline"
+          size="sm"
+          className="self-start"
+          onClick={() =>
+            void navigator.clipboard.writeText(payUrl).then(
+              () => toast.positive(t("cal.deposit.copied")),
+              (e: unknown) => toast.error(String(e)),
+            )
+          }
+        >
+          <Copy aria-hidden />
+          {t("cal.deposit.copy")}
+        </Button>
+      )}
     </Section>
   );
 
