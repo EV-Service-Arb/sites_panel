@@ -70,7 +70,8 @@ pub fn internal() -> Router<Panel> {
 		.layer(GlobalConcurrencyLimitLayer::with_semaphore(permits));
 	Router::new()
 		.route("/brands/{brand}/locations/{slug}", get(live).layer(places.clone()))
-		.route("/brands/{brand}/locations/{slug}/slots", get(crate::calendars::live).layer(places))
+		.route("/brands/{brand}/locations/{slug}/slots", get(crate::calendars::live).layer(places.clone()))
+		.route("/brands/{brand}/leads/{lead}/pay", get(crate::stripe::pay_link).layer(places))
 		.route("/brands/{brand}/pricing", get(crate::pricing::live).layer(pricing.clone()))
 		.route("/brands/{brand}/experiments", get(crate::experiments::live).layer(experiments))
 }

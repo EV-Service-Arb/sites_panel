@@ -128,6 +128,13 @@ pub enum Note {
 		provider: String,
 		worker: Option<String>,
 	},
+	/// A deposit given back: paid for a slot no longer held for it. `slot` in the place's time.
+	DepositRefunded {
+		lead: LeadNote,
+		slot: Option<String>,
+		amount: i64,
+		currency: String,
+	},
 	InvoicePaid {
 		amount: String,
 		memo: String,
@@ -149,7 +156,7 @@ impl Note {
 			Self::NewLead(_) | Self::SuspectLead { .. } => Rule::NewLead,
 			Self::ContactOverdue { .. } => Rule::ContactOverdue,
 			Self::PaymentReceived { .. } => Rule::PaymentReceived,
-			Self::Booking { .. } => Rule::Booked,
+			Self::Booking { .. } | Self::DepositRefunded { .. } => Rule::Booked,
 			Self::InvoicePaid { .. } => Rule::InvoicePaid,
 			Self::InvoiceLost { .. } => Rule::InvoiceLost,
 			Self::CalendarLost { .. } => Rule::CalendarLost,
@@ -160,7 +167,7 @@ impl Note {
 	pub fn buttons(&self) -> &'static [Button] {
 		match self {
 			Self::NewLead(_) | Self::SuspectLead { .. } | Self::ContactOverdue { .. } => &[Button::Take, Button::NoAnswer],
-			Self::PaymentReceived { .. } | Self::Booking { .. } | Self::InvoicePaid { .. } | Self::InvoiceLost { .. } | Self::CalendarLost { .. } => &[],
+			Self::PaymentReceived { .. } | Self::Booking { .. } | Self::DepositRefunded { .. } | Self::InvoicePaid { .. } | Self::InvoiceLost { .. } | Self::CalendarLost { .. } => &[],
 		}
 	}
 
@@ -244,6 +251,16 @@ impl Note {
 					out.push(&format!("\n{} {}", if ru { "Исполнитель:" } else { "Worker:" }, one_line(worker, 80)));
 				}
 				out.push(&format!("\n{} {provider}", if ru { "Через:" } else { "Via:" }));
+			}
+			Self::DepositRefunded { lead, slot, amount, currency } => {
+				let amount = money(*amount);
+				let head = match (slot, ru) {
+					(Some(slot), true) => format!("Предоплата {amount} {currency} возвращена: слот {slot} уже не держался за заявкой"),
+					(Some(slot), false) => format!("Deposit of {amount} {currency} refunded: the slot {slot} was no longer held for it"),
+					(None, true) => format!("Предоплата {amount} {currency} возвращена: слот уже не держался за заявкой"),
+					(None, false) => format!("Deposit of {amount} {currency} refunded: no slot was held for it"),
+				};
+				lead_text(&mut out, &head, lead, locale);
 			}
 			Self::InvoicePaid { amount, memo } => {
 				let head = if ru { "Счёт оплачен" } else { "Invoice paid" };

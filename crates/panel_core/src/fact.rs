@@ -364,6 +364,11 @@ pub enum Fact {
 		external_ref: String,
 		amount: Money,
 	},
+	/// A deposit given back (`booking.refunded`): paid for a slot no longer held for it.
+	BookingRefunded {
+		external_ref: String,
+		amount: Money,
+	},
 	/// A provider's booking, booked or moved (`booking.created`). `matched` is set exactly
 	/// when the subject names a lead.
 	BookingCreated {
@@ -427,21 +432,20 @@ impl Fact {
 		})
 	}
 
-	/// `booking.paid`: the payment's id in the provider's shape, and an amount above zero.
-	pub fn paid(external_ref: &str, amount: i64, currency: &str) -> Result<Self, Invalid> {
+	/// `booking.paid` and `booking.refunded`: the payment's id in the provider's shape, and an
+	/// amount above zero.
+	pub fn deposit(external_ref: &str, amount: i64, currency: &str) -> Result<(String, Money), Invalid> {
 		if !crate::booking::is_external_ref(external_ref) {
 			return Err(Invalid::new("properties.external_ref is not 1–1024 of [A-Za-z0-9._:-]"));
 		}
 		if amount < 1 {
 			return Err(Invalid::new("properties.amount_cents is not above zero"));
 		}
-		Ok(Self::BookingPaid {
-			external_ref: external_ref.to_owned(),
-			amount: Money {
-				minor: amount,
-				currency: Currency::parse("properties.currency", currency)?,
-			},
-		})
+		let amount = Money {
+			minor: amount,
+			currency: Currency::parse("properties.currency", currency)?,
+		};
+		Ok((external_ref.to_owned(), amount))
 	}
 
 	/// A provider's booking: an adapter's provider, and its id and revision in their shapes.
@@ -537,6 +541,7 @@ impl Fact {
 			| Self::BookingRequested { .. }
 			| Self::BookingAssigned { .. }
 			| Self::BookingPaid { .. }
+			| Self::BookingRefunded { .. }
 			| Self::BookingSet { .. }
 			| Self::BookingStatusChanged(_)
 			| Self::BookingCleared

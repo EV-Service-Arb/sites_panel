@@ -8,10 +8,13 @@
 //!     that is not one
 //! ```
 
-use std::collections::{BTreeMap, HashMap};
+use std::{
+	collections::{BTreeMap, HashMap},
+	sync::Arc,
+};
 
 use axum::{
-	Json,
+	Extension, Json,
 	extract::{Path, Query, State},
 	http::{Method, StatusCode},
 	response::{IntoResponse, Response},
@@ -44,6 +47,9 @@ use crate::{
 
 /// The longest span an appointments or jobs read covers.
 const MAX_WINDOW: SignedDuration = SignedDuration::from_hours(62 * 24);
+
+/// What takes a deposit, when configured.
+type MaybeStripe = Option<Extension<Arc<crate::stripe::Stripe>>>;
 
 /// The due pass: every minute, the held slots whose hold lapsed are canceled, until `shutdown`.
 pub async fn release_holds(panel: Panel, shutdown: tokio::sync::watch::Receiver<bool>) {
@@ -95,9 +101,10 @@ impl Refuses<CalendarError> for Code {
 	}
 }
 
-/// A deposit in one of the currencies the panel takes money in.
-fn currency_taken(s: &Settings) -> ApiResult<()> {
+/// A deposit in one of the currencies the panel takes money in, through Stripe.
+fn prepay_taken(s: &Settings, stripe: &MaybeStripe) -> ApiResult<()> {
 	match &s.prepay {
+		Some(_) if stripe.is_none() => Err(Refusal::new(Code::PaymentsUnavailable, "settings.prepay: no Stripe account is configured to take it")),
 		Some(p) if serde_json::from_value::<Currency>(json!(p.currency)).is_err() => Err(Refusal::new(Code::InvalidCalendar, "settings.prepay.currency: is not one of EUR, USD, GBP, AUD")),
 		_ => Ok(()),
 	}
@@ -202,9 +209,9 @@ struct CreateBody {
 /// A brand's new calendar. Every setting is said: there is no default.
 ///
 /// 422 `invalid_calendar` naming every refused field; 409 `place_taken` for a place in another
-/// calendar.
-async fn create_calendar(State(panel): State<Panel>, caller: Caller, Body(b): Body<CreateBody>) -> ApiResult<Created<CalendarDto>> {
-	currency_taken(&b.settings)?;
+/// calendar; 503 `payments_unavailable` for a deposit without Stripe.
+async fn create_calendar(State(panel): State<Panel>, caller: Caller, stripe: MaybeStripe, Body(b): Body<CreateBody>) -> ApiResult<Created<CalendarDto>> {
+	prepay_taken(&b.settings, &stripe)?;
 	let new = NewCalendar {
 		name: b.name,
 		time_zone: b.time_zone,
@@ -242,9 +249,10 @@ struct SetBody {
 /// Replaces a calendar whole: name, time zone, settings, places.
 ///
 /// 409 `stale` when `expected_updated_at` is not what it stands at; 409 `place_taken`; 422
-/// `invalid_calendar`; 422 `native_without_calendar` when a place leaving it books natively.
-async fn set_calendar(State(panel): State<Panel>, caller: Caller, Ids(CalendarPath { id }): Ids<CalendarPath>, Body(b): Body<SetBody>) -> ApiResult<Json<CalendarDto>> {
-	currency_taken(&b.settings)?;
+/// `invalid_calendar`; 422 `native_without_calendar` when a place leaving it books natively; 503
+/// `payments_unavailable` for a deposit without Stripe.
+async fn set_calendar(State(panel): State<Panel>, caller: Caller, stripe: MaybeStripe, Ids(CalendarPath { id }): Ids<CalendarPath>, Body(b): Body<SetBody>) -> ApiResult<Json<CalendarDto>> {
+	prepay_taken(&b.settings, &stripe)?;
 	let new = NewCalendar {
 		name: b.name,
 		time_zone: b.time_zone,

@@ -493,6 +493,9 @@ pub enum BookingItem {
 		start: Timestamp,
 		end: Timestamp,
 		hold_until: Option<Timestamp>,
+		/// The panel's own (kind `booking`): it alone gives a lapsed hold's slot back, to a deposit
+		/// paid late.
+		own: bool,
 	},
 	/// The deposit a held slot waited for (`booking.paid`).
 	Paid,
@@ -546,8 +549,14 @@ pub fn fold(items: &mut [(Timestamp, EventId, BookingItem)]) -> BookingState {
 					s.worker = None;
 					s.hold_until = None;
 				},
-			BookingItem::Assigned { worker, start, end, hold_until } =>
-				if s.status.allows(OperatorAction::Assign) {
+			BookingItem::Assigned {
+				worker,
+				start,
+				end,
+				hold_until,
+				own,
+			} =>
+				if s.status.allows(OperatorAction::Assign) || (*own && s.status == BookingStatus::Canceled) {
 					s.status = if hold_until.is_some() { BookingStatus::Held } else { BookingStatus::Booked };
 					s.worker = Some(*worker);
 					s.start_at = Some(*start);

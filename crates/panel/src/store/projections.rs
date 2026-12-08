@@ -128,6 +128,7 @@ pub async fn insert_row(conn: &mut SqliteConnection, e: &Recorded) -> eyre::Resu
 		| Fact::LeadLost { .. }
 		| Fact::JobCompleted
 		| Fact::RetiredCount
+		| Fact::BookingRefunded { .. }
 		| Fact::ExperimentsDeclared(_)
 		| Fact::ExperimentConfigured { .. } => {}
 	}
@@ -216,6 +217,7 @@ async fn booking_of(conn: &mut SqliteConnection, brand: &BrandId, lead: &LeadId,
 					start: *start_at,
 					end: *end_at,
 					hold_until: *hold_until,
+					own: e.source_kind == sa_auth::SourceKind::Booking,
 				},
 				Fact::BookingPaid { .. } => BookingItem::Paid,
 				Fact::BookingSet { start_at, end_at } => BookingItem::Set { start: *start_at, end: *end_at },

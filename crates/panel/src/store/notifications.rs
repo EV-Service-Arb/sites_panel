@@ -119,6 +119,41 @@ pub async fn new_payments(conn: &mut SqliteConnection, since: Timestamp, limit: 
 		.collect())
 }
 
+/// A deposit refunded, not yet told of.
+#[derive(Clone, Debug)]
+pub struct RefundCandidate {
+	pub event_id: Uuid,
+	pub brand_id: String,
+	pub lead_id: String,
+	pub amount: i64,
+	pub currency: String,
+}
+
+/// `booking.refunded` journaled at or after `since`, not yet told of (under `booked`).
+pub async fn refunds_to_tell(conn: &mut SqliteConnection, since: Timestamp, limit: i64) -> eyre::Result<Vec<RefundCandidate>> {
+	let rows: Vec<(Uuid, String, String, i64, String)> = sqlx::query_as(
+		"SELECT e.id, e.brand_id, e.lead_id, json_extract(e.properties, '$.amountCents'), json_extract(e.properties, '$.currency') FROM events e \
+		 WHERE e.type = 'booking.refunded' AND e.status = 'registered' AND e.received_at >= $1 \
+		 AND NOT EXISTS (SELECT 1 FROM fanout t WHERE t.rule = 'booked' AND t.event_id = e.id) \
+		 ORDER BY e.received_at, e.id LIMIT $2",
+	)
+	.bind(to_db(since))
+	.bind(limit)
+	.fetch_all(&mut *conn)
+	.await
+	.wrap_err("finding refunded deposits to tell of")?;
+	Ok(rows
+		.into_iter()
+		.map(|(event_id, brand_id, lead_id, amount, currency)| RefundCandidate {
+			event_id,
+			brand_id,
+			lead_id,
+			amount,
+			currency,
+		})
+		.collect())
+}
+
 /// An invoice settled and not yet told of: paid, or cancelled or expired.
 #[derive(Clone, Debug)]
 pub struct InvoiceCandidate {

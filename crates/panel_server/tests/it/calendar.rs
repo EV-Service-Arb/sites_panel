@@ -42,10 +42,8 @@ async fn an_operator_runs_a_calendar_and_a_worker_sees_their_jobs() {
 	short["duration_minutes"] = json!(3);
 	let (status, body) = admin.post("/api/v1/calendars", calendar(short, "Mars/Olympus", json!(["royat"]))).await;
 	assert_eq!((status, body["code"].as_str()), (StatusCode::UNPROCESSABLE_ENTITY, Some("invalid_calendar")), "{body}");
-	assert!(
-		body["error"].as_str().unwrap().contains("duration_minutes") && body["error"].as_str().unwrap().contains("time_zone"),
-		"{body}"
-	);
+	assert!(body["error"].as_str().unwrap().contains("duration_minutes"), "{body}");
+	assert!(body["error"].as_str().unwrap().contains("time_zone"), "{body}");
 	let (status, made) = admin.post("/api/v1/calendars", calendar(settings(), "Europe/Paris", json!(["royat"]))).await;
 	assert_eq!(status, StatusCode::CREATED, "{made}");
 	let id = made["id"].as_i64().unwrap();

@@ -49,7 +49,7 @@ use tower_http::{
 	timeout::{RequestBodyTimeoutLayer, TimeoutError, TimeoutLayer},
 };
 
-use crate::{api, booking, calendars, conductor, experiments, invoices, places, pricing};
+use crate::{api, booking, calendars, conductor, experiments, invoices, places, pricing, stripe};
 
 /// 500 events of about 8 KiB each: a batch is refused well before it strains anything.
 pub const MAX_BODY: usize = 4 * 1024 * 1024;
@@ -150,7 +150,8 @@ pub fn router(sites: Sites, limits: Limits) -> Router {
 		.route("/health", get(|| async { "ok" }))
 		.merge(ingest)
 		.nest(INTERNAL, places::internal().with_state(sites.panel.clone()).layer(Extension(internal_reads)))
-		.merge(booking::hooks(sites.panel, sites.hooks))
+		.merge(booking::hooks(sites.panel.clone(), sites.hooks))
+		.merge(stripe::hooks(sites.panel))
 		.nest("/api/v1", v1)
 		.merge(to_conductor);
 	if let Some(dir) = sites.mfe {

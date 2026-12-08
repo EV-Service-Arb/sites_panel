@@ -105,6 +105,8 @@ pub enum Code {
 	LedgerRefused,
 	/// No Google OAuth client is configured.
 	GoogleUnavailable,
+	/// No Stripe account is configured: a calendar cannot ask a deposit.
+	PaymentsUnavailable,
 	/// No consent waits under this state (asked more than 10 minutes ago, or never): ask again.
 	ConsentExpired,
 	/// Google refused the consent, or gave no refresh token; `error` says which.
@@ -179,7 +181,7 @@ impl ErrorCode for Code {
 			| Self::LedgerRefused
 			| Self::ConsentExpired
 			| Self::GoogleRefused => StatusCode::CONFLICT,
-			Self::InvoicesUnavailable | Self::NotGranted | Self::LedgerUnavailable | Self::GoogleUnavailable => StatusCode::SERVICE_UNAVAILABLE,
+			Self::InvoicesUnavailable | Self::NotGranted | Self::LedgerUnavailable | Self::GoogleUnavailable | Self::PaymentsUnavailable => StatusCode::SERVICE_UNAVAILABLE,
 			Self::Internal => StatusCode::INTERNAL_SERVER_ERROR,
 		}
 	}

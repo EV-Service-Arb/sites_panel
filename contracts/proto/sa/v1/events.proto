@@ -340,6 +340,16 @@ message BookingPaidV1 {
   string currency = 3;
 }
 
+// booking.refunded@1 — a deposit given back: paid for a slot no longer held for it. source.kind
+// booking, source.id the payment provider; the panel decides it, the provider carries it out.
+// subject.lead_id required.
+message BookingRefundedV1 {
+  // The payment refunded, as its booking.paid named it.
+  string external_ref = 1;
+  int64 amount_cents = 2;
+  string currency = 3;
+}
+
 // booking.created@1 — a provider says a slot is booked, or moved (the same external_ref with
 // another start): written by the panel's adapters only (source.kind booking, source.id the
 // provider). subject.lead_id: the lead it was matched to, absent while unmatched. The

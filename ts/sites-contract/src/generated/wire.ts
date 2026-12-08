@@ -79,6 +79,19 @@ export type BookingPaidV1 = {
   currency: string;
 };
 /**
+ * booking.refunded@1 — a deposit given back: paid for a slot no longer held for it. source.kind
+ * booking, source.id the payment provider; the panel decides it, the provider carries it out.
+ * subject.lead_id required.
+ */
+export type BookingRefundedV1 = {
+  /**
+   * The payment refunded, as its booking.paid named it.
+   */
+  external_ref: string;
+  amount_cents: number;
+  currency: string;
+};
+/**
  * booking.requested@1 — from a site (source.kind site), after the lead's lead.created: the
  * visitor asked for a slot through `provider`, with an optional wish. No free text, no null.
  * subject.lead_id required, and `lead_ref` is that same id: the site's leadRef,
@@ -470,6 +483,7 @@ export type Registered = {
   "booking.requested@1": BookingRequestedV1;
   "booking.assigned@1": BookingAssignedV1;
   "booking.paid@1": BookingPaidV1;
+  "booking.refunded@1": BookingRefundedV1;
   "booking.created@1": BookingCreatedV1;
   "booking.canceled@1": BookingCanceledV1;
   "booking.set@1": BookingSetV1;

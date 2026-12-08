@@ -21,6 +21,7 @@
 pub mod booking;
 pub mod calendar;
 pub mod capture;
+pub mod deposit;
 pub mod experiment;
 pub mod invoices;
 pub mod live;

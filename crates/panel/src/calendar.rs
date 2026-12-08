@@ -224,7 +224,7 @@ pub(crate) fn books_natively(settings: &PlaceSettings) -> bool {
 	settings.get("booking").and_then(|b| b.get("default")).and_then(Value::as_str) == Some(Provider::Native.as_str())
 }
 
-fn grid(c: &StoredCalendar) -> eyre::Result<Grid> {
+pub(crate) fn grid(c: &StoredCalendar) -> eyre::Result<Grid> {
 	Ok(Grid {
 		tz: TimeZone::get(&c.time_zone).wrap_err_with(|| format!("calendar {}'s time zone {}", c.id, c.time_zone))?,
 		settings: c.settings.clone(),
@@ -657,19 +657,20 @@ impl Panel {
 		};
 		let mut released = 0;
 		for (brand, lead, until) in due {
-			let id = crate::derived_id(b"sa-panel/hold-lapsed/v1/", &[brand.as_bytes(), lead.as_bytes(), &until.as_microsecond().to_be_bytes()]);
-			let raw = json!({
-				"id": id.to_string(),
-				"schema": SCHEMA,
-				"type": "booking.status_changed",
-				"typeVersion": 1,
-				"occurredAt": until.to_string(),
-				"source": {"kind": "booking", "id": Provider::Native.as_str()},
-				"subject": {"brandId": brand, "leadId": lead},
-				"properties": {"status": Closed::Canceled.as_str()},
-			});
-			match self.write_own(raw, now).await? {
-				Ok((Outcome::Accepted { .. }, _)) => released += 1,
+			let mut tx = self.store.begin_write().await?;
+			// Looked at again under the lock: a deposit paid since keeps its slot.
+			let (b, l) = (BrandId::parse(&brand)?, LeadId::parse(&lead)?);
+			let still = reads::lead(&mut tx, &b, &l)
+				.await?
+				.is_some_and(|r| r.booking.status == BookingStatus::Held && r.booking.hold_until == Some(until));
+			if !still {
+				continue;
+			}
+			match self.write_own_in(&mut tx, lapse(&brand, &lead, until), now).await? {
+				Ok((Outcome::Accepted { .. }, _)) => {
+					tx.commit().await.wrap_err("committing a lapsed hold")?;
+					released += 1;
+				}
 				Ok((Outcome::Duplicate, _)) => {}
 				Ok((other, _)) => eyre::bail!("a lapsed hold of {brand}/{lead} was not released: {other:?}"),
 				Err(e) => eyre::bail!("a lapsed hold of {brand}/{lead} refused: {e}"),
@@ -745,6 +746,21 @@ impl Panel {
 	}
 }
 
+/// The cancellation of a hold that lapsed at `until`: one event however often it is written.
+pub(crate) fn lapse(brand: &str, lead: &str, until: Timestamp) -> Value {
+	let id = crate::derived_id(b"sa-panel/hold-lapsed/v1/", &[brand.as_bytes(), lead.as_bytes(), &until.as_microsecond().to_be_bytes()]);
+	json!({
+		"id": id.to_string(),
+		"schema": SCHEMA,
+		"type": "booking.status_changed",
+		"typeVersion": 1,
+		"occurredAt": until.to_string(),
+		"source": {"kind": "booking", "id": Provider::Native.as_str()},
+		"subject": {"brandId": brand, "leadId": lead},
+		"properties": {"status": Closed::Canceled.as_str()},
+	})
+}
+
 /// A calendar not deleted, standing at `expected`.
 async fn live_calendar(conn: &mut SqliteConnection, id: i64, expected: Timestamp) -> Result<StoredCalendar, CalendarError> {
 	let current = match calendars::calendar(conn, id).await? {
@@ -768,7 +784,7 @@ async fn native_stays(conn: &mut SqliteConnection, brand: &BrandId, leaving: &[L
 }
 
 /// A calendar's active workers.
-async fn active(conn: &mut SqliteConnection, calendar: i64) -> eyre::Result<Vec<Member>> {
+pub(crate) async fn active(conn: &mut SqliteConnection, calendar: i64) -> eyre::Result<Vec<Member>> {
 	Ok(calendars::members(conn, calendar)
 		.await?
 		.into_iter()

@@ -43,6 +43,7 @@ pub const REGISTERED: &[(&str, u32, &str)] = &[
 	("booking.requested", 1, "sa.v1.BookingRequestedV1"),
 	("booking.assigned", 1, "sa.v1.BookingAssignedV1"),
 	("booking.paid", 1, "sa.v1.BookingPaidV1"),
+	("booking.refunded", 1, "sa.v1.BookingRefundedV1"),
 	("booking.created", 1, "sa.v1.BookingCreatedV1"),
 	("booking.canceled", 1, "sa.v1.BookingCanceledV1"),
 	("booking.set", 1, "sa.v1.BookingSetV1"),
@@ -306,7 +307,10 @@ pub fn check(key: &TypeKey, kind: SourceKind, properties: &Value, subject: &Subj
 			Ok(Fact::BookingStatusChanged(closed))
 		}),
 		("booking.assigned", 1) => props::<v1::BookingAssignedV1>(key, properties).and_then(|p| Fact::assigned(p.worker_id, &p.start_at, &p.end_at, p.hold_until.as_deref())),
-		("booking.paid", 1) => props::<v1::BookingPaidV1>(key, properties).and_then(|p| Fact::paid(&p.external_ref, p.amount_cents, &p.currency)),
+		("booking.paid", 1) => props::<v1::BookingPaidV1>(key, properties)
+			.and_then(|p| Fact::deposit(&p.external_ref, p.amount_cents, &p.currency).map(|(external_ref, amount)| Fact::BookingPaid { external_ref, amount })),
+		("booking.refunded", 1) => props::<v1::BookingRefundedV1>(key, properties)
+			.and_then(|p| Fact::deposit(&p.external_ref, p.amount_cents, &p.currency).map(|(external_ref, amount)| Fact::BookingRefunded { external_ref, amount })),
 		("booking.cleared", 1) => props::<v1::BookingClearedV1>(key, properties).map(|_| Fact::BookingCleared),
 		("booking.attached", 1) => props::<v1::BookingAttachedV1>(key, properties).and_then(|p| {
 			let (provider, external_ref, _) = Fact::external(&p.provider, &p.external_ref, None)?;

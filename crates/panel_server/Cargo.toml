@@ -28,6 +28,8 @@ ev_lib = { workspace = true, features = ["settings", "error_monitoring", "api", 
 eyre.workspace = true
 futures.workspace = true
 getrandom.workspace = true
+hex.workspace = true
+hmac.workspace = true
 http-body-util.workspace = true
 jiff.workspace = true
 panel.workspace = true

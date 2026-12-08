@@ -2,6 +2,7 @@ mod booking;
 mod calendar;
 mod capture;
 mod conductor;
+mod deposit;
 mod experiments;
 mod http;
 mod invoices;

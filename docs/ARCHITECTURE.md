@@ -74,6 +74,8 @@ crates/panel/                        the engine
                                      PullSource), matching, the leased pull
   src/calendar.rs                    calendars and workers changed, the slots, a native request's
                                      worker, an operator's assign, a worker's jobs, lapsed holds
+  src/deposit.rs                     a held slot's deposit: the pay token, a payment journaled and
+                                     what became of its slot (booked, given back, refunded)
   src/invoices.rs                    invoices issued through banking, mirrored, confirmed
   src/live.rs                        the in-process bus of the tables each committed write touched
                                      (see "The change feed")
@@ -103,6 +105,8 @@ crates/panel_server/                 the `sites_panel` binary: CLI and HTTP, thi
   src/booking.rs                     /api/v1 booking routes, POST /api/hooks/booking/…
   src/calendars.rs                   /api/v1 calendars, workers, appointments, assign, jobs; the
                                      sites' GET …/slots; the lapsed holds' pass
+  src/stripe.rs                      Stripe Checkout (reqwest): the pay link, the pay redirect, the
+                                     paid page, the signed webhook, refunds
   src/google_calendar.rs             the google_calendar pull adapter (reqwest), its schedule,
                                      the CLI's OAuth consent
   src/invoices.rs, scope_ledger.rs   /api/v1/invoices; banking's ScopeLedger over mTLS
@@ -746,9 +750,12 @@ booking.requested@1      site    {lead_ref = subject.lead_id (lead-<row>-<8hex>)
                                  (Calendars), or rejected `<word>: …`
 booking.assigned@1       booking {worker_id, start_at, end_at, hold_until?}: the panel's pick for a
                          panel   native request (source.id native), or an operator's → booked, or
-                                 held while hold_until is set
+                                 held while hold_until is set; kind booking alone gives a canceled
+                                 slot back (a deposit paid after its hold lapsed)
 booking.paid@1           booking {external_ref, amount_cents, currency}: a held slot's deposit
-                                 → booked
+                                 (source.id stripe, external_ref its payment_intent) → booked
+booking.refunded@1       booking {external_ref, amount_cents, currency}: a deposit given back,
+                                 paid for a slot no longer held for it
 booking.created@1        booking {provider (with an adapter), external_ref, start_at, end_at?,
                                  match? (ref|contact, exactly with subject.lead_id), version,
                                  booked_at?}; the attendee in pii, sealed
@@ -862,7 +869,27 @@ transaction, under `expected_updated_at` (409 `stale`), as places' settings do.
   `slot_taken`. A rejection journals neither event: the page offers another start. With
   `prepay` the slot is `held` 15 minutes (`hold_until`, never past the start) until
   `booking.paid`; the slots read treats a lapsed hold as free at once, and a pass every minute
-  cancels it (`booking.status_changed{canceled}`, kind booking).
+  cancels it (`booking.status_changed{canceled}`, kind booking) if it is still held then.
+- **The deposit** (`panel::deposit`, Stripe Checkout in `panel_server::stripe`). The landing
+  reads `GET /api/internal/brands/{brand}/leads/{lead}/pay` → `{url}` while the slot is held,
+  else 404 `{"error":"not_held"}`; `url` = `<PANEL_PUBLIC_PAY_BASE>/api/hooks/booking/native/pay/<token>`,
+  the token naming the lead under a MAC keyed from `PANEL_DATA_KEY`. That 303s to a Checkout
+  Session for the calendar's prepay (card, metadata brand + lead, one per hold by its
+  idempotency key, expiring 31 minutes past the hold: Stripe's floor is 30), and back to
+  `…/native/paid/<token>`: the slot and the place's phone, no script. Stripe's
+  `POST /api/hooks/booking/stripe` (`Stripe-Signature`, 5 minutes) journals
+  `checkout.session.completed` as `booking.paid` with what became of the slot, in one write
+  transaction, every id derived from Stripe's event (a redelivery is a duplicate):
+
+  ```text
+  held, the hold running                                    → paid → booked
+  the hold lapsed (released or not yet), a native slot,     → (booking.assigned again, kind booking)
+    its worker free then by the rule above, the start ahead     paid → booked
+  anything else: taken, an operator's cancel, booked        → (the lapse) paid, refunded → Stripe refunds
+  ```
+
+  `booking.refunded` is journaled before Stripe is asked; a failed refund is a 5xx, and Stripe's
+  redelivery asks again under the same key. The `booked` rule tells each refund.
 - **An operator** gives or moves a slot (`POST …/booking/assign {worker_id, start_at?}`) to an active
   worker of the place's calendar, past their hours or a buffer if they say so, never over another
   of the worker's appointments (409 `worker_busy`); a held slot stays held. `GET
@@ -897,8 +924,9 @@ theirs). The `booked` note names the worker.
   production before any site sends it.
 - **Sites trusts only the conductor's assertion.** Every route that reads or writes the
   business takes one (The conductor's assertion); the open ones are the landings' reads, the
-  providers' webhooks (their own signatures), the bundle and `/health`. sites_panel calls no one
-  for who a caller is.
+  providers' webhooks (their own signatures), a deposit's pay and paid pages (a token MAC'd under
+  `PANEL_DATA_KEY`, naming one lead), the bundle and `/health`. sites_panel calls no one for who
+  a caller is.
 - **The journal is append-only.** `events` rows are inserted once. Triggers refuse `DELETE`,
   `TRUNCATE`, and any `UPDATE` but of `status`/`status_reason`, which the rebuild rewrites when
   the registry has changed its mind about an event. Everything else is derived from it.
@@ -955,7 +983,8 @@ theirs). The `booked` note names the worker.
   microseconds since the epoch, days `YYYY-MM-DD` text, UUIDs 16-byte blobs, JSON text that
   must parse.
 - **Secrets come from the environment, or through the API and sealed at once.** The process's
-  own (`PANEL_DATA_KEY`, `SENTRY_DSN`, `GOOGLE_OAUTH_CLIENT_SECRET`) through `ev_lib::settings`;
+  own (`PANEL_DATA_KEY`, `SENTRY_DSN`, `GOOGLE_OAUTH_CLIENT_SECRET`, `STRIPE_SECRET_KEY`,
+  `STRIPE_WEBHOOK_SECRET`) through `ev_lib::settings`;
   a brand's Google Calendar refresh token through its owner's consent, sealed
   (XChaCha20-Poly1305 under `PANEL_DATA_KEY`, the brand as associated data, the key's
   fingerprint beside it) before it is stored, and opened only by the pull. With `APP_ENV=production`, `PANEL_DB_PATH`, `PANEL_DATA_KEY` and
@@ -982,6 +1011,12 @@ theirs). The `booked` note names the worker.
   `oauth2.googleapis.com:443` and `www.googleapis.com:443`. `/api/hooks/booking` is public
   through the conductor (no push provider is registered yet: 404s), rate-limited per IP at
   the edge.
+- **Stripe, both ways.** With `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` and
+  `PANEL_PUBLIC_PAY_BASE` (all or none) the pods need egress to `api.stripe.com:443`; Stripe's
+  webhook and the visitors' pay links come in on `/api/hooks/booking`, public through the
+  conductor. Without them a calendar asking a deposit is refused (503 `payments_unavailable`),
+  and `serve` does not start while one does. The Stripe account's webhook endpoint:
+  `<PANEL_PUBLIC_PAY_BASE>/api/hooks/booking/stripe`, event `checkout.session.completed`.
 - **banking's ScopeLedger within reach.** With `SCOPE_LEDGER_ADDR` (`https://…:50054`) and the
   three `SCOPE_LEDGER_TLS_*_PEM_FILE` files mounted at `/etc/settings`, the pods need egress
   to that address. Banking must map the client certificate to its client and grant it

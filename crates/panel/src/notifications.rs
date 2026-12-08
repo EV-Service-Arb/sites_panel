@@ -223,6 +223,33 @@ impl Panel {
 			let lead = candidate.as_ref().map(|c| (c.brand_id.as_str(), Some(c.lead_id.as_str())));
 			appended += self.append(&mut conn, Rule::Booked, t.event_id, lead, t.by, note, None, now, locale).await?;
 		}
+		for r in db::refunds_to_tell(&mut conn, now - BOOKING_WINDOW, BATCH).await? {
+			let (brand, lead) = (BrandId::parse(&r.brand_id)?, LeadId::parse(&r.lead_id)?);
+			let row = store::reads::lead(&mut conn, &brand, &lead)
+				.await?
+				.ok_or_else(|| eyre::eyre!("deposit refunded for lead {brand}/{lead}, which is not there"))?;
+			let slot = row.booking.start_at.map(place_time);
+			let candidate = LeadCandidate {
+				event_id: row.creation.as_ref().map_or(r.event_id, |c| c.event_id),
+				pii: row.creation.and_then(|c| c.pii),
+				brand_id: row.brand_id,
+				lead_id: row.lead_id,
+				location_id: row.location_id,
+				created_at: row.created_at,
+				entered_by: None,
+				suspect: None,
+			};
+			let note = |pii: bool| {
+				Ok(Note::DepositRefunded {
+					lead: self.lead_note(&candidate, pii)?,
+					slot: slot.clone(),
+					amount: r.amount,
+					currency: r.currency.clone(),
+				})
+			};
+			let lead = Some((candidate.brand_id.as_str(), Some(candidate.lead_id.as_str())));
+			appended += self.append(&mut conn, Rule::Booked, r.event_id, lead, None, note, None, now, locale).await?;
+		}
 		for i in db::settled_invoices(&mut conn, now - INVOICE_WINDOW, BATCH).await? {
 			let (rule, note) = match i.state {
 				InvoiceState::Paid => (Rule::InvoicePaid, Note::InvoicePaid { amount: i.amount, memo: i.memo }),

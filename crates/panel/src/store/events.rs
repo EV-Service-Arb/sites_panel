@@ -224,6 +224,15 @@ pub async fn page(conn: &mut SqliteConnection, after: Option<(Timestamp, EventId
 }
 
 /// Records what the registry now says of a stored event. The one update the journal allows.
+/// Whether the journal has an event under `id`.
+pub async fn exists(conn: &mut SqliteConnection, id: uuid::Uuid) -> eyre::Result<bool> {
+	sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM events WHERE id = $1)")
+		.bind(id)
+		.fetch_one(&mut *conn)
+		.await
+		.wrap_err("looking an event up")
+}
+
 pub async fn set_status(conn: &mut SqliteConnection, id: EventId, status: Status, reason: Option<&str>) -> eyre::Result<()> {
 	sqlx::query("UPDATE events SET status = $2, status_reason = $3 WHERE id = $1")
 		.bind(id.raw())

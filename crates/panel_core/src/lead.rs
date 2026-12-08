@@ -65,6 +65,7 @@ impl Stage {
 			| Fact::BookingRequested { .. }
 			| Fact::BookingAssigned { .. }
 			| Fact::BookingPaid { .. }
+			| Fact::BookingRefunded { .. }
 			| Fact::BookingCreated { .. }
 			| Fact::BookingCanceled { .. }
 			| Fact::BookingSet { .. }

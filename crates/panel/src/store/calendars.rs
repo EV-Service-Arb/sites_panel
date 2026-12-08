@@ -411,6 +411,20 @@ pub async fn last_assigned(conn: &mut SqliteConnection, brand: &str, lead: &str)
 	.transpose()
 }
 
+/// The kind of the source that closed a lead's booking last (`booking.status_changed`):
+/// `booking` for a hold that lapsed.
+pub async fn closed_by(conn: &mut SqliteConnection, brand: &BrandId, lead: &panel_core::ids::LeadId) -> eyre::Result<Option<String>> {
+	sqlx::query_scalar(
+		"SELECT source_kind FROM events WHERE brand_id = $1 AND lead_id = $2 AND type = 'booking.status_changed' AND status = 'registered' \
+		 ORDER BY occurred_at DESC, id DESC LIMIT 1",
+	)
+	.bind(brand.as_str())
+	.bind(lead.as_str())
+	.fetch_optional(&mut *conn)
+	.await
+	.wrap_err("reading who closed a booking")
+}
+
 /// The held slots whose hold lapsed by `now`: `(brand, lead, hold_until)`.
 pub async fn lapsed_holds(conn: &mut SqliteConnection, now: Timestamp, limit: i64) -> eyre::Result<Vec<(String, String, Timestamp)>> {
 	let rows: Vec<(String, String, i64)> =

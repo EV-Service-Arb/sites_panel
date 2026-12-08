@@ -10,6 +10,7 @@ use jiff::{SignedDuration, Timestamp, civil::Date, tz::TimeZone};
 use panel::{
 	Outcome, Panel,
 	calendar::{CalendarError, LiveSlots, NewCalendar, NewMember, NewWorker},
+	deposit::{Payment, Settled},
 	operator::{Actor, Pii},
 	place::{Expected, PlaceError},
 	testing::{TestDb, batch, event, grant, panel},
@@ -18,6 +19,7 @@ use panel_core::{
 	booking::{BookingStatus, Closed, Rejection},
 	calendar::{Settings, Slots, start_at},
 	ids::{LeadId, LocationId},
+	notify::Locale,
 	place::{Editor, PlaceSettings},
 };
 use sa_auth::SourceKind;
@@ -298,19 +300,7 @@ async fn a_held_slot_waits_for_its_deposit_until_it_lapses() {
 	assert_eq!(slot_of(&panel, 1).await.0, BookingStatus::Held);
 	assert!(!starts(&panel, now()).await.contains(&"10:00".to_owned()), "held: taken");
 
-	let paying = now() + SignedDuration::from_mins(5);
-	let paid = event(
-		"booking.paid",
-		paying,
-		"booking",
-		json!({"brandId": "aquafix", "locationId": "royat", "leadId": lead_ref(1)}),
-		json!({"external_ref": "cs_test_1", "amount_cents": 2000, "currency": "EUR"}),
-	);
-	let got = panel
-		.ingest(&grant("stripe", SourceKind::Booking, &["aquafix"]), &batch("stripe", &[paid]), paying)
-		.await
-		.unwrap();
-	assert_eq!(got[0].outcome, ACCEPTED);
+	assert_eq!(panel.deposit_paid(&payment(1, "evt_1"), now() + SignedDuration::from_mins(5)).await.unwrap(), Settled::Booked);
 	assert_eq!(slot_of(&panel, 1).await.0, BookingStatus::Booked);
 
 	let later = now() + SignedDuration::from_mins(16);
@@ -319,6 +309,91 @@ async fn a_held_slot_waits_for_its_deposit_until_it_lapses() {
 	assert_eq!(panel.release_lapsed_holds(later).await.unwrap(), 0, "once");
 	assert_eq!(slot_of(&panel, 2).await.0, BookingStatus::Canceled);
 	assert_eq!(slot_of(&panel, 1).await.0, BookingStatus::Booked, "paid in time");
+}
+
+fn payment(n: u32, event: &str) -> Payment {
+	Payment {
+		event: event.into(),
+		brand: brand(),
+		lead: LeadId::parse(&lead_ref(n)).unwrap(),
+		external_ref: format!("pi_{n}"),
+		amount_cents: 2000,
+		currency: "EUR".into(),
+	}
+}
+
+#[tokio::test]
+async fn a_deposit_paid_late_gets_its_slot_back_while_its_worker_is_free_else_it_is_refunded() {
+	let db = TestDb::create().await;
+	let panel = panel(&db).await;
+	let (_, ana, bo) = calendar(&panel, Some(json!({"amount_cents": 2000, "currency": "EUR"}))).await;
+	for (n, at) in [(1, "10:00"), (2, "12:00"), (3, "14:00")] {
+		assert_eq!(send(&panel, &booking(n, tuesday(at)), now()).await, [ACCEPTED, ACCEPTED]);
+	}
+	assert_eq!(slot_of(&panel, 3).await, (BookingStatus::Held, Some(ana), Some(tuesday("14:00"))));
+	let later = now() + SignedDuration::from_mins(16);
+
+	assert_eq!(
+		panel.deposit_paid(&payment(1, "evt_1"), later).await.unwrap(),
+		Settled::Booked,
+		"lapsed, not released yet, ana free"
+	);
+	assert_eq!(slot_of(&panel, 1).await, (BookingStatus::Booked, Some(ana), Some(tuesday("10:00"))));
+	assert_eq!(panel.release_lapsed_holds(later).await.unwrap(), 2, "2 and 3; 1 is paid");
+
+	let paying = later + SignedDuration::from_mins(1);
+	assert_eq!(panel.deposit_paid(&payment(2, "evt_2"), paying).await.unwrap(), Settled::Booked, "released, bo still free");
+	assert_eq!(slot_of(&panel, 2).await, (BookingStatus::Booked, Some(bo), Some(tuesday("12:00"))));
+
+	assert_eq!(send(&panel, &booking(4, tuesday("14:00")), later).await, [ACCEPTED, ACCEPTED]);
+	assert_eq!(slot_of(&panel, 4).await.1, Some(ana), "3's slot went to another visitor");
+	let Settled::Refund { key } = panel.deposit_paid(&payment(3, "evt_3"), paying).await.unwrap() else {
+		panic!("ana is busy at 14:00")
+	};
+	assert_eq!(slot_of(&panel, 3).await.0, BookingStatus::Canceled);
+	assert_eq!(
+		panel.deposit_paid(&payment(3, "evt_3"), paying).await.unwrap(),
+		Settled::Refund { key },
+		"a redelivery asks the refund again"
+	);
+	assert_eq!(panel.deposit_paid(&payment(1, "evt_1"), paying).await.unwrap(), Settled::Duplicate);
+
+	assert!(
+		matches!(panel.deposit_paid(&payment(1, "evt_1b"), paying).await.unwrap(), Settled::Refund { .. }),
+		"booked already"
+	);
+	assert_eq!(slot_of(&panel, 1).await.0, BookingStatus::Booked);
+
+	let by = Actor(Uuid::from_u128(9));
+	assert_eq!(send(&panel, &booking(5, tuesday("16:00")), later).await, [ACCEPTED, ACCEPTED]);
+	panel
+		.close_booking_once(by, &brand(), &LeadId::parse(&lead_ref(5)).unwrap(), Closed::Canceled, later + SignedDuration::from_secs(30), None)
+		.await
+		.unwrap();
+	assert_eq!(slot_of(&panel, 5).await.0, BookingStatus::Canceled);
+	assert!(
+		matches!(panel.deposit_paid(&payment(5, "evt_5"), paying).await.unwrap(), Settled::Refund { .. }),
+		"an operator canceled it"
+	);
+	assert_eq!(slot_of(&panel, 5).await.0, BookingStatus::Canceled);
+
+	let mut before = Vec::new();
+	for n in 1..=5 {
+		before.push(slot_of(&panel, n).await);
+	}
+	panel.rebuild_projections().await.unwrap();
+	for n in 1..=5 {
+		assert_eq!(slot_of(&panel, n).await, before[n as usize - 1], "lead {n}: the rebuild re-decides nothing");
+	}
+	let refunded: i64 = sqlx::query_scalar("SELECT count(*) FROM events WHERE type = 'booking.refunded'")
+		.fetch_one(&db.pool().await)
+		.await
+		.unwrap();
+	assert_eq!(refunded, 3);
+
+	panel.fan_out(paying, Locale::En).await.unwrap();
+	let told: Vec<String> = panel.notifications(0, 100).await.unwrap().into_iter().map(|n| n.text.text).collect();
+	assert_eq!(told.iter().filter(|t| t.starts_with("Deposit of 20 EUR refunded")).count(), 3, "{told:#?}");
 }
 
 #[tokio::test]

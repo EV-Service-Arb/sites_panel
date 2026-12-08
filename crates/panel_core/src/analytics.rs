@@ -141,6 +141,11 @@ pub fn capture_of(e: &Recorded) -> Option<Capture> {
 			p.insert("currency", json!(amount.currency.as_str()));
 			"sa_booking_paid"
 		}
+		Fact::BookingRefunded { amount, .. } => {
+			p.insert("amount_cents", json!(amount.minor));
+			p.insert("currency", json!(amount.currency.as_str()));
+			"sa_booking_refunded"
+		}
 		Fact::BookingAttached { provider, .. } => {
 			p.insert("provider", json!(provider.as_str()));
 			p.insert("match", json!(BookingMatch::Manual.as_str()));

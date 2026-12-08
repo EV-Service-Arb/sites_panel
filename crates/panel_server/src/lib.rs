@@ -16,6 +16,7 @@ pub mod invoices;
 pub mod places;
 pub mod pricing;
 pub mod scope_ledger;
+pub mod stripe;
 #[cfg(feature = "testing")]
 pub mod testing;
 mod views;

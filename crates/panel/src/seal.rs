@@ -75,6 +75,15 @@ impl DataKey {
 		mac.finalize().into_bytes().into()
 	}
 
+	/// A MAC over `subject` under a key derived from this one: what a pay link's token carries,
+	/// so the link names a lead nobody could name without the key.
+	pub fn pay_mac(&self, subject: &[u8]) -> Hmac<Sha256> {
+		let derived = self.derive(b"sa-panel/pay-token/v1");
+		let mut mac = <Hmac<Sha256> as hmac::KeyInit>::new_from_slice(derived.as_slice()).expect("HMAC accepts any key length");
+		mac.update(subject);
+		mac
+	}
+
 	/// A key for one purpose, named by `label`, that says nothing of this one or the others.
 	fn derive(&self, label: &[u8]) -> Zeroizing<[u8; 32]> {
 		let mut derived = Zeroizing::new([0u8; 32]);

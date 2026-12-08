@@ -161,6 +161,9 @@
           SCOPE_LEDGER_TLS_CA_PEM = "optional";
           SCOPE_LEDGER_TLS_CERT_PEM = "optional";
           SCOPE_LEDGER_TLS_KEY_PEM = "optional";
+          # the calendars' deposits (docs/ARCHITECTURE.md, Calendars), with PANEL_PUBLIC_PAY_BASE
+          STRIPE_SECRET_KEY = "optional";
+          STRIPE_WEBHOOK_SECRET = "optional";
         };
 
         # What the deploy must provide beyond its Secret and what `container.implement` records.
@@ -179,6 +182,9 @@
           # address and the three *_PEM_FILE paths all or none; unset, /api/v1/invoices answers
           # 503. The *_PEM_FILE values are literal paths (`/etc/settings/<VAR>`) to files mounted
           # from the Secret, as invest's are.
+          # STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET (Secret) and PANEL_PUBLIC_PAY_BASE (the
+          # conductor's origin): the calendars' deposits through Stripe Checkout, all three or none;
+          # unset, a calendar asking a deposit is refused, and serve will not start while one does.
           optionalEnv = [
             "TELEGRAM_LOCALE"
             "POSTHOG_PROJECT_API_KEY"
@@ -192,6 +198,7 @@
             "SCOPE_LEDGER_TLS_CA_PEM_FILE"
             "SCOPE_LEDGER_TLS_CERT_PEM_FILE"
             "SCOPE_LEDGER_TLS_KEY_PEM_FILE"
+            "PANEL_PUBLIC_PAY_BASE"
           ];
           # No public route: the conductor forwards /api/sites/*, ingest, /api/hooks and /mfe/sites/*
           # here by service DNS; the landings read /api/internal the same way.
@@ -199,8 +206,9 @@
             # banking's ScopeLedger
             grpcEnv = [ "SCOPE_LEDGER_ADDR" ];
             # PostHog's capture host (POSTHOG_HOST's default — follow it if it is pointed
-            # elsewhere); Google's token endpoint and Calendar API for the booking pull
-            hosts = [ "us.i.posthog.com:443" "oauth2.googleapis.com:443" "www.googleapis.com:443" ];
+            # elsewhere); Google's token endpoint and Calendar API for the booking pull; Stripe's
+            # API for the deposits' Checkout Sessions and refunds
+            hosts = [ "us.i.posthog.com:443" "oauth2.googleapis.com:443" "www.googleapis.com:443" "api.stripe.com:443" ];
           };
         };
 

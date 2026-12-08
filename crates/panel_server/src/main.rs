@@ -16,6 +16,7 @@ use panel_server::{
 	capture::{self, CaptureApi},
 	conductor, google_calendar, http,
 	scope_ledger::{self, ScopeLedger},
+	stripe::{self, Stripe},
 };
 
 use crate::settings::Settings;
@@ -116,8 +117,26 @@ async fn run(cli: Cli, settings: Settings) -> eyre::Result<()> {
 			let capture = settings.capture()?.map(|c| CaptureApi::try_new(&c.host, &c.key)).transpose()?;
 			let google = google(&settings)?;
 			let ledger = settings.scope_ledger()?.map(|c| ScopeLedger::connect(&c)).transpose()?.map(Arc::new);
+			let stripe = settings
+				.stripe()?
+				.map(|s| Stripe::try_new(stripe::API_BASE, &s.secret_key, &s.webhook_secret, &s.pay_base))
+				.transpose()?
+				.map(Arc::new);
 			let panel = connect().await?.with_capture(capture.is_some());
-			let peers = Peers { capture, google, ledger };
+			if stripe.is_none() {
+				let asking: Vec<i64> = panel
+					.calendars(None)
+					.await?
+					.into_iter()
+					.filter(|c| c.calendar.settings.prepay.is_some())
+					.map(|c| c.calendar.id)
+					.collect();
+				eyre::ensure!(
+					asking.is_empty(),
+					"calendars {asking:?} ask a deposit: STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET and PANEL_PUBLIC_PAY_BASE must be set"
+				);
+			}
+			let peers = Peers { capture, google, ledger, stripe };
 			serve(panel, keys, locale, peers, mfe, bind).await
 		}
 		Cmd::RebuildProjections => {
@@ -160,6 +179,8 @@ struct Peers {
 	google: Option<Google>,
 	/// banking's ScopeLedger (`SCOPE_LEDGER_*`): the invoices.
 	ledger: Option<Arc<ScopeLedger>>,
+	/// Stripe (`STRIPE_*`, `PANEL_PUBLIC_PAY_BASE`): the calendars' deposits.
+	stripe: Option<Arc<Stripe>>,
 }
 
 /// The HTTP server and the work beside it, all in this one future: the work stops when the
@@ -212,6 +233,17 @@ async fn serve(panel: Panel, keys: sa_auth::Keys, locale: panel_core::notify::Lo
 	let app = match peers.ledger.clone() {
 		Some(ledger) => app.layer(axum::Extension(ledger)),
 		None => app,
+	};
+	// The deposit routes find Stripe here; without it they answer 404, and a deposit is refused.
+	let app = match peers.stripe.clone() {
+		Some(s) => {
+			tracing::info!(?s, "deposits on: Stripe Checkout");
+			app.layer(axum::Extension(s))
+		}
+		None => {
+			tracing::warn!("STRIPE_* unset: no calendar asks a deposit");
+			app
+		}
 	};
 	// The consent routes find the owners' consents here; without them they answer 503.
 	let app = match &peers.google {

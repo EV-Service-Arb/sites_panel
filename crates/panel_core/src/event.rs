@@ -105,7 +105,7 @@ pub fn may_write(kind: SourceKind, type_name: &str) -> bool {
 		"booking.created" | "booking.canceled" => matches!(kind, Booking),
 		"booking.set" | "booking.cleared" | "booking.attached" => matches!(kind, Panel),
 		"booking.assigned" | "booking.status_changed" => matches!(kind, Panel | Booking),
-		"booking.paid" => matches!(kind, Booking),
+		"booking.paid" | "booking.refunded" => matches!(kind, Booking),
 		"site.metrics" | "contact.metrics" | "experiment.metrics" => matches!(kind, Posthog),
 		"experiments.declared" => matches!(kind, Site),
 		"experiment.configured" => matches!(kind, Panel),
@@ -187,7 +187,7 @@ mod tests {
 	#[test]
 	fn who_writes_what() {
 		use SourceKind::*;
-		let table: [(&str, &[SourceKind]); 24] = [
+		let table: [(&str, &[SourceKind]); 25] = [
 			("lead.created", &[Site, Panel, Bot]),
 			("lead.messaged", &[Bot, Panel]),
 			("lead.contacted", &[Panel, Telephony]),
@@ -208,6 +208,7 @@ mod tests {
 			("booking.status_changed", &[Panel, Booking]),
 			("booking.assigned", &[Panel, Booking]),
 			("booking.paid", &[Booking]),
+			("booking.refunded", &[Booking]),
 			("booking.cleared", &[Panel]),
 			("booking.attached", &[Panel]),
 			("experiments.declared", &[Site]),

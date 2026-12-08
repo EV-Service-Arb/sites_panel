@@ -63,6 +63,18 @@ ev_lib::settings! {
 		scope_ledger_tls_ca_pem_file: Option<String>,
 		scope_ledger_tls_cert_pem_file: Option<String>,
 		scope_ledger_tls_key_pem_file: Option<String>,
+		/// Stripe's secret API key (`sk_…` or a restricted `rk_…` writing Checkout Sessions and
+		/// refunds): the card rail of the calendars' deposits. With the two below, or none of
+		/// them; unset, no calendar asks a deposit.
+		#[secret]
+		stripe_secret_key: Option<String>,
+		/// The signing secret (`whsec_…`) of the Stripe webhook endpoint on
+		/// `/api/hooks/booking/stripe`.
+		#[secret]
+		stripe_webhook_secret: Option<String>,
+		/// The public origin a pay link is on, which forwards `/api/hooks/booking` here: the
+		/// conductor's, e.g. `https://sa.evinvest.ltd`.
+		panel_public_pay_base: Option<String>,
 		app_env: String = "development",
 	}
 }
@@ -153,6 +165,24 @@ impl Settings {
 		}
 	}
 
+	/// Stripe: `None` when none of its variables is set; some but not all is a mistake, named.
+	pub fn stripe(&self) -> eyre::Result<Option<StripeSettings>> {
+		let set = |v: &Option<String>| v.as_deref().map(str::trim).filter(|v| !v.is_empty()).map(str::to_owned);
+		match (set(&self.stripe_secret_key), set(&self.stripe_webhook_secret), set(&self.panel_public_pay_base)) {
+			(None, None, None) => Ok(None),
+			(Some(secret_key), Some(webhook_secret), Some(pay_base)) => {
+				eyre::ensure!(secret_key.starts_with("sk_") || secret_key.starts_with("rk_"), "STRIPE_SECRET_KEY is a secret key, sk_… or rk_…");
+				eyre::ensure!(webhook_secret.starts_with("whsec_"), "STRIPE_WEBHOOK_SECRET is a webhook signing secret, whsec_…");
+				Ok(Some(StripeSettings {
+					secret_key,
+					webhook_secret,
+					pay_base: origin("PANEL_PUBLIC_PAY_BASE", &pay_base, &self.app_env)?,
+				}))
+			}
+			_ => eyre::bail!("STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET and PANEL_PUBLIC_PAY_BASE are set together"),
+		}
+	}
+
 	/// banking's ScopeLedger: `None` when none of its variables is set; some but not all is a
 	/// mistake, named. The PEM files are read here, at boot: a file that is missing fails the
 	/// boot, not the first invoice.
@@ -199,6 +229,20 @@ impl Settings {
 pub struct CaptureSettings {
 	pub host: String,
 	pub key: String,
+}
+
+/// Stripe, when it is configured.
+pub struct StripeSettings {
+	pub secret_key: String,
+	pub webhook_secret: String,
+	/// An origin, without its trailing slash.
+	pub pay_base: String,
+}
+
+impl std::fmt::Debug for StripeSettings {
+	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+		f.debug_struct("StripeSettings").field("pay_base", &self.pay_base).finish_non_exhaustive()
+	}
 }
 
 /// The Google Calendar adapter, when it is configured.
@@ -277,6 +321,9 @@ mod tests {
 				"SCOPE_LEDGER_TLS_CA_PEM_FILE",
 				"SCOPE_LEDGER_TLS_CERT_PEM_FILE",
 				"SCOPE_LEDGER_TLS_KEY_PEM_FILE",
+				"STRIPE_SECRET_KEY",
+				"STRIPE_WEBHOOK_SECRET",
+				"PANEL_PUBLIC_PAY_BASE",
 				"APP_ENV"
 			]
 		);
@@ -343,6 +390,25 @@ mod tests {
 		assert!(!format!("{on:?}").contains("csecret"), "secrets never print");
 		assert!(from(&client[..2]).unwrap().google().is_err(), "a client without its redirect");
 		assert!(from(&[client[0], client[1], ("GOOGLE_OAUTH_REDIRECT_URI", "http://panel.example/cb")]).unwrap().google().is_err());
+	}
+
+	#[test]
+	fn stripe_is_its_three_or_nothing() {
+		assert!(from(&[]).unwrap().stripe().unwrap().is_none());
+		let all = [
+			("STRIPE_SECRET_KEY", "sk_live_secret"),
+			("STRIPE_WEBHOOK_SECRET", "whsec_secret"),
+			("PANEL_PUBLIC_PAY_BASE", "https://sa.example/"),
+		];
+		let on = from(&all).unwrap().stripe().unwrap().unwrap();
+		assert_eq!(on.pay_base, "https://sa.example");
+		assert!(!format!("{on:?}").contains("secret"), "secrets never print");
+		assert!(from(&all[..2]).unwrap().stripe().is_err(), "no pay base");
+		assert!(from(&[all[0], ("STRIPE_WEBHOOK_SECRET", "secret"), all[2]]).unwrap().stripe().is_err());
+		assert!(
+			from(&[all[0], all[1], ("PANEL_PUBLIC_PAY_BASE", "https://sa.example/pay")]).unwrap().stripe().is_err(),
+			"an origin alone"
+		);
 	}
 
 	#[test]
