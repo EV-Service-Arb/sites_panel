@@ -815,5 +815,8 @@
   "jobs.next": "next",
   "jobs.next.in": "Next · in {wait}",
   "jobs.next.now": "Now",
-  "jobs.navigate": "Navigate"
+  "jobs.navigate": "Navigate",
+  "cal.deposit.refunded": "Refunded",
+  "cal.deposit.ref": "Payment",
+  "cal.event.refunded": "Deposit refunded"
 }

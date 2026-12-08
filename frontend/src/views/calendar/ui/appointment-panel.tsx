@@ -53,6 +53,7 @@ const EVENT_WORDS: Record<string, MessageKey> = {
   "booking.set": "cal.event.set",
   "booking.status_changed": "cal.event.status",
   "booking.cleared": "cal.event.cleared",
+  "booking.refunded": "cal.event.refunded",
 };
 
 function Body({ calendar, leadRef, layout, onLayout, onClose, onChanged, card }: AppointmentPanelProps & { card: LeadCard }) {
@@ -79,6 +80,8 @@ function Body({ calendar, leadRef, layout, onLayout, onClose, onChanged, card }:
   const requested = events.find((e) => e.type === "booking.requested");
   const assigned = events.findLast((e) => e.type === "booking.assigned");
   const paid = events.findLast((e) => e.type === "booking.paid");
+  const refunded = events.some((e) => e.type === "booking.refunded");
+  const money = paid === undefined ? null : moneyOf(paid);
   const price = quotedPrice(lead);
   const holdLeft = b.status === "held" && b.hold_until !== null ? Math.max(0, Math.ceil((Date.parse(b.hold_until) - now) / 60_000)) : null;
   const tel = dialable(c.phone);
@@ -162,14 +165,19 @@ function Body({ calendar, leadRef, layout, onLayout, onClose, onChanged, card }:
     <Section title={t("cal.deposit")}>
       <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
         <span className="flex items-center gap-2">
-          {prepay && <span className="text-lg font-semibold text-ink">{formatMoney(prepay.amount_cents, prepay.currency, locale)}</span>}
-          {paid ? <Badge tone="positive">{t("cal.deposit.paid")}</Badge> : holdLeft !== null ? <Badge tone="info">{t("cal.deposit.awaiting")}</Badge> : null}
+          {money !== null ? (
+            <span className="text-lg font-semibold text-ink">{formatMoney(money.cents, money.currency, locale)}</span>
+          ) : (
+            prepay && <span className="text-lg font-semibold text-ink">{formatMoney(prepay.amount_cents, prepay.currency, locale)}</span>
+          )}
+          {refunded ? <Badge tone="neutral">{t("cal.deposit.refunded")}</Badge> : paid ? <Badge tone="positive">{t("cal.deposit.paid")}</Badge> : holdLeft !== null ? <Badge tone="info">{t("cal.deposit.awaiting")}</Badge> : null}
         </span>
         {paid && <span className="text-ink-soft">{at(paid.occurred_at)}</span>}
         {holdLeft !== null && b.hold_until && (
           <span className="text-chart-6">{t("cal.deposit.expires", { at: hhmm(wallOf(b.hold_until, tz).minutes), n: holdLeft })}</span>
         )}
       </div>
+      {money !== null && <Facts rows={[[t("cal.deposit.ref"), <span key="r" className="font-mono text-xs">{money.ref}</span>]]} />}
       {holdLeft !== null && worker && <p className="text-sm text-ink-soft">{t("cal.deposit.holdNote", { name: worker.name })}</p>}
     </Section>
   );
@@ -280,6 +288,13 @@ function Body({ calendar, leadRef, layout, onLayout, onClose, onChanged, card }:
       {move}
     </div>
   );
+}
+
+/** A `booking.paid`'s money, as the panel journals it. */
+function moneyOf(e: LeadEvent): { cents: number; currency: string; ref: string } {
+  const p = fieldsOf(e.properties);
+  if (typeof p.amountCents !== "number" || typeof p.currency !== "string" || typeof p.externalRef !== "string") throw new Error(`${e.id}: a booking.paid without its money`);
+  return { cents: p.amountCents, currency: p.currency, ref: p.externalRef };
 }
 
 /** "At 14:00 also": the calendar's others with nothing over the slot, each given it in one click. */
