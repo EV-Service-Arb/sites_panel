@@ -3,6 +3,18 @@
 export const SCHEMA = "sa.funnel.v1";
 
 /**
+ * booking.assigned@1 — a worker of the place's calendar is given the lead's slot, or the slot
+ * moved: by the panel as it journals a `native` booking.requested (source.kind booking,
+ * source.id native, in the same transaction), or by an operator (panel). subject.lead_id
+ * required. `hold_until`: the slot waits for its deposit (booking.paid) until then.
+ */
+export type BookingAssignedV1 = {
+  worker_id: number;
+  start_at: string;
+  end_at: string;
+  hold_until?: string;
+};
+/**
  * booking.attached@1 — an operator joined a provider's booking to the lead (subject.lead_id):
  * one the panel could not match, or one matched by contact that they confirm or correct.
  */
@@ -55,6 +67,18 @@ export type BookingCreatedV1 = {
   booked_at?: string;
 };
 /**
+ * booking.paid@1 — a held slot's deposit is paid: source.kind booking, source.id the payment
+ * provider. subject.lead_id required.
+ */
+export type BookingPaidV1 = {
+  /**
+   * The payment provider's id of the payment, 1–1024 of [A-Za-z0-9._:-].
+   */
+  external_ref: string;
+  amount_cents: number;
+  currency: string;
+};
+/**
  * booking.requested@1 — from a site (source.kind site), after the lead's lead.created: the
  * visitor asked for a slot through `provider`, with an optional wish. No free text, no null.
  * subject.lead_id required, and `lead_ref` is that same id: the site's leadRef,
@@ -73,6 +97,12 @@ export type BookingRequestedV1 = {
    * morning | afternoon | evening; `manual` only.
    */
   preferred_part?: string;
+  /**
+   * The slot taken on the page: required with `native`, and only there. On the calendar's grid,
+   * within its notice and horizon, checked as it arrives: else rejected `slot_off_grid: …`,
+   * `slot_out_of_range: …`, or `slot_taken: …` when no worker is free (not journaled).
+   */
+  start_at?: string;
 };
 /**
  * booking.set@1 — an operator put the lead's slot in by hand (or moved it): it is booked.
@@ -83,7 +113,8 @@ export type BookingSetV1 = {
   end_at?: string;
 };
 /**
- * booking.status_changed@1 — an operator closed a booked slot: done | no_show | canceled.
+ * booking.status_changed@1 — an operator (or a worker) closed a booked slot: done | no_show |
+ * canceled; or the panel (source.kind booking) canceled a held slot whose hold lapsed.
  */
 export type BookingStatusChangedV1 = {
   status: string;
@@ -437,6 +468,8 @@ export type Registered = {
   "contact.metrics@1": ContactMetricsV1;
   "experiment.metrics@1": ExperimentMetricsV1;
   "booking.requested@1": BookingRequestedV1;
+  "booking.assigned@1": BookingAssignedV1;
+  "booking.paid@1": BookingPaidV1;
   "booking.created@1": BookingCreatedV1;
   "booking.canceled@1": BookingCanceledV1;
   "booking.set@1": BookingSetV1;

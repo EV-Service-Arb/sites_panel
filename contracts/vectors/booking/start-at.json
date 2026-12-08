@@ -1,0 +1,74 @@
+[
+  {
+    "time_zone": "Europe/Paris",
+    "date": "2026-12-08",
+    "time": "10:00",
+    "start_at": "2026-12-08T09:00:00Z"
+  },
+  {
+    "time_zone": "Europe/Paris",
+    "date": "2026-07-01",
+    "time": "10:00",
+    "start_at": "2026-07-01T08:00:00Z"
+  },
+  {
+    "time_zone": "Europe/Paris",
+    "date": "2026-03-29",
+    "time": "02:30",
+    "start_at": null
+  },
+  {
+    "time_zone": "Europe/Paris",
+    "date": "2026-03-29",
+    "time": "03:00",
+    "start_at": "2026-03-29T01:00:00Z"
+  },
+  {
+    "time_zone": "Europe/Paris",
+    "date": "2026-10-25",
+    "time": "02:30",
+    "start_at": "2026-10-25T00:30:00Z"
+  },
+  {
+    "time_zone": "Europe/Paris",
+    "date": "2026-10-25",
+    "time": "00:00",
+    "start_at": "2026-10-24T22:00:00Z"
+  },
+  {
+    "time_zone": "America/New_York",
+    "date": "2026-12-08",
+    "time": "23:30",
+    "start_at": "2026-12-09T04:30:00Z"
+  },
+  {
+    "time_zone": "Australia/Sydney",
+    "date": "2026-12-08",
+    "time": "09:00",
+    "start_at": "2026-12-07T22:00:00Z"
+  },
+  {
+    "time_zone": "Asia/Kolkata",
+    "date": "2026-12-08",
+    "time": "09:15",
+    "start_at": "2026-12-08T03:45:00Z"
+  },
+  {
+    "time_zone": "Europe/Paris",
+    "date": "2026-12-08",
+    "time": "24:00",
+    "start_at": null
+  },
+  {
+    "time_zone": "Europe/Paris",
+    "date": "2026-12-08",
+    "time": "9:00",
+    "start_at": null
+  },
+  {
+    "time_zone": "Europe/Paris",
+    "date": "2026-12-08",
+    "time": "09:60",
+    "start_at": null
+  }
+]

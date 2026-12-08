@@ -89,7 +89,8 @@ async fn an_operator_books_closes_and_clears_a_slot() {
 
 	assert_eq!(
 		booking(b.get(&lead).await.1),
-		json!({"status": "none", "provider": null, "start_at": null, "end_at": null, "external_ref": null, "match": null, "preferred_date": null, "preferred_part": null})
+		json!({"status": "none", "provider": null, "start_at": null, "end_at": null, "external_ref": null, "match": null, "preferred_date": null, "preferred_part": null,
+			"worker_id": null, "hold_until": null})
 	);
 	assert_eq!(
 		b.post(&format!("{lead}/booking/status"), json!({"status": "done"})).await.0,
@@ -116,7 +117,7 @@ async fn an_operator_books_closes_and_clears_a_slot() {
 	assert_eq!(
 		booking(b.get(&lead).await.1),
 		json!({"status": "booked", "provider": "manual", "start_at": "2026-10-08T08:00:00Z", "end_at": "2026-10-08T09:00:00Z",
-			"external_ref": null, "match": "manual", "preferred_date": null, "preferred_part": null})
+			"external_ref": null, "match": "manual", "preferred_date": null, "preferred_part": null, "worker_id": null, "hold_until": null})
 	);
 	assert_eq!(b.post(&format!("{lead}/booking/status"), json!({"status": "lost"})).await.0, StatusCode::BAD_REQUEST);
 	assert_eq!(b.post(&format!("{lead}/booking/status"), json!({"status": "no_show"})).await.0, StatusCode::CREATED);

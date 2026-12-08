@@ -1,6 +1,6 @@
 import type { NavIcon } from "@evinvest/uikit";
 import { mayOpen } from "@evinvest/views";
-import { FlaskConical, Inbox, LayoutDashboard, MapPin, Receipt, Tag } from "lucide-react";
+import { CalendarDays, FlaskConical, Inbox, LayoutDashboard, MapPin, Receipt, Tag, Wrench } from "lucide-react";
 
 import type { Permission } from "@/shared/api/schema";
 import type { T } from "@/shared/i18n";
@@ -13,7 +13,16 @@ export type NavView = { [N in ViewName]: Views[N] extends { key: string } ? N : 
 type Needs = Views[NavView]["needs"];
 
 /** Each listed view's icon, in the nav's order. */
-const ICONS: Record<NavView, NavIcon> = { leads: Inbox, places: MapPin, pricing: Tag, invoices: Receipt, overview: LayoutDashboard, experiments: FlaskConical };
+const ICONS: Record<NavView, NavIcon> = {
+  leads: Inbox,
+  calendar: CalendarDays,
+  places: MapPin,
+  pricing: Tag,
+  invoices: Receipt,
+  jobs: Wrench,
+  overview: LayoutDashboard,
+  experiments: FlaskConical,
+};
 
 export interface NavEntry {
   view: NavView;

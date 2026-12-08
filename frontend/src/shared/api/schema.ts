@@ -76,6 +76,109 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/calendars": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The calendars; with `gmb`, those holding a place linked to one of them. */
+        get: operations["list_calendars"];
+        put?: never;
+        /**
+         * A brand's new calendar. Every setting is said: there is no default.
+         * @description 422 `invalid_calendar` naming every refused field; 409 `place_taken` for a place in another
+         *     calendar.
+         */
+        post: operations["create_calendar"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/calendars/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A calendar and its workers. */
+        get: operations["get_calendar"];
+        /**
+         * Replaces a calendar whole: name, time zone, settings, places.
+         * @description 409 `stale` when `expected_updated_at` is not what it stands at; 409 `place_taken`; 422
+         *     `invalid_calendar`; 422 `native_without_calendar` when a place leaving it books natively.
+         */
+        put: operations["set_calendar"];
+        post?: never;
+        /**
+         * Deletes a calendar: gone from every read, its places free; its history stays.
+         * @description 409 `stale`; 422 `native_without_calendar` while one of its places books natively.
+         */
+        delete: operations["delete_calendar"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/calendars/{id}/appointments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every lead of the calendar's places with a slot starting in `[from, to)`, any provider, the earliest first, with its worker; `gmb` narrows to the places linked to those GMBs. */
+        get: operations["appointments"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/calendars/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A calendar's changes, the latest first; a deleted calendar's too. */
+        get: operations["calendar_history"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/calendars/{id}/workers/{worker}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * A worker's week, time off and standing in a calendar, replaced whole (added when new).
+         * @description 404 for a calendar or worker not there; 409 `stale`; 422 `invalid_calendar` naming each
+         *     refused field (`hours[0].opens`, `time_off[1].to`).
+         */
+        put: operations["set_member"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/experiments": {
         parameters: {
             query?: never;
@@ -197,6 +300,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The caller's own slots starting in `[from, to)`, with their customers' contact: the appointments given to the worker their verified email makes them. */
+        get: operations["jobs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/jobs/{brand}/{lead}/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * The caller closes a slot given to them: done or no show.
+         * @description 404 for a lead not theirs; 409 `not_booked` unless it is booked.
+         */
+        post: operations["close_job"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/leads": {
         parameters: {
             query?: never;
@@ -266,6 +406,28 @@ export interface paths {
          * @description 400 for an instant that is not one; 409 when the booking is not where the action starts from.
          */
         post: operations["book_lead"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/leads/{brand}/{lead}/booking/assign": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Gives a lead's slot to a worker of its place's calendar, or moves it (`booking.assigned`).
+         * @description 409 `no_calendar` for a place in none; 409 `worker_unavailable` for a worker not active
+         *     there or not free then; 409 `not_booked` / `booking_done` where the booking stands; 400 for a
+         *     provider's slot moved here.
+         */
+        post: operations["assign"];
         delete?: never;
         options?: never;
         head?: never;
@@ -650,6 +812,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/workers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every worker, by name. */
+        get: operations["list_workers"];
+        put?: never;
+        /**
+         * A new worker: whoever signs in first with that email verified is them.
+         * @description 409 `email_taken`; 422 `invalid_calendar` naming each refused field.
+         */
+        post: operations["add_worker"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/workers/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A worker. */
+        get: operations["get_worker"];
+        /**
+         * A worker's name and contact, replaced whole.
+         * @description 409 `stale`, `email_taken`; 422 `invalid_calendar`.
+         */
+        put: operations["set_worker"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -670,11 +874,40 @@ export interface components {
             postalCode: string;
             street: string;
         };
+        /** @description A lead with a slot, as a calendar shows it. */
+        Appointment: {
+            booking: components["schemas"]["LeadBooking"];
+            brand: string;
+            estimate_inputs: {
+                [key: string]: components["schemas"]["InputId"];
+            } | null;
+            /** @description What the customer chose on the landing. */
+            flow: components["schemas"]["LeadFlow"] | null;
+            lead_id: string;
+            location: string | null;
+            /** @description The customer's name, phone and need, for a caller holding `sa:sites:work:pii:see`. */
+            pii?: unknown;
+            /** Format: int64 */
+            quoted_cents: number | null;
+        };
+        Appointments: {
+            appointments: components["schemas"]["Appointment"][];
+        };
         /** @description What the provider gave of who booked. */
         Attendee: {
             email?: string | null;
             name?: string | null;
             phone?: string | null;
+        };
+        BookingAssign: {
+            /**
+             * Format: date-time
+             * @description Where the slot moves; absent: it stays where it is.
+             * @default null
+             */
+            start_at?: string | null;
+            /** Format: int64 */
+            worker_id: number;
         };
         BookingAttach: {
             lead: components["schemas"]["LeadId"];
@@ -726,14 +959,107 @@ export interface components {
          * @description Where a lead's booking stands.
          *
          *     - `requested`: The site asked for a slot (`booking.requested`); nobody has one yet.
+         *     - `held`: A `native` slot given to a worker, waiting for its deposit (`booking.paid`) until
+         *     `hold_until`; freed when it lapses.
          * @enum {string}
          */
-        BookingStatus: "none" | "booked" | "canceled" | "done" | "no_show" | "requested";
+        BookingStatus: "none" | "booked" | "canceled" | "done" | "no_show" | "requested" | "held";
         /**
          * @description A brand: a lowercase slug, 1–64 of `[a-z0-9_-]`, starting alphanumeric.
          * @example aquafix
          */
         BrandId: string;
+        /** @description A calendar: its places, how its slots are cut, and its workers. */
+        Calendar: {
+            brand: components["schemas"]["BrandId"];
+            /** @description Whether the caller may change it. */
+            can_edit: boolean;
+            /** Format: int64 */
+            id: number;
+            name: string;
+            /** @description Its brand's places; a place is in one calendar at most. */
+            places: components["schemas"]["LocationId"][];
+            settings: components["schemas"]["CalendarSettings"];
+            /** @description IANA: what its workers' hours and its slots are local to. */
+            time_zone: string;
+            /**
+             * Format: date-time
+             * @description What a change must name as `expected_updated_at`.
+             */
+            updated_at: string;
+            updated_by: string;
+            workers: components["schemas"]["CalendarWorker"][];
+        };
+        /** @description One change of a calendar. */
+        CalendarChange: {
+            after: unknown;
+            /** Format: date-time */
+            at: string;
+            before: unknown;
+            by: string;
+            /** Format: uuid */
+            id: string;
+            /** @description create | set | delete: the calendar; member: one worker's standing in it. */
+            kind: string;
+            /** Format: int64 */
+            worker_id: number | null;
+        };
+        CalendarDeleted: {
+            /** Format: int64 */
+            id: number;
+        };
+        CalendarHistory: {
+            changes: components["schemas"]["CalendarChange"][];
+        };
+        /** @description How a calendar's slots are cut and offered. Every field is said: there is no default. */
+        CalendarSettings: {
+            /**
+             * Format: uint32
+             * @description Kept free after each appointment.
+             */
+            buffer_minutes: number;
+            /**
+             * Format: uint32
+             * @description One appointment.
+             */
+            duration_minutes: number;
+            /**
+             * Format: uint32
+             * @description The days offered: today and the `horizon_days - 1` after it, local.
+             */
+            horizon_days: number;
+            /**
+             * Format: uint32
+             * @description The soonest a start may be after now.
+             */
+            notice_minutes: number;
+            /** @description Null: booked at once. */
+            prepay: components["schemas"]["Prepay"] | null;
+            /**
+             * Format: uint32
+             * @description Between two starts, from the local midnight.
+             */
+            step_minutes: number;
+        };
+        /** @description A worker's standing in a calendar. */
+        CalendarWorker: {
+            /** @description Given slots. */
+            active: boolean;
+            /** @description Their week, in the calendar's time zone. */
+            hours: components["schemas"]["OpeningHours"][];
+            name: string;
+            time_off: components["schemas"]["TimeOff"][];
+            /**
+             * Format: date-time
+             * @description What a change of it must name as `expected_updated_at`.
+             */
+            updated_at: string;
+            /** Format: int64 */
+            worker_id: number;
+        };
+        Calendars: {
+            calendars: components["schemas"]["Calendar"][];
+        };
         CallAttempt: {
             /** Format: uuid */
             attempt_id: string;
@@ -772,6 +1098,10 @@ export interface components {
          * @enum {string}
          */
         DayPart: "morning" | "afternoon" | "evening";
+        DeleteCalendar: {
+            /** Format: date-time */
+            expected_updated_at: string;
+        };
         /** @description `discountBp` taken off the subtotal, in basis points: 1 000 is 10 % off. */
         DiscountOption: {
             /** Format: int64 */
@@ -791,7 +1121,7 @@ export interface components {
          * @description Which refusal, for a client to act on: its status follows from it.
          * @enum {string}
          */
-        ErrorCode: "already_attached" | "bad_request" | "booking_done" | "consent_expired" | "forbidden" | "gmb_taken" | "google_refused" | "google_unavailable" | "idempotency_conflict" | "idempotency_key_taken" | "internal" | "invalid_pricing" | "invalid_settings" | "invoice_not_open" | "invoice_processing" | "invoices_unavailable" | "ledger_refused" | "ledger_unavailable" | "no_booking" | "no_won_job" | "not_booked" | "not_found" | "not_granted" | "place_exists" | "scope_frozen" | "stale" | "too_large" | "unauthenticated";
+        ErrorCode: "already_attached" | "bad_request" | "booking_done" | "consent_expired" | "email_taken" | "forbidden" | "gmb_taken" | "google_refused" | "google_unavailable" | "idempotency_conflict" | "idempotency_key_taken" | "internal" | "invalid_calendar" | "invalid_pricing" | "invalid_settings" | "invoice_not_open" | "invoice_processing" | "invoices_unavailable" | "ledger_refused" | "ledger_unavailable" | "native_without_calendar" | "no_booking" | "no_calendar" | "no_won_job" | "not_booked" | "not_found" | "not_granted" | "place_exists" | "place_taken" | "scope_frozen" | "stale" | "too_large" | "unauthenticated" | "worker_unavailable";
         /** @description One experiment of a brand: declared by its landing, overridden by an admin. */
         Experiment: {
             brand: components["schemas"]["BrandId"];
@@ -996,6 +1326,32 @@ export interface components {
         Invoices: {
             invoices: components["schemas"]["Invoice"][];
         };
+        /** @description A slot given to the caller. */
+        Job: {
+            booking: components["schemas"]["LeadBooking"];
+            brand: string;
+            /** @description The customer's name, phone, need and locality, as they left them. */
+            customer: unknown;
+            estimate_inputs: {
+                [key: string]: components["schemas"]["InputId"];
+            } | null;
+            flow: components["schemas"]["LeadFlow"] | null;
+            lead_id: string;
+            location: string | null;
+            /** Format: int64 */
+            quoted_cents: number | null;
+        };
+        /**
+         * @description How a worker closes a slot.
+         * @enum {string}
+         */
+        JobClosed: "done" | "no_show";
+        JobStatus: {
+            status: components["schemas"]["JobClosed"];
+        };
+        Jobs: {
+            jobs: components["schemas"]["Job"][];
+        };
         /** @description The event a write journaled. */
         Journaled: {
             /** Format: uuid */
@@ -1074,6 +1430,11 @@ export interface components {
             end_at: string | null;
             /** @description The provider's booking, when the slot is one. */
             external_ref: string | null;
+            /**
+             * Format: date-time
+             * @description While `held`: when the slot is let go unless its deposit is paid.
+             */
+            hold_until: string | null;
             /** @description How the slot joined the lead. */
             match: components["schemas"]["BookingMatch"] | null;
             /**
@@ -1086,6 +1447,11 @@ export interface components {
             /** Format: date-time */
             start_at: string | null;
             status: components["schemas"]["BookingStatus"];
+            /**
+             * Format: int64
+             * @description The worker of the place's calendar the slot is given to.
+             */
+            worker_id: number | null;
         };
         LeadCard: {
             events: components["schemas"]["LeadEvent"][];
@@ -1261,6 +1627,16 @@ export interface components {
             /** @constant */
             kind: "fixed";
         };
+        NewCalendar: {
+            brand: components["schemas"]["BrandId"];
+            /** @description One line, 1–80 characters. */
+            name: string;
+            /** @description The brand's places, none in another calendar; registered if they were not. */
+            places: components["schemas"]["LocationId"][];
+            settings: components["schemas"]["CalendarSettings"];
+            /** @description IANA, e.g. `Europe/Paris`. */
+            time_zone: string;
+        };
         NewInvoice: {
             /**
              * @description Decimal USDT as a string, a JSON number would round it: whole USDT up to 999 999 999, at
@@ -1281,6 +1657,15 @@ export interface components {
             event_id: string;
             /** @description `p-<uuidv7>`. */
             lead_id: components["schemas"]["LeadId"];
+        };
+        NewWorker: {
+            email: string;
+            name: string;
+            /**
+             * @description E.164.
+             * @default null
+             */
+            phone?: string | null;
         };
         /** @description A row of opening hours, in the place's local time (Europe/Paris for every place in v1). */
         OpeningHours: {
@@ -1315,7 +1700,7 @@ export interface components {
             currency: components["schemas"]["Currency"];
         };
         /** @enum {string} */
-        Permission: "sa:sites:analysis:experiments:edit" | "sa:sites:analysis:read" | "sa:sites:work:invoices:create" | "sa:sites:work:leads:edit" | "sa:sites:work:pii:see" | "sa:sites:work:places:edit" | "sa:sites:work:pricing:edit" | "sa:sites:work:read";
+        Permission: "sa:sites:analysis:experiments:edit" | "sa:sites:analysis:read" | "sa:sites:jobs:own" | "sa:sites:work:invoices:create" | "sa:sites:work:leads:edit" | "sa:sites:work:pii:see" | "sa:sites:work:places:edit" | "sa:sites:work:pricing:edit" | "sa:sites:work:read";
         /** @description A place: its live settings, who set them last, and where it stands. */
         Place: {
             brand: components["schemas"]["BrandId"];
@@ -1414,6 +1799,13 @@ export interface components {
         };
         Places: {
             places: components["schemas"]["PlaceSummary"][];
+        };
+        /** @description A deposit asked before a slot is booked: integer minor units of the currency. */
+        Prepay: {
+            /** Format: int64 */
+            amount_cents: number;
+            /** @description ISO 4217. */
+            currency: string;
         };
         PricePreview: {
             /**
@@ -1545,9 +1937,11 @@ export interface components {
          *     - `link`: An external booking page on any https host; no adapter reads it back.
          *     - `google_calendar`: A Google Calendar appointment schedule; its bookings are pulled from the calendar.
          *     - `cal_com`: Cal.com, ours (`cal.evinvest.ltd`) or the hosted cloud.
+         *     - `native`: Our own calendar (the place's): the visitor takes a slot on the page, and the panel
+         *     gives it to a worker as it journals the request.
          * @enum {string}
          */
-        Provider: "manual" | "link" | "google_calendar" | "cal_com";
+        Provider: "manual" | "link" | "google_calendar" | "cal_com" | "native";
         /** @description A provider's booking as the front end reads it. */
         ProviderBooking: {
             /** Format: date-time */
@@ -1614,6 +2008,30 @@ export interface components {
              */
             expected_updated_at?: string | null;
         };
+        SetCalendar: {
+            /**
+             * Format: date-time
+             * @description The `updated_at` read.
+             */
+            expected_updated_at: string;
+            name: string;
+            places: components["schemas"]["LocationId"][];
+            settings: components["schemas"]["CalendarSettings"];
+            time_zone: string;
+        };
+        SetCalendarWorker: {
+            active: boolean;
+            /**
+             * Format: date-time
+             * @description The `updated_at` read; null (or absent) for a worker not in the calendar yet.
+             * @default null
+             */
+            expected_updated_at?: string | null;
+            /** @description Their week, in the calendar's time zone, by the places' hours' rule. */
+            hours: components["schemas"]["OpeningHours"][];
+            /** @description At most 100 spans, each ending after it starts. */
+            time_off: components["schemas"]["TimeOff"][];
+        };
         SetLocales: {
             /** @description 1 to 8, each once: every label of the brand's model must be in each. */
             locales: components["schemas"]["LocaleTag"][];
@@ -1636,6 +2054,15 @@ export interface components {
              */
             expected_updated_at?: string | null;
             model: components["schemas"]["PricingModel"];
+        };
+        SetWorker: {
+            /** @description Another email than theirs unbinds them, for whoever signs in with it. */
+            email: string;
+            /** Format: date-time */
+            expected_updated_at: string;
+            name: string;
+            /** @default null */
+            phone?: string | null;
         };
         /**
          * @description A share as the front end may show it: `percent` only when `of` is large enough, and
@@ -1704,8 +2131,37 @@ export interface components {
          * @enum {string}
          */
         SuspectFilter: "only" | "exclude";
+        /** @description A span a worker does not work, as instants: a time zone's days are the screen's to draw. */
+        TimeOff: {
+            /** Format: date-time */
+            from: string;
+            /**
+             * Format: date-time
+             * @description After `from`.
+             */
+            to: string;
+        };
         /** @example control */
         Variant: string;
+        /** @description A subcontracted worker. */
+        Worker: {
+            /** @description Lowercase: the first user to sign in with it verified is them. */
+            email: string;
+            /** Format: int64 */
+            id: number;
+            name: string;
+            phone: string | null;
+            /** @description Whether they signed in yet. */
+            signed_in: boolean;
+            /**
+             * Format: date-time
+             * @description What a change must name as `expected_updated_at`.
+             */
+            updated_at: string;
+        };
+        Workers: {
+            workers: components["schemas"]["Worker"][];
+        };
     };
     responses: never;
     parameters: never;
@@ -1715,7 +2171,10 @@ export interface components {
 }
 export type AddOption = components['schemas']['AddOption'];
 export type Address = components['schemas']['Address'];
+export type Appointment = components['schemas']['Appointment'];
+export type Appointments = components['schemas']['Appointments'];
 export type Attendee = components['schemas']['Attendee'];
+export type BookingAssign = components['schemas']['BookingAssign'];
 export type BookingAttach = components['schemas']['BookingAttach'];
 export type BookingClosed = components['schemas']['BookingClosed'];
 export type BookingConfig = components['schemas']['BookingConfig'];
@@ -1725,6 +2184,13 @@ export type BookingPage = components['schemas']['BookingPage'];
 export type BookingSlot = components['schemas']['BookingSlot'];
 export type BookingStatus = components['schemas']['BookingStatus'];
 export type BrandId = components['schemas']['BrandId'];
+export type Calendar = components['schemas']['Calendar'];
+export type CalendarChange = components['schemas']['CalendarChange'];
+export type CalendarDeleted = components['schemas']['CalendarDeleted'];
+export type CalendarHistory = components['schemas']['CalendarHistory'];
+export type CalendarSettings = components['schemas']['CalendarSettings'];
+export type CalendarWorker = components['schemas']['CalendarWorker'];
+export type Calendars = components['schemas']['Calendars'];
 export type CallAttempt = components['schemas']['CallAttempt'];
 export type CallOutcome = components['schemas']['CallOutcome'];
 export type CallOutcomeBody = components['schemas']['CallOutcomeBody'];
@@ -1733,6 +2199,7 @@ export type ContactChannel = components['schemas']['ContactChannel'];
 export type Currency = components['schemas']['Currency'];
 export type DayOfWeek = components['schemas']['DayOfWeek'];
 export type DayPart = components['schemas']['DayPart'];
+export type DeleteCalendar = components['schemas']['DeleteCalendar'];
 export type DiscountOption = components['schemas']['DiscountOption'];
 export type Error = components['schemas']['Error'];
 export type ErrorCode = components['schemas']['ErrorCode'];
@@ -1757,6 +2224,10 @@ export type InputId = components['schemas']['InputId'];
 export type Invoice = components['schemas']['Invoice'];
 export type InvoiceState = components['schemas']['InvoiceState'];
 export type Invoices = components['schemas']['Invoices'];
+export type Job = components['schemas']['Job'];
+export type JobClosed = components['schemas']['JobClosed'];
+export type JobStatus = components['schemas']['JobStatus'];
+export type Jobs = components['schemas']['Jobs'];
 export type Journaled = components['schemas']['Journaled'];
 export type Lead = components['schemas']['Lead'];
 export type LeadBooking = components['schemas']['LeadBooking'];
@@ -1780,8 +2251,10 @@ export type Messenger = components['schemas']['Messenger'];
 export type ModelPart = components['schemas']['ModelPart'];
 export type MultiplyOption = components['schemas']['MultiplyOption'];
 export type NeedPricing = components['schemas']['NeedPricing'];
+export type NewCalendar = components['schemas']['NewCalendar'];
 export type NewInvoice = components['schemas']['NewInvoice'];
 export type NewLead = components['schemas']['NewLead'];
+export type NewWorker = components['schemas']['NewWorker'];
 export type OpeningHours = components['schemas']['OpeningHours'];
 export type Paid = components['schemas']['Paid'];
 export type Payment = components['schemas']['Payment'];
@@ -1793,6 +2266,7 @@ export type PlaceHistory = components['schemas']['PlaceHistory'];
 export type PlaceLive = components['schemas']['PlaceLive'];
 export type PlaceSummary = components['schemas']['PlaceSummary'];
 export type Places = components['schemas']['Places'];
+export type Prepay = components['schemas']['Prepay'];
 export type PricePreview = components['schemas']['PricePreview'];
 export type PricePreviewRequest = components['schemas']['PricePreviewRequest'];
 export type Pricing = components['schemas']['Pricing'];
@@ -1811,16 +2285,22 @@ export type Rating = components['schemas']['Rating'];
 export type RegisterPlace = components['schemas']['RegisterPlace'];
 export type RemovePricing = components['schemas']['RemovePricing'];
 export type RevertPlaceSettings = components['schemas']['RevertPlaceSettings'];
+export type SetCalendar = components['schemas']['SetCalendar'];
+export type SetCalendarWorker = components['schemas']['SetCalendarWorker'];
 export type SetLocales = components['schemas']['SetLocales'];
 export type SetPlaceSettings = components['schemas']['SetPlaceSettings'];
 export type SetPricing = components['schemas']['SetPricing'];
+export type SetWorker = components['schemas']['SetWorker'];
 export type Share = components['schemas']['Share'];
 export type Sla = components['schemas']['Sla'];
 export type Stage = components['schemas']['Stage'];
 export type StageMove = components['schemas']['StageMove'];
 export type Status = components['schemas']['Status'];
 export type SuspectFilter = components['schemas']['SuspectFilter'];
+export type TimeOff = components['schemas']['TimeOff'];
 export type Variant = components['schemas']['Variant'];
+export type Worker = components['schemas']['Worker'];
+export type Workers = components['schemas']['Workers'];
 export type $defs = Record<string, never>;
 export interface operations {
     google_callback: {
@@ -1882,7 +2362,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `already_attached`, `booking_done`, `consent_expired`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_won_job`, `not_booked`, `place_exists`, `scope_frozen`, `stale` */
+            /** @description `already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable` */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -1891,7 +2371,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `invalid_pricing`, `invalid_settings` */
+            /** @description `invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar` */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -1979,7 +2459,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `already_attached`, `booking_done`, `consent_expired`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_won_job`, `not_booked`, `place_exists`, `scope_frozen`, `stale` */
+            /** @description `already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable` */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -1997,7 +2477,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `invalid_pricing`, `invalid_settings` */
+            /** @description `invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar` */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2083,7 +2563,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `already_attached`, `booking_done`, `consent_expired`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_won_job`, `not_booked`, `place_exists`, `scope_frozen`, `stale` */
+            /** @description `already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable` */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -2092,7 +2572,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `invalid_pricing`, `invalid_settings` */
+            /** @description `invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar` */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2181,7 +2661,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `already_attached`, `booking_done`, `consent_expired`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_won_job`, `not_booked`, `place_exists`, `scope_frozen`, `stale` */
+            /** @description `already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable` */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -2199,7 +2679,810 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `invalid_pricing`, `invalid_settings` */
+            /** @description `invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `internal` */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted` */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    list_calendars: {
+        parameters: {
+            query?: {
+                gmb?: components["schemas"]["Gmbs"] | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Calendars"];
+                };
+            };
+            /** @description `bad_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `forbidden` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `not_found` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `internal` */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted` */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    create_calendar: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewCalendar"];
+            };
+        };
+        responses: {
+            /** @description A calendar: its places, how its slots are cut, and its workers. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Calendar"];
+                };
+            };
+            /** @description `bad_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `forbidden` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `not_found` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `too_large` */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `internal` */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted` */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    get_calendar: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A calendar: its places, how its slots are cut, and its workers. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Calendar"];
+                };
+            };
+            /** @description `bad_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `forbidden` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `not_found` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `internal` */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted` */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    set_calendar: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetCalendar"];
+            };
+        };
+        responses: {
+            /** @description A calendar: its places, how its slots are cut, and its workers. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Calendar"];
+                };
+            };
+            /** @description `bad_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `forbidden` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `not_found` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `too_large` */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `internal` */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted` */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    delete_calendar: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeleteCalendar"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalendarDeleted"];
+                };
+            };
+            /** @description `bad_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `forbidden` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `not_found` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `too_large` */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `internal` */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted` */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    appointments: {
+        parameters: {
+            query: {
+                from: string;
+                gmb?: components["schemas"]["Gmbs"] | null;
+                to: string;
+            };
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Appointments"];
+                };
+            };
+            /** @description `bad_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `forbidden` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `not_found` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `internal` */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted` */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    calendar_history: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalendarHistory"];
+                };
+            };
+            /** @description `bad_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `forbidden` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `not_found` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `internal` */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted` */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    set_member: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+                worker: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetCalendarWorker"];
+            };
+        };
+        responses: {
+            /** @description A calendar: its places, how its slots are cut, and its workers. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Calendar"];
+                };
+            };
+            /** @description `bad_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `forbidden` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `not_found` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `too_large` */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar` */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2284,7 +3567,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `already_attached`, `booking_done`, `consent_expired`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_won_job`, `not_booked`, `place_exists`, `scope_frozen`, `stale` */
+            /** @description `already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable` */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -2293,7 +3576,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `invalid_pricing`, `invalid_settings` */
+            /** @description `invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar` */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2384,7 +3667,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `already_attached`, `booking_done`, `consent_expired`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_won_job`, `not_booked`, `place_exists`, `scope_frozen`, `stale` */
+            /** @description `already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable` */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -2402,7 +3685,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `invalid_pricing`, `invalid_settings` */
+            /** @description `invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar` */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2493,7 +3776,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `already_attached`, `booking_done`, `consent_expired`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_won_job`, `not_booked`, `place_exists`, `scope_frozen`, `stale` */
+            /** @description `already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable` */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -2502,7 +3785,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `invalid_pricing`, `invalid_settings` */
+            /** @description `invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar` */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2586,7 +3869,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `already_attached`, `booking_done`, `consent_expired`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_won_job`, `not_booked`, `place_exists`, `scope_frozen`, `stale` */
+            /** @description `already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable` */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -2595,7 +3878,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `invalid_pricing`, `invalid_settings` */
+            /** @description `invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar` */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2677,7 +3960,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `already_attached`, `booking_done`, `consent_expired`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_won_job`, `not_booked`, `place_exists`, `scope_frozen`, `stale` */
+            /** @description `already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable` */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -2686,7 +3969,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `invalid_pricing`, `invalid_settings` */
+            /** @description `invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar` */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2785,7 +4068,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `already_attached`, `booking_done`, `consent_expired`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_won_job`, `not_booked`, `place_exists`, `scope_frozen`, `stale` */
+            /** @description `already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable` */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -2803,7 +4086,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `invalid_pricing`, `invalid_settings` */
+            /** @description `invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar` */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2888,7 +4171,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `already_attached`, `booking_done`, `consent_expired`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_won_job`, `not_booked`, `place_exists`, `scope_frozen`, `stale` */
+            /** @description `already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable` */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -2897,7 +4180,209 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `invalid_pricing`, `invalid_settings` */
+            /** @description `invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `internal` */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted` */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    jobs: {
+        parameters: {
+            query: {
+                from: string;
+                to: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Jobs"];
+                };
+            };
+            /** @description `bad_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `forbidden` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `not_found` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `internal` */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted` */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    close_job: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                brand: components["schemas"]["BrandId"];
+                lead: components["schemas"]["LeadId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JobStatus"];
+            };
+        };
+        responses: {
+            /** @description The event a write journaled. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Journaled"];
+                };
+            };
+            /** @description `bad_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `forbidden` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `not_found` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `too_large` */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar` */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3004,7 +4489,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `already_attached`, `booking_done`, `consent_expired`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_won_job`, `not_booked`, `place_exists`, `scope_frozen`, `stale` */
+            /** @description `already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable` */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -3013,7 +4498,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `invalid_pricing`, `invalid_settings` */
+            /** @description `invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar` */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3110,7 +4595,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `already_attached`, `booking_done`, `consent_expired`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_won_job`, `not_booked`, `place_exists`, `scope_frozen`, `stale` */
+            /** @description `already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable` */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -3128,7 +4613,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `invalid_pricing`, `invalid_settings` */
+            /** @description `invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar` */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3213,7 +4698,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `already_attached`, `booking_done`, `consent_expired`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_won_job`, `not_booked`, `place_exists`, `scope_frozen`, `stale` */
+            /** @description `already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable` */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -3222,7 +4707,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `invalid_pricing`, `invalid_settings` */
+            /** @description `invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar` */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3307,7 +4792,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `already_attached`, `booking_done`, `consent_expired`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_won_job`, `not_booked`, `place_exists`, `scope_frozen`, `stale` */
+            /** @description `already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable` */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -3316,7 +4801,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `invalid_pricing`, `invalid_settings` */
+            /** @description `invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar` */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3419,7 +4904,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `already_attached`, `booking_done`, `consent_expired`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_won_job`, `not_booked`, `place_exists`, `scope_frozen`, `stale` */
+            /** @description `already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable` */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -3437,7 +4922,127 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `invalid_pricing`, `invalid_settings` */
+            /** @description `invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `internal` */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted` */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    assign: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description 1–128 visible ASCII characters. The action's event id derives from (user, action, subject, key): a retry finds the first attempt and is answered 200 with its body, journaling nothing. */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                brand: components["schemas"]["BrandId"];
+                lead: components["schemas"]["LeadId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BookingAssign"];
+            };
+        };
+        responses: {
+            /** @description The event a write journaled. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Journaled"];
+                };
+            };
+            /** @description The event a write journaled. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Journaled"];
+                };
+            };
+            /** @description `bad_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `forbidden` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `not_found` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `too_large` */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar` */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3539,7 +5144,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `already_attached`, `booking_done`, `consent_expired`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_won_job`, `not_booked`, `place_exists`, `scope_frozen`, `stale` */
+            /** @description `already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable` */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -3557,7 +5162,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `invalid_pricing`, `invalid_settings` */
+            /** @description `invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar` */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3642,7 +5247,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `already_attached`, `booking_done`, `consent_expired`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_won_job`, `not_booked`, `place_exists`, `scope_frozen`, `stale` */
+            /** @description `already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable` */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -3651,7 +5256,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `invalid_pricing`, `invalid_settings` */
+            /** @description `invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar` */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3742,7 +5347,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `already_attached`, `booking_done`, `consent_expired`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_won_job`, `not_booked`, `place_exists`, `scope_frozen`, `stale` */
+            /** @description `already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable` */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -3760,7 +5365,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `invalid_pricing`, `invalid_settings` */
+            /** @description `invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar` */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3862,7 +5467,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `already_attached`, `booking_done`, `consent_expired`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_won_job`, `not_booked`, `place_exists`, `scope_frozen`, `stale` */
+            /** @description `already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable` */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -3880,7 +5485,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `invalid_pricing`, `invalid_settings` */
+            /** @description `invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar` */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3978,7 +5583,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `already_attached`, `booking_done`, `consent_expired`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_won_job`, `not_booked`, `place_exists`, `scope_frozen`, `stale` */
+            /** @description `already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable` */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -3987,7 +5592,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `invalid_pricing`, `invalid_settings` */
+            /** @description `invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar` */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -4089,7 +5694,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `already_attached`, `booking_done`, `consent_expired`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_won_job`, `not_booked`, `place_exists`, `scope_frozen`, `stale` */
+            /** @description `already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable` */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -4107,7 +5712,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `invalid_pricing`, `invalid_settings` */
+            /** @description `invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar` */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -4210,7 +5815,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `already_attached`, `booking_done`, `consent_expired`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_won_job`, `not_booked`, `place_exists`, `scope_frozen`, `stale` */
+            /** @description `already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable` */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -4228,7 +5833,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `invalid_pricing`, `invalid_settings` */
+            /** @description `invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar` */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -4341,7 +5946,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `already_attached`, `booking_done`, `consent_expired`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_won_job`, `not_booked`, `place_exists`, `scope_frozen`, `stale` */
+            /** @description `already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable` */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -4350,7 +5955,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `invalid_pricing`, `invalid_settings` */
+            /** @description `invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar` */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -4437,7 +6042,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `already_attached`, `booking_done`, `consent_expired`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_won_job`, `not_booked`, `place_exists`, `scope_frozen`, `stale` */
+            /** @description `already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable` */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -4455,7 +6060,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `invalid_pricing`, `invalid_settings` */
+            /** @description `invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar` */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -4545,7 +6150,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `already_attached`, `booking_done`, `consent_expired`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_won_job`, `not_booked`, `place_exists`, `scope_frozen`, `stale` */
+            /** @description `already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable` */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -4563,7 +6168,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `invalid_pricing`, `invalid_settings` */
+            /** @description `invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar` */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -4649,7 +6254,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `already_attached`, `booking_done`, `consent_expired`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_won_job`, `not_booked`, `place_exists`, `scope_frozen`, `stale` */
+            /** @description `already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable` */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -4658,7 +6263,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `invalid_pricing`, `invalid_settings` */
+            /** @description `invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar` */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -4744,7 +6349,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `already_attached`, `booking_done`, `consent_expired`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_won_job`, `not_booked`, `place_exists`, `scope_frozen`, `stale` */
+            /** @description `already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable` */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -4753,7 +6358,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `invalid_pricing`, `invalid_settings` */
+            /** @description `invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar` */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -4843,7 +6448,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `already_attached`, `booking_done`, `consent_expired`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_won_job`, `not_booked`, `place_exists`, `scope_frozen`, `stale` */
+            /** @description `already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable` */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -4861,7 +6466,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `invalid_pricing`, `invalid_settings` */
+            /** @description `invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar` */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -4946,7 +6551,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `already_attached`, `booking_done`, `consent_expired`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_won_job`, `not_booked`, `place_exists`, `scope_frozen`, `stale` */
+            /** @description `already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable` */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -4955,7 +6560,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `invalid_pricing`, `invalid_settings` */
+            /** @description `invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar` */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -5047,7 +6652,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `already_attached`, `booking_done`, `consent_expired`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_won_job`, `not_booked`, `place_exists`, `scope_frozen`, `stale` */
+            /** @description `already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable` */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -5065,7 +6670,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `invalid_pricing`, `invalid_settings` */
+            /** @description `invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar` */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -5151,7 +6756,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `already_attached`, `booking_done`, `consent_expired`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_won_job`, `not_booked`, `place_exists`, `scope_frozen`, `stale` */
+            /** @description `already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable` */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -5160,7 +6765,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `invalid_pricing`, `invalid_settings` */
+            /** @description `invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar` */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -5242,7 +6847,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `already_attached`, `booking_done`, `consent_expired`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_won_job`, `not_booked`, `place_exists`, `scope_frozen`, `stale` */
+            /** @description `already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable` */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -5251,7 +6856,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `invalid_pricing`, `invalid_settings` */
+            /** @description `invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar` */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -5336,7 +6941,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `already_attached`, `booking_done`, `consent_expired`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_won_job`, `not_booked`, `place_exists`, `scope_frozen`, `stale` */
+            /** @description `already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable` */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -5345,7 +6950,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `invalid_pricing`, `invalid_settings` */
+            /** @description `invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar` */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -5434,7 +7039,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `already_attached`, `booking_done`, `consent_expired`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_won_job`, `not_booked`, `place_exists`, `scope_frozen`, `stale` */
+            /** @description `already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable` */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -5452,7 +7057,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `invalid_pricing`, `invalid_settings` */
+            /** @description `invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar` */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -5541,7 +7146,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `already_attached`, `booking_done`, `consent_expired`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_won_job`, `not_booked`, `place_exists`, `scope_frozen`, `stale` */
+            /** @description `already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable` */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -5559,7 +7164,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `invalid_pricing`, `invalid_settings` */
+            /** @description `invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar` */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -5643,7 +7248,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `already_attached`, `booking_done`, `consent_expired`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_won_job`, `not_booked`, `place_exists`, `scope_frozen`, `stale` */
+            /** @description `already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable` */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -5652,7 +7257,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `invalid_pricing`, `invalid_settings` */
+            /** @description `invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar` */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -5741,7 +7346,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `already_attached`, `booking_done`, `consent_expired`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_won_job`, `not_booked`, `place_exists`, `scope_frozen`, `stale` */
+            /** @description `already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable` */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -5759,7 +7364,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `invalid_pricing`, `invalid_settings` */
+            /** @description `invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar` */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -5847,7 +7452,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `already_attached`, `booking_done`, `consent_expired`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_won_job`, `not_booked`, `place_exists`, `scope_frozen`, `stale` */
+            /** @description `already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable` */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -5865,7 +7470,404 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `invalid_pricing`, `invalid_settings` */
+            /** @description `invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `internal` */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted` */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    list_workers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Workers"];
+                };
+            };
+            /** @description `bad_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `forbidden` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `not_found` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `internal` */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted` */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    add_worker: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewWorker"];
+            };
+        };
+        responses: {
+            /** @description A subcontracted worker. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Worker"];
+                };
+            };
+            /** @description `bad_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `forbidden` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `not_found` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `too_large` */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `internal` */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted` */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    get_worker: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A subcontracted worker. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Worker"];
+                };
+            };
+            /** @description `bad_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `forbidden` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `not_found` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `internal` */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted` */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    set_worker: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetWorker"];
+            };
+        };
+        responses: {
+            /** @description A subcontracted worker. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Worker"];
+                };
+            };
+            /** @description `bad_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `forbidden` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `not_found` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `too_large` */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar` */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -5905,17 +7907,18 @@ type ReadonlyArray<T> = [
 ] ? Readonly<Exclude<T, undefined>> : Readonly<Exclude<T, undefined>[]>;
 export const bookingClosedValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["BookingClosed"]> = ["done", "no_show", "canceled"];
 export const bookingMatchValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["BookingMatch"]> = ["ref", "contact", "manual"];
-export const bookingStatusValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["BookingStatus"]> = ["none", "booked", "canceled", "done", "no_show", "requested"];
+export const bookingStatusValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["BookingStatus"]> = ["none", "booked", "canceled", "done", "no_show", "requested", "held"];
 export const callOutcomeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["CallOutcome"]> = ["answered", "no_answer", "wrong_number", "later"];
 export const changeKindValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["ChangeKind"]> = ["set", "remove"];
 export const contactChannelValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["ContactChannel"]> = ["phone", "whatsapp", "email", "telegram", "other"];
 export const currencyValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Currency"]> = ["EUR", "USD", "GBP", "AUD"];
 export const dayOfWeekValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["DayOfWeek"]> = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 export const dayPartValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["DayPart"]> = ["morning", "afternoon", "evening"];
-export const errorCodeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["ErrorCode"]> = ["already_attached", "bad_request", "booking_done", "consent_expired", "forbidden", "gmb_taken", "google_refused", "google_unavailable", "idempotency_conflict", "idempotency_key_taken", "internal", "invalid_pricing", "invalid_settings", "invoice_not_open", "invoice_processing", "invoices_unavailable", "ledger_refused", "ledger_unavailable", "no_booking", "no_won_job", "not_booked", "not_found", "not_granted", "place_exists", "scope_frozen", "stale", "too_large", "unauthenticated"];
+export const errorCodeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["ErrorCode"]> = ["already_attached", "bad_request", "booking_done", "consent_expired", "email_taken", "forbidden", "gmb_taken", "google_refused", "google_unavailable", "idempotency_conflict", "idempotency_key_taken", "internal", "invalid_calendar", "invalid_pricing", "invalid_settings", "invoice_not_open", "invoice_processing", "invoices_unavailable", "ledger_refused", "ledger_unavailable", "native_without_calendar", "no_booking", "no_calendar", "no_won_job", "not_booked", "not_found", "not_granted", "place_exists", "place_taken", "scope_frozen", "stale", "too_large", "unauthenticated", "worker_unavailable"];
 export const funnelByValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["FunnelBy"]> = ["location"];
 export const funnelStepStageValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["FunnelStep"]["stage"]> = ["created", "contacted", "quoted", "won", "completed", "paid"];
 export const invoiceStateValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["InvoiceState"]> = ["cancelled", "expired", "creating", "open", "processing", "paid"];
+export const jobClosedValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["JobClosed"]> = ["done", "no_show"];
 export const leadChannelValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["LeadChannel"]> = ["form", "phone_inbound", "callback", "whatsapp", "telegram"];
 export const leadFlowValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["LeadFlow"]> = ["quote", "estimate", "fixed"];
 export const leadSuspectValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["LeadSuspect"]> = ["rate_limited", "too_fast"];
@@ -5923,9 +7926,9 @@ export const lostReasonValues: ReadonlyArray<FlattenedDeepRequired<components>["
 export const manualChannelValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["ManualChannel"]> = ["phone_inbound", "whatsapp", "telegram"];
 export const messengerValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Messenger"]> = ["whatsapp", "telegram"];
 export const modelPartValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["ModelPart"]> = ["validFrom", "inputs", "needs", "general"];
-export const permissionValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Permission"]> = ["sa:sites:analysis:experiments:edit", "sa:sites:analysis:read", "sa:sites:work:invoices:create", "sa:sites:work:leads:edit", "sa:sites:work:pii:see", "sa:sites:work:places:edit", "sa:sites:work:pricing:edit", "sa:sites:work:read"];
+export const permissionValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Permission"]> = ["sa:sites:analysis:experiments:edit", "sa:sites:analysis:read", "sa:sites:jobs:own", "sa:sites:work:invoices:create", "sa:sites:work:leads:edit", "sa:sites:work:pii:see", "sa:sites:work:places:edit", "sa:sites:work:pricing:edit", "sa:sites:work:read"];
 export const placeChangeKindValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["PlaceChangeKind"]> = ["register", "set", "revert", "withdraw", "restore"];
-export const providerValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Provider"]> = ["manual", "link", "google_calendar", "cal_com"];
+export const providerValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Provider"]> = ["manual", "link", "google_calendar", "cal_com", "native"];
 export const providerBookingStatusValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["ProviderBookingStatus"]> = ["booked", "canceled"];
 export const stageValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Stage"]> = ["created", "contacted", "quoted", "won", "completed", "paid", "lost"];
 export const statusValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Status"]> = ["registered", "unregistered", "invalid"];

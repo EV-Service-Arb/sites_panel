@@ -89,6 +89,8 @@ impl Envelope {
 /// from telephony, once there is one. The counts of the retired PostHog import were its alone
 /// (§3.4), and stay so. A booking a site asks for is the site's; what a provider says of a
 /// booking is its adapter's (kind booking); what an operator does to one is the panel's. A
+/// `native` slot is given to a worker, and its lapsed hold canceled, by the panel as `booking`
+/// (an operator gives and closes as `panel`); a deposit is the payment provider's (`booking`). A
 /// landing declares its experiments; only an admin in the panel lays a setting over them. A
 /// type the panel does not know is open to every kind (§3.2): it is stored, not projected,
 /// and judged again once it is registered. A messenger bot starts a lead from a conversation
@@ -101,7 +103,9 @@ pub fn may_write(kind: SourceKind, type_name: &str) -> bool {
 		"lead.messaged" => matches!(kind, Bot | Panel),
 		"booking.requested" => matches!(kind, Site),
 		"booking.created" | "booking.canceled" => matches!(kind, Booking),
-		"booking.set" | "booking.status_changed" | "booking.cleared" | "booking.attached" => matches!(kind, Panel),
+		"booking.set" | "booking.cleared" | "booking.attached" => matches!(kind, Panel),
+		"booking.assigned" | "booking.status_changed" => matches!(kind, Panel | Booking),
+		"booking.paid" => matches!(kind, Booking),
 		"site.metrics" | "contact.metrics" | "experiment.metrics" => matches!(kind, Posthog),
 		"experiments.declared" => matches!(kind, Site),
 		"experiment.configured" => matches!(kind, Panel),
@@ -183,7 +187,7 @@ mod tests {
 	#[test]
 	fn who_writes_what() {
 		use SourceKind::*;
-		let table: [(&str, &[SourceKind]); 22] = [
+		let table: [(&str, &[SourceKind]); 24] = [
 			("lead.created", &[Site, Panel, Bot]),
 			("lead.messaged", &[Bot, Panel]),
 			("lead.contacted", &[Panel, Telephony]),
@@ -201,7 +205,9 @@ mod tests {
 			("booking.created", &[Booking]),
 			("booking.canceled", &[Booking]),
 			("booking.set", &[Panel]),
-			("booking.status_changed", &[Panel]),
+			("booking.status_changed", &[Panel, Booking]),
+			("booking.assigned", &[Panel, Booking]),
+			("booking.paid", &[Booking]),
 			("booking.cleared", &[Panel]),
 			("booking.attached", &[Panel]),
 			("experiments.declared", &[Site]),

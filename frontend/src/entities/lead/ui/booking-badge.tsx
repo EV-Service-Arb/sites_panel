@@ -8,6 +8,7 @@ import type { LeadBooking } from "@/shared/api/schema";
 
 const VARIANT: Record<Exclude<BookingStatus, "none">, Tone> = {
   requested: "neutral",
+  held: "warn",
   booked: "positive",
   canceled: "neutral",
   done: "neutral",

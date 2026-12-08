@@ -19,7 +19,7 @@ use crate::{Invalid, ids::EventId};
 vocabulary! {
 	/// Where a slot is booked.
 	#[ts(rename = "BookingProvider")]
-	pub enum Provider, "provider is not one of manual, link, google_calendar, cal_com" {
+	pub enum Provider, "provider is not one of manual, link, google_calendar, cal_com, native" {
 		/// No external page: the site promises a call, and an operator records the slot.
 		Manual => "manual",
 		/// An external booking page on any https host; no adapter reads it back.
@@ -28,6 +28,9 @@ vocabulary! {
 		GoogleCalendar => "google_calendar",
 		/// Cal.com, ours (`cal.evinvest.ltd`) or the hosted cloud.
 		CalCom => "cal_com",
+		/// Our own calendar (the place's): the visitor takes a slot on the page, and the panel
+		/// gives it to a worker as it journals the request.
+		Native => "native",
 	}
 }
 
@@ -46,13 +49,13 @@ impl Provider {
 	pub fn has_adapter(self) -> bool {
 		match self {
 			Self::GoogleCalendar | Self::CalCom => true,
-			Self::Manual | Self::Link => false,
+			Self::Manual | Self::Link | Self::Native => false,
 		}
 	}
 
 	pub fn page(self) -> Option<PageProvider> {
 		match self {
-			Self::Manual => None,
+			Self::Manual | Self::Native => None,
 			Self::Link => Some(PageProvider::Link),
 			Self::GoogleCalendar => Some(PageProvider::GoogleCalendar),
 			Self::CalCom => Some(PageProvider::CalCom),
@@ -103,7 +106,7 @@ vocabulary! {
 		ProviderUnknown => "provider_unknown",
 		ProviderShape => "provider_shape",
 		ProviderExtra => "provider_extra",
-		/// `manual` is always available, so never a key of `providers`.
+		/// `manual` and `native` have no page, so are never keys of `providers`.
 		Manual => "manual",
 		UrlType => "url_type",
 		DefaultUnknown => "default_unknown",
@@ -133,10 +136,10 @@ impl Code {
 			Self::ProviderUnknown => "is not one of link, google_calendar, cal_com".into(),
 			Self::ProviderShape => "must be an object".into(),
 			Self::ProviderExtra => "is not a setting; only url".into(),
-			Self::Manual => "manual is always available and is never a key of providers".into(),
+			Self::Manual => "manual and native have no page and are never keys of providers".into(),
 			Self::UrlType => "must be a string".into(),
-			Self::DefaultUnknown => "is not one of manual, link, google_calendar, cal_com".into(),
-			Self::DefaultUnset => "must be manual or one of the providers set".into(),
+			Self::DefaultUnknown => "is not one of manual, link, google_calendar, cal_com, native".into(),
+			Self::DefaultUnset => "must be manual, native or one of the providers set".into(),
 			Self::Format => format!("must be an https:// URL of at most {} printable ASCII characters, without spaces", LIMITS.max_url),
 			Self::Scheme => "must start with https://".into(),
 			Self::Fragment => "must have no fragment (#…)".into(),
@@ -250,9 +253,20 @@ pub fn is_lead_ref(s: &str) -> bool {
 	row_ok && hex.len() == 8 && hex.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
-/// `booking.requested@1`'s properties, checked: a lead ref, a provider, and a wish — date,
-/// part of the day — for `manual` only.
-pub fn requested(lead_ref: &str, provider: &str, date: Option<Date>, part: Option<&str>) -> Result<(Provider, Option<Date>, Option<DayPart>), Invalid> {
+/// What a site asks for in `booking.requested@1`, checked.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Request {
+	pub provider: Provider,
+	/// A wish, `manual` only.
+	pub preferred_date: Option<Date>,
+	pub preferred_part: Option<DayPart>,
+	/// The slot taken on the page, `native` only (and always there).
+	pub start_at: Option<Timestamp>,
+}
+
+/// `booking.requested@1`'s properties, checked: a lead ref, a provider, a wish — date, part of
+/// the day — for `manual` only, and the start of the slot for `native`, which always has one.
+pub fn requested(lead_ref: &str, provider: &str, date: Option<Date>, part: Option<&str>, start_at: Option<Timestamp>) -> Result<Request, Invalid> {
 	if !is_lead_ref(lead_ref) {
 		return Err(Invalid::new("properties.lead_ref is not lead-<row>-<8 lowercase hex>"));
 	}
@@ -261,7 +275,47 @@ pub fn requested(lead_ref: &str, provider: &str, date: Option<Date>, part: Optio
 	if provider != Provider::Manual && (date.is_some() || part.is_some()) {
 		return Err(Invalid::new("properties.preferred_date and preferred_part are for provider manual only"));
 	}
-	Ok((provider, date, part))
+	if (provider == Provider::Native) != start_at.is_some() {
+		return Err(Invalid::new("properties.start_at is required with provider native, and only there"));
+	}
+	Ok(Request {
+		provider,
+		preferred_date: date,
+		preferred_part: part,
+		start_at,
+	})
+}
+
+vocabulary! {
+	/// Why the panel refuses a `native` `booking.requested` as it journals it: the verdict's
+	/// reason starts with the word and a colon (`slot_taken: …`), so a page knows to offer
+	/// another slot. Not journaled: the site sends a new event with another start.
+	pub enum Rejection, "not a booking rejection" {
+		/// No worker of the calendar is free at that start any more.
+		SlotTaken => "slot_taken",
+		/// Not a start of the calendar's grid (its step from the local midnight).
+		SlotOffGrid => "slot_off_grid",
+		/// Sooner than the calendar's notice, or past its horizon.
+		SlotOutOfRange => "slot_out_of_range",
+		/// The lead's place is in no calendar.
+		NativeWithoutCalendar => "native_without_calendar",
+		/// The lead has a slot already: an operator moves it.
+		AlreadyBooked => "already_booked",
+	}
+}
+
+impl Rejection {
+	/// The verdict's reason: the word, then why.
+	pub fn reason(self) -> Invalid {
+		let why = match self {
+			Self::SlotTaken => "no worker of the calendar is free at properties.start_at",
+			Self::SlotOffGrid => "properties.start_at is not on the calendar's grid",
+			Self::SlotOutOfRange => "properties.start_at is sooner than the calendar's notice or past its horizon",
+			Self::NativeWithoutCalendar => "the lead's place is in no calendar",
+			Self::AlreadyBooked => "the lead has a slot already",
+		};
+		Invalid::new(format!("{}: {why}", self.as_str()))
+	}
 }
 
 /// How far from the day it arrives a visitor's preferred day may be: two days back (clocks and
@@ -383,17 +437,21 @@ impl Closed {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum OperatorAction {
 	Set,
+	/// A worker of the place's calendar given the slot, or the slot moved (`booking.assigned`).
+	Assign,
 	Clear,
 	Close(Closed),
 }
 impl OperatorAction {
-	/// In the order the card offers them.
+	/// What a lead's card offers, in its order. A worker is given from the calendar, which
+	/// lists them: not here.
 	pub const ALL: [Self; 5] = [Self::Set, Self::Close(Closed::Done), Self::Close(Closed::NoShow), Self::Close(Closed::Canceled), Self::Clear];
 
 	/// The word the API's bodies say it with: a slot's `action`, else the closed status.
 	pub fn as_str(self) -> &'static str {
 		match self {
 			Self::Set => "set",
+			Self::Assign => "assign",
 			Self::Clear => "clear",
 			Self::Close(c) => c.as_str(),
 		}
@@ -413,6 +471,10 @@ pub struct BookingState {
 	/// The visitor's wish, from the latest `booking.requested`.
 	pub preferred_date: Option<Date>,
 	pub preferred_part: Option<DayPart>,
+	/// The worker the slot is given to (`booking.assigned`).
+	pub worker: Option<i64>,
+	/// While `held`: when the hold lapses unpaid.
+	pub hold_until: Option<Timestamp>,
 }
 
 /// One fact about a lead's booking, as its fold reads it.
@@ -422,7 +484,18 @@ pub enum BookingItem {
 		provider: Provider,
 		date: Option<Date>,
 		part: Option<DayPart>,
+		/// The slot taken on the page (`native`).
+		start: Option<Timestamp>,
 	},
+	/// A worker given the slot, which may move with it; held until paid when `hold_until` is set.
+	Assigned {
+		worker: i64,
+		start: Timestamp,
+		end: Timestamp,
+		hold_until: Option<Timestamp>,
+	},
+	/// The deposit a held slot waited for (`booking.paid`).
+	Paid,
 	/// An operator's slot.
 	Set {
 		start: Timestamp,
@@ -448,13 +521,14 @@ pub fn fold(items: &mut [(Timestamp, EventId, BookingItem)]) -> BookingState {
 	let mut s = BookingState::default();
 	for (_, _, item) in items.iter() {
 		match item {
-			BookingItem::Requested { provider, date, part } => {
+			BookingItem::Requested { provider, date, part, start } => {
 				s.preferred_date = *date;
 				s.preferred_part = *part;
 				if matches!(s.status, BookingStatus::None | BookingStatus::Requested | BookingStatus::Canceled) {
 					s = BookingState {
 						status: BookingStatus::Requested,
 						provider: Some(*provider),
+						start_at: *start,
 						preferred_date: s.preferred_date,
 						preferred_part: s.preferred_part,
 						..BookingState::default()
@@ -469,10 +543,26 @@ pub fn fold(items: &mut [(Timestamp, EventId, BookingItem)]) -> BookingState {
 					s.end_at = *end;
 					s.external_ref = None;
 					s.matched = Some(BookingMatch::Manual);
+					s.worker = None;
+					s.hold_until = None;
+				},
+			BookingItem::Assigned { worker, start, end, hold_until } =>
+				if s.status.allows(OperatorAction::Assign) {
+					s.status = if hold_until.is_some() { BookingStatus::Held } else { BookingStatus::Booked };
+					s.worker = Some(*worker);
+					s.start_at = Some(*start);
+					s.end_at = Some(*end);
+					s.hold_until = *hold_until;
+				},
+			BookingItem::Paid =>
+				if s.status == BookingStatus::Held {
+					s.status = BookingStatus::Booked;
+					s.hold_until = None;
 				},
 			BookingItem::Closed(c) =>
 				if s.status.allows(OperatorAction::Close(*c)) {
 					s.status = c.status();
+					s.hold_until = None;
 				},
 			BookingItem::Cleared =>
 				if s.status.allows(OperatorAction::Clear) {
@@ -655,11 +745,14 @@ fn is_cal_segment(s: &str) -> bool {
 vocabulary! {
 	/// Where a lead's booking stands.
 	#[derive(Default)]
-	pub enum BookingStatus, "booking status is not one of none, requested, booked, canceled, done, no_show" {
+	pub enum BookingStatus, "booking status is not one of none, requested, held, booked, canceled, done, no_show" {
 		#[default]
 		None => "none",
 		/// The site asked for a slot (`booking.requested`); nobody has one yet.
 		Requested => "requested",
+		/// A `native` slot given to a worker, waiting for its deposit (`booking.paid`) until
+		/// `hold_until`; freed when it lapses.
+		Held => "held",
 		Booked => "booked",
 		Canceled => "canceled",
 		Done => "done",
@@ -669,12 +762,14 @@ vocabulary! {
 
 impl BookingStatus {
 	/// Whether an operator may do `action` to a booking that stands here: set a slot unless
-	/// it is done; clear one that is there to clear (not from none, not once done); close a
-	/// booked one only.
+	/// it is done; give a worker a slot asked for, booked or held; clear one that is there to
+	/// clear (not from none, not once done); close a booked one, and cancel a held one.
 	pub fn allows(self, action: OperatorAction) -> bool {
 		match action {
 			OperatorAction::Set => self != Self::Done,
-			OperatorAction::Clear => matches!(self, Self::Requested | Self::Booked | Self::Canceled | Self::NoShow),
+			OperatorAction::Assign => matches!(self, Self::Requested | Self::Booked | Self::Held),
+			OperatorAction::Clear => matches!(self, Self::Requested | Self::Held | Self::Booked | Self::Canceled | Self::NoShow),
+			OperatorAction::Close(Closed::Canceled) => matches!(self, Self::Booked | Self::Held),
 			OperatorAction::Close(_) => self == Self::Booked,
 		}
 	}
@@ -731,6 +826,7 @@ mod tests {
 			provider: Provider::GoogleCalendar,
 			date: Some("2026-10-07".parse().unwrap()),
 			part: Some(DayPart::Morning),
+			start: None,
 		};
 		let mut items = vec![(at(0), id(1), requested), (at(5), id(2), ext(Some(3000)))];
 		let s = fold(&mut items);

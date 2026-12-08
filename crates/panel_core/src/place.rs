@@ -290,6 +290,13 @@ impl Problem {
 	}
 }
 
+/// Opening hours alone, by the rules a place's `hours` follow: a calendar's worker's week.
+pub fn check_hours(v: &Value) -> Result<Vec<OpeningHours>, Vec<Problem>> {
+	let mut c = Check::default();
+	let hours = c.hours("hours", v);
+	if c.problems.is_empty() { Ok(hours) } else { Err(c.problems) }
+}
+
 /// `YYYY-MM-DDTHH:MM:SS`, an optional fraction of 1 to 9 digits, and `Z` or `±HH:MM`: an RFC
 /// 3339 instant, on a day the calendar has, at a time of day the clock has (no leap second),
 /// at an offset of less than a day.

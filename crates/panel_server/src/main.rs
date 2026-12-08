@@ -195,6 +195,8 @@ async fn serve(panel: Panel, keys: sa_auth::Keys, locale: panel_core::notify::Lo
 		}
 	};
 	let notify_work = conductor::fan_out(panel.clone(), locale, stopped.clone());
+	// A held slot's hold lapses within a minute of its time; the slots read treats it as free at once.
+	let hold_work = panel_server::calendars::release_holds(panel.clone(), stopped.clone());
 	if mfe.is_none() {
 		tracing::warn!("PANEL_MFE_DIR unset: no front end bundle at /mfe");
 	}
@@ -230,7 +232,7 @@ async fn serve(panel: Panel, keys: sa_auth::Keys, locale: panel_core::notify::Lo
 		let _workers_gone = stop.send(true);
 		served
 	};
-	let (served, ..) = tokio::join!(server, capture_work, booking_work, invoice_work, notify_work);
+	let (served, ..) = tokio::join!(server, capture_work, booking_work, invoice_work, notify_work, hold_work);
 	served
 }
 

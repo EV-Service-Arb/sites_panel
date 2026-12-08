@@ -10,7 +10,8 @@ use std::{fs, path::Path};
 use ev_lib::{api::ErrorCode, ts_gen::Ts};
 use panel::experiment::LiveExperiments;
 use panel_core::{
-	booking::{self, BookingStatus, DayPart, OperatorAction, PageProvider, Provider},
+	booking::{self, BookingStatus, DayPart, OperatorAction, PageProvider, Provider, Rejection},
+	calendar::{self, Slots},
 	event::may_write,
 	experiment,
 	fact::{self, LeadChannel, LeadFlow, LeadSuspect, Messenger},
@@ -48,7 +49,7 @@ fn value(name: &'static str, v: impl serde::Serialize) -> Ts {
 /// constants it reads.
 fn contract(dir: &Path) {
 	fs::remove_dir_all(dir).expect("generated/ is the generator's alone");
-	Ts::write(&dir.join("types.ts"), &[Ts::types::<(PricingModel, PlaceLive, LiveExperiments)>()]);
+	Ts::write(&dir.join("types.ts"), &[Ts::types::<(PricingModel, PlaceLive, LiveExperiments, Slots)>()]);
 	let site_events = panel::wire::REGISTERED
 		.iter()
 		.filter(|(ty, ..)| may_write(SourceKind::Site, ty))
@@ -87,6 +88,12 @@ fn contract(dir: &Path) {
 		words("BOOKING_PROVIDERS", Provider::ALL.map(Provider::as_str)),
 		words("PAGE_PROVIDERS", PageProvider::ALL.map(PageProvider::as_str)),
 		value("BOOKING_LIMITS", booking::LIMITS),
+		Ts::Union {
+			name: "BOOKING_REJECTIONS",
+			ty: "BookingRejection",
+			items: Rejection::ALL.map(Rejection::as_str).into(),
+		},
+		value("CALENDAR_LIMITS", calendar::LIMITS),
 		Ts::Union {
 			name: "BOOKING_STATUSES",
 			ty: "BookingStatus",

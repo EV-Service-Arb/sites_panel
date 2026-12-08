@@ -49,7 +49,7 @@ use tower_http::{
 	timeout::{RequestBodyTimeoutLayer, TimeoutError, TimeoutLayer},
 };
 
-use crate::{api, booking, conductor, experiments, invoices, places, pricing};
+use crate::{api, booking, calendars, conductor, experiments, invoices, places, pricing};
 
 /// 500 events of about 8 KiB each: a batch is refused well before it strains anything.
 pub const MAX_BODY: usize = 4 * 1024 * 1024;
@@ -181,10 +181,18 @@ impl FromRef<App> for Verifier {
 
 /// Every `/api/v1` route on the engine's state.
 pub(crate) fn api_routes() -> Vec<ApiRoute> {
-	[api::routes(), booking::routes(), places::routes(), pricing::routes(), experiments::routes(), invoices::routes()]
-		.into_iter()
-		.flatten()
-		.collect()
+	[
+		api::routes(),
+		booking::routes(),
+		calendars::routes(),
+		places::routes(),
+		pricing::routes(),
+		experiments::routes(),
+		invoices::routes(),
+	]
+	.into_iter()
+	.flatten()
+	.collect()
 }
 
 impl Default for Limits {

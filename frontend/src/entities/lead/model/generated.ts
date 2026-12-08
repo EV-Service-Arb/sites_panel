@@ -16,6 +16,7 @@ export const BOOKING_ACTIONS = {
   "booked": ["set", "done", "no_show", "canceled", "clear"],
   "canceled": ["set", "clear"],
   "done": [],
+  "held": ["set", "canceled", "clear"],
   "no_show": ["set", "clear"],
   "none": ["set"],
   "requested": ["set", "clear"],

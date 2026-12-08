@@ -11,6 +11,7 @@
 //! outside a transaction is atomic by itself and waits on `busy_timeout` the same way.
 
 pub mod bookings;
+pub mod calendars;
 pub mod events;
 pub mod experiments;
 pub mod google;

@@ -4,7 +4,7 @@
 
 use ev_lib::views::Views;
 use panel_core::ids::{LeadId, LocationId};
-use sa_auth::{Analysis, Work};
+use sa_auth::{Analysis, Jobs, Work};
 use sa_wire::ids::BrandId;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -29,6 +29,16 @@ pub(crate) enum View {
 	/// The brands' price lists; one brand's open.
 	#[view("/pricing", needs = Work::Read, key = 'r')]
 	Pricing { brand: Option<BrandId> },
+	/// The calendars: a week of one, its workers as lanes; an appointment open.
+	#[view("/calendar", needs = Work::Read, key = 'c')]
+	Calendar {
+		calendar: Option<i64>,
+		week: Option<jiff::civil::Date>,
+		lead: Option<(BrandId, LeadId)>,
+	},
+	/// A subcontracted worker's own appointments.
+	#[view("/jobs", needs = Jobs::Own, key = 'j')]
+	Jobs,
 	/// The invoices asked of banking, and a new one.
 	#[view("/invoices", needs = Work::Read, key = 'i')]
 	Invoices,
@@ -67,6 +77,12 @@ mod tests {
 				location: Some(LocationId::parse("royat").unwrap()),
 			},
 			View::Pricing { brand: None },
+			View::Calendar {
+				calendar: Some(3),
+				week: Some("2026-12-07".parse().unwrap()),
+				lead: None,
+			},
+			View::Jobs,
 			View::Invoices,
 			View::Overview {
 				period: Some(Period::Quarter),

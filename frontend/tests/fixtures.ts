@@ -1,6 +1,6 @@
 import type { Lead, LeadBooking } from "@/shared/api/schema";
 
-export const NO_BOOKING: LeadBooking = { status: "none", provider: null, start_at: null, end_at: null, external_ref: null, match: null, preferred_date: null, preferred_part: null };
+export const NO_BOOKING: LeadBooking = { status: "none", provider: null, start_at: null, end_at: null, external_ref: null, match: null, preferred_date: null, preferred_part: null, worker_id: null, hold_until: null };
 
 /** A lead as `GET /leads` answers one: a new one, nothing reached past its creation, `fields` over it. */
 export function lead(fields: Partial<Lead> = {}): Lead {

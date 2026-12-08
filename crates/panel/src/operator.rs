@@ -60,6 +60,12 @@ pub enum Conflict {
 	NoBooking,
 	#[error("only a booked slot is closed")]
 	NotBooked,
+	/// The lead's place is in no calendar: it has no workers.
+	#[error("the lead's place is in no calendar")]
+	NoCalendar,
+	/// The worker is not active in the place's calendar, or not free at the start.
+	#[error("the worker is not active in the calendar or not free then")]
+	WorkerUnavailable,
 	#[error("the booking is attached to this lead already")]
 	AlreadyAttached,
 }

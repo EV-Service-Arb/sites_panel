@@ -63,6 +63,9 @@ pub enum PlaceError {
 	/// Another place is already the landing of that GMB.
 	#[error("the GMB is linked to another place")]
 	GmbTaken,
+	/// `booking.default` is `native` for a place in no calendar.
+	#[error("booking.default native needs the place in a calendar")]
+	NativeWithoutCalendar,
 	#[error("invalid settings: {0:?}")]
 	Invalid(FieldErrors),
 	#[error(transparent)]
@@ -248,6 +251,9 @@ impl Panel {
 			Edit::Settings { to, kind, reverts } => {
 				if to == current.settings && current.updated_at.is_some() {
 					return Ok(current);
+				}
+				if crate::calendar::books_natively(&to) && crate::store::calendars::of_place(&mut tx, brand, slug.as_str()).await?.is_none() {
+					return Err(PlaceError::NativeWithoutCalendar);
 				}
 				(kind, to, reverts)
 			}

@@ -46,8 +46,16 @@ pub fn external_key(fact: &Fact) -> Option<(Provider, &str)> {
 
 /// The event's `booking_events` row, if it is a booking event. Idempotent.
 pub async fn insert_event_row(conn: &mut SqliteConnection, e: &Recorded) -> eyre::Result<()> {
+	let mut worker = None;
 	let (kind, provider, external_ref, status, start): (&str, Option<Provider>, Option<&str>, Option<&str>, Option<Timestamp>) = match &e.fact {
-		Fact::BookingRequested { provider, .. } => ("requested", Some(*provider), None, None, None),
+		Fact::BookingRequested { provider, start_at, .. } => ("requested", Some(*provider), None, None, *start_at),
+		Fact::BookingAssigned { worker_id, start_at, .. } => {
+			worker = Some(*worker_id);
+			// The panel gives a slot as `booking` only for its own calendar.
+			let provider = (e.source_kind == sa_auth::SourceKind::Booking).then_some(Provider::Native);
+			("assigned", provider, None, None, Some(*start_at))
+		}
+		Fact::BookingPaid { .. } => ("paid", Some(Provider::Native), None, None, None),
 		Fact::BookingCreated {
 			provider, external_ref, start_at, ..
 		} => ("created", Some(*provider), Some(external_ref), None, Some(*start_at)),
@@ -71,8 +79,8 @@ pub async fn insert_event_row(conn: &mut SqliteConnection, e: &Recorded) -> eyre
 		| Fact::ExperimentConfigured { .. } => return Ok(()),
 	};
 	sqlx::query(
-		"INSERT INTO booking_events (event_id, brand_id, kind, provider, external_ref, lead_id, status, start_at, occurred_at) \
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT (event_id) DO NOTHING",
+		"INSERT INTO booking_events (event_id, brand_id, kind, provider, external_ref, lead_id, status, start_at, occurred_at, worker_id) \
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) ON CONFLICT (event_id) DO NOTHING",
 	)
 	.bind(e.id.raw())
 	.bind(e.subject.brand_id.as_str())
@@ -83,6 +91,7 @@ pub async fn insert_event_row(conn: &mut SqliteConnection, e: &Recorded) -> eyre
 	.bind(status)
 	.bind(start.map(to_db))
 	.bind(to_db(e.occurred_at))
+	.bind(worker)
 	.execute(&mut *conn)
 	.await
 	.wrap_err("projecting a booking event")?;
@@ -314,7 +323,7 @@ pub async fn all_keys(conn: &mut SqliteConnection) -> eyre::Result<Vec<(BrandId,
 pub struct Told {
 	pub event_id: Uuid,
 	pub brand_id: String,
-	/// created | set | canceled | status_changed (canceled only).
+	/// created | set | assigned | canceled | status_changed (canceled only).
 	pub kind: String,
 	pub provider: Option<String>,
 	/// The lead it is about now: a provider's booking's current lead, else the event's.
@@ -324,21 +333,28 @@ pub struct Told {
 	pub moved: bool,
 	/// The operator who did it, for an operator's event.
 	pub by: Option<Uuid>,
+	/// The worker given the slot, for an assignment.
+	pub worker: Option<String>,
 }
 
 /// Bookings made, moved and canceled, journaled at or after `since`, not yet told of.
 pub async fn to_tell(conn: &mut SqliteConnection, since: Timestamp, limit: i64) -> eyre::Result<Vec<Told>> {
-	type R = (Uuid, String, String, Option<String>, Option<String>, Option<i64>, bool, Option<String>);
+	type R = (Uuid, String, String, Option<String>, Option<String>, Option<i64>, bool, Option<String>, Option<String>);
 	let rows: Vec<R> = sqlx::query_as(
-		"SELECT be.event_id, be.brand_id, be.kind, be.provider, COALESCE(bk.lead_id, be.lead_id), COALESCE(be.start_at, bk.start_at), \
-		 be.kind = 'created' AND EXISTS (SELECT 1 FROM booking_events p JOIN events pe ON pe.id = p.event_id \
+		"SELECT be.event_id, be.brand_id, be.kind, COALESCE(be.provider, l.booking_provider), COALESCE(bk.lead_id, be.lead_id), COALESCE(be.start_at, bk.start_at), \
+		 (be.kind = 'created' AND EXISTS (SELECT 1 FROM booking_events p JOIN events pe ON pe.id = p.event_id \
 		   WHERE p.brand_id = be.brand_id AND p.provider = be.provider AND p.external_ref = be.external_ref AND p.kind = 'created' \
-		   AND (p.occurred_at, pe.received_at, pe.id) < (be.occurred_at, e.received_at, e.id)), \
-		 CASE WHEN e.source_kind = 'panel' THEN e.source_id END \
+		   AND (p.occurred_at, pe.received_at, pe.id) < (be.occurred_at, e.received_at, e.id))) \
+		 OR (be.kind = 'assigned' AND EXISTS (SELECT 1 FROM booking_events p JOIN events pe ON pe.id = p.event_id \
+		   WHERE p.brand_id = be.brand_id AND p.lead_id = be.lead_id AND p.kind = 'assigned' \
+		   AND (p.occurred_at, pe.received_at, pe.id) < (be.occurred_at, e.received_at, e.id))), \
+		 CASE WHEN e.source_kind = 'panel' THEN e.source_id END, w.name \
 		 FROM booking_events be JOIN events e ON e.id = be.event_id \
 		 LEFT JOIN bookings bk ON bk.brand_id = be.brand_id AND bk.provider = be.provider AND bk.external_ref = be.external_ref \
+		 LEFT JOIN leads l ON l.brand_id = be.brand_id AND l.lead_id = be.lead_id \
+		 LEFT JOIN workers w ON w.id = be.worker_id \
 		 WHERE e.received_at >= $1 AND e.status = 'registered' \
-		 AND (be.kind IN ('created', 'set', 'canceled') OR (be.kind = 'status_changed' AND be.status = 'canceled')) \
+		 AND (be.kind IN ('created', 'set', 'assigned', 'canceled') OR (be.kind = 'status_changed' AND be.status = 'canceled')) \
 		 AND NOT EXISTS (SELECT 1 FROM fanout t WHERE t.rule = 'booked' AND t.event_id = be.event_id) \
 		 ORDER BY e.received_at, e.id LIMIT $2",
 	)
@@ -348,7 +364,7 @@ pub async fn to_tell(conn: &mut SqliteConnection, since: Timestamp, limit: i64) 
 	.await
 	.wrap_err("finding bookings to tell of")?;
 	rows.into_iter()
-		.map(|(event_id, brand_id, kind, provider, lead_id, start, moved, by)| {
+		.map(|(event_id, brand_id, kind, provider, lead_id, start, moved, by, worker)| {
 			Ok(Told {
 				event_id,
 				brand_id,
@@ -358,6 +374,7 @@ pub async fn to_tell(conn: &mut SqliteConnection, since: Timestamp, limit: i64) 
 				start_at: start.map(from_db).transpose()?,
 				moved,
 				by: by.and_then(|id| Uuid::parse_str(&id).ok()),
+				worker,
 			})
 		})
 		.collect()

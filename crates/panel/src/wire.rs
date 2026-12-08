@@ -41,6 +41,8 @@ pub const REGISTERED: &[(&str, u32, &str)] = &[
 	("contact.metrics", 1, "sa.v1.ContactMetricsV1"),
 	("experiment.metrics", 1, "sa.v1.ExperimentMetricsV1"),
 	("booking.requested", 1, "sa.v1.BookingRequestedV1"),
+	("booking.assigned", 1, "sa.v1.BookingAssignedV1"),
+	("booking.paid", 1, "sa.v1.BookingPaidV1"),
 	("booking.created", 1, "sa.v1.BookingCreatedV1"),
 	("booking.canceled", 1, "sa.v1.BookingCanceledV1"),
 	("booking.set", 1, "sa.v1.BookingSetV1"),
@@ -249,14 +251,16 @@ pub fn check(key: &TypeKey, kind: SourceKind, properties: &Value, subject: &Subj
 				// The site names its lead twice, in the subject and as its leadRef: they
 				// must be the one id, or the booking would join another lead than it says.
 				let date = p.preferred_date.as_deref().map(|d| day("properties.preferred_date", d)).transpose()?;
-				let (provider, preferred_date, preferred_part) = booking::requested(&p.lead_ref, &p.provider, date, p.preferred_part.as_deref())?;
+				let start = p.start_at.as_deref().map(|s| instant("properties.start_at", s)).transpose()?;
+				let r = booking::requested(&p.lead_ref, &p.provider, date, p.preferred_part.as_deref(), start)?;
 				if subject.lead_id.as_ref().map(|l| l.as_str()) != Some(p.lead_ref.as_str()) {
 					return Err(Invalid::new("properties.lead_ref is not subject.lead_id"));
 				}
 				Ok(Fact::BookingRequested {
-					provider,
-					preferred_date,
-					preferred_part,
+					provider: r.provider,
+					preferred_date: r.preferred_date,
+					preferred_part: r.preferred_part,
+					start_at: r.start_at,
 				})
 			})
 		}
@@ -285,8 +289,16 @@ pub fn check(key: &TypeKey, kind: SourceKind, properties: &Value, subject: &Subj
 			let (start_at, end_at) = Fact::slot(&p.start_at, p.end_at.as_deref())?;
 			Ok(Fact::BookingSet { start_at, end_at })
 		}),
-		("booking.status_changed", 1) =>
-			props::<v1::BookingStatusChangedV1>(key, properties).and_then(|p| Closed::parse(&p.status).map(Fact::BookingStatusChanged).map_err(|e| Invalid::new(format!("properties.{e}")))),
+		("booking.status_changed", 1) => props::<v1::BookingStatusChangedV1>(key, properties).and_then(|p| {
+			let closed = Closed::parse(&p.status).map_err(|e| Invalid::new(format!("properties.{e}")))?;
+			// The panel itself only lets a lapsed hold go.
+			if kind == SourceKind::Booking && closed != Closed::Canceled {
+				return Err(Invalid::new("a booking source only cancels"));
+			}
+			Ok(Fact::BookingStatusChanged(closed))
+		}),
+		("booking.assigned", 1) => props::<v1::BookingAssignedV1>(key, properties).and_then(|p| Fact::assigned(p.worker_id, &p.start_at, &p.end_at, p.hold_until.as_deref())),
+		("booking.paid", 1) => props::<v1::BookingPaidV1>(key, properties).and_then(|p| Fact::paid(&p.external_ref, p.amount_cents, &p.currency)),
 		("booking.cleared", 1) => props::<v1::BookingClearedV1>(key, properties).map(|_| Fact::BookingCleared),
 		("booking.attached", 1) => props::<v1::BookingAttachedV1>(key, properties).and_then(|p| {
 			let (provider, external_ref, _) = Fact::external(&p.provider, &p.external_ref, None)?;

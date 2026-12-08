@@ -118,13 +118,15 @@ pub enum Note {
 		currency: String,
 	},
 	/// A slot booked, moved or canceled. `lead` is `None` for a provider's booking no lead was
-	/// found for ("without a lead"); `slot` is already in the place's time.
+	/// found for ("without a lead"); `slot` is already in the place's time; `worker`, who it is
+	/// given to (our staff, not the customer: no PII).
 	Booking {
 		change: BookingChange,
 		brand: String,
 		lead: Option<LeadNote>,
 		slot: Option<String>,
 		provider: String,
+		worker: Option<String>,
 	},
 	InvoicePaid {
 		amount: String,
@@ -216,6 +218,7 @@ impl Note {
 				lead,
 				slot,
 				provider,
+				worker,
 			} => {
 				let head = match (change, ru) {
 					(BookingChange::Booked, true) => "Бронь",
@@ -236,6 +239,9 @@ impl Note {
 				match lead {
 					Some(lead) => lead_text(&mut out, &head, lead, locale),
 					None => out.push(&format!("{head}\n{brand}")),
+				}
+				if let Some(worker) = worker {
+					out.push(&format!("\n{} {}", if ru { "Исполнитель:" } else { "Worker:" }, one_line(worker, 80)));
 				}
 				out.push(&format!("\n{} {provider}", if ru { "Через:" } else { "Via:" }));
 			}
@@ -452,6 +458,7 @@ mod tests {
 			}),
 			slot: Some("2026-10-06 14:30 (Paris)".into()),
 			provider: "google_calendar".into(),
+			worker: None,
 		};
 		assert_eq!(
 			booked.text(Locale::Ru),
@@ -464,6 +471,7 @@ mod tests {
 			lead: None,
 			slot: None,
 			provider: "google_calendar".into(),
+			worker: None,
 		};
 		assert_eq!(orphan.text(Locale::En), "Booking canceled, no lead\nvifnet\nVia: google_calendar");
 	}

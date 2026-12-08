@@ -25,7 +25,7 @@ use panel::{
 };
 use panel_core::{
 	Invalid,
-	booking::{BookingMatch, BookingStatus, DayPart, Provider},
+	booking::{BookingMatch, BookingState, BookingStatus, DayPart, Provider},
 	fact::{self, ContactChannel, LeadChannel, LeadFlow, LeadSuspect, LostReason, ManualChannel, MessageRef, Messenger},
 	funnel::{MIN_SAMPLE, Share, Totals},
 	ids::{JobId, LeadId, LocationId},
@@ -67,6 +67,18 @@ pub enum Code {
 	GmbTaken,
 	/// A place's settings refused; `error` names each field and why.
 	InvalidSettings,
+	/// A calendar, a worker or a worker's week refused; `error` names each field and why.
+	InvalidCalendar,
+	/// A place's booking would default to `native` with the place in no calendar.
+	NativeWithoutCalendar,
+	/// A place is in another calendar.
+	PlaceTaken,
+	/// Another worker has that email.
+	EmailTaken,
+	/// The lead's place is in no calendar: it has no workers.
+	NoCalendar,
+	/// The worker is not active in the place's calendar, or not free at the start.
+	WorkerUnavailable,
 	/// A price list refused; `error` names its first problem by its path from the model's root.
 	InvalidPricing,
 	NoWonJob,
@@ -103,7 +115,7 @@ pub enum Code {
 #[derive(Clone, Copy, Debug, Deserialize, JsonSchema, Serialize, strum::IntoStaticStr)]
 #[serde(rename_all = "UPPERCASE")]
 #[strum(serialize_all = "UPPERCASE")]
-pub(crate) enum Currency {
+pub enum Currency {
 	Eur,
 	Usd,
 	Gbp,
@@ -143,10 +155,14 @@ impl ErrorCode for Code {
 		match self {
 			Self::BadRequest => StatusCode::BAD_REQUEST,
 			Self::NotFound => StatusCode::NOT_FOUND,
-			Self::InvalidSettings | Self::InvalidPricing => StatusCode::UNPROCESSABLE_ENTITY,
+			Self::InvalidSettings | Self::InvalidPricing | Self::InvalidCalendar | Self::NativeWithoutCalendar => StatusCode::UNPROCESSABLE_ENTITY,
 			Self::Stale
 			| Self::PlaceExists
 			| Self::GmbTaken
+			| Self::PlaceTaken
+			| Self::EmailTaken
+			| Self::NoCalendar
+			| Self::WorkerUnavailable
 			| Self::NoWonJob
 			| Self::IdempotencyKeyTaken
 			| Self::BookingDone
@@ -191,6 +207,8 @@ impl Refuses<ActionError> for Code {
 					Conflict::NoBooking => Self::NoBooking,
 					Conflict::NotBooked => Self::NotBooked,
 					Conflict::AlreadyAttached => Self::AlreadyAttached,
+					Conflict::NoCalendar => Self::NoCalendar,
+					Conflict::WorkerUnavailable => Self::WorkerUnavailable,
 				},
 				c.to_string(),
 			),
@@ -209,6 +227,9 @@ pub(crate) struct Caller {
 	/// Who acts: someone acting in their account, else they.
 	pub by: Actor,
 	pub by_email: String,
+	/// The account's own email, and whether its owner proved it: what binds a worker.
+	pub email: String,
+	pub email_verified: bool,
 }
 
 impl<S: Send + Sync> FromRequestParts<S> for Caller {
@@ -220,13 +241,15 @@ impl<S: Send + Sync> FromRequestParts<S> for Caller {
 		let user_id = id(&user.sub)?;
 		let (by, by_email) = match &user.actor {
 			Some(actor) => (id(&actor.sub)?, actor.email.clone()),
-			None => (user_id, user.email),
+			None => (user_id, user.email.clone()),
 		};
 		Ok(Self {
 			user_id,
 			permissions: user.permissions,
 			by: Actor(by),
 			by_email,
+			email: user.email,
+			email_verified: user.email_verified,
 		})
 	}
 }
@@ -440,7 +463,7 @@ struct LeadDto {
 /// A lead's booking, folded from its facts.
 #[derive(JsonSchema, Serialize)]
 #[schemars(rename = "LeadBooking")]
-struct LeadBookingDto {
+pub(crate) struct LeadBookingDto {
 	status: BookingStatus,
 	provider: Option<Provider>,
 	start_at: Option<Timestamp>,
@@ -452,6 +475,27 @@ struct LeadBookingDto {
 	/// The visitor's wish.
 	preferred_date: Option<Date>,
 	preferred_part: Option<DayPart>,
+	/// The worker of the place's calendar the slot is given to.
+	worker_id: Option<i64>,
+	/// While `held`: when the slot is let go unless its deposit is paid.
+	hold_until: Option<Timestamp>,
+}
+
+impl From<BookingState> for LeadBookingDto {
+	fn from(b: BookingState) -> Self {
+		Self {
+			status: b.status,
+			provider: b.provider,
+			start_at: b.start_at,
+			end_at: b.end_at,
+			external_ref: b.external_ref,
+			r#match: b.matched,
+			preferred_date: b.preferred_date,
+			preferred_part: b.preferred_part,
+			worker_id: b.worker,
+			hold_until: b.hold_until,
+		}
+	}
 }
 
 /// A lead's wait for its first contact: overdue after 30 minutes.
@@ -495,16 +539,7 @@ fn lead_dto(v: LeadView, now: Timestamp) -> LeadDto {
 		quoted_cents: r.quoted_cents,
 		pricing_valid_from: r.pricing_valid_from,
 		estimate_inputs: r.estimate_inputs,
-		booking: LeadBookingDto {
-			status: r.booking.status,
-			provider: r.booking.provider,
-			start_at: r.booking.start_at,
-			end_at: r.booking.end_at,
-			external_ref: r.booking.external_ref,
-			r#match: r.booking.matched,
-			preferred_date: r.booking.preferred_date,
-			preferred_part: r.booking.preferred_part,
-		},
+		booking: r.booking.into(),
 		last_event_at: r.last_event_at,
 	}
 }

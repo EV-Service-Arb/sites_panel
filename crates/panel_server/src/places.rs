@@ -69,7 +69,8 @@ pub fn internal() -> Router<Panel> {
 		.load_shed()
 		.layer(GlobalConcurrencyLimitLayer::with_semaphore(permits));
 	Router::new()
-		.route("/brands/{brand}/locations/{slug}", get(live).layer(places))
+		.route("/brands/{brand}/locations/{slug}", get(live).layer(places.clone()))
+		.route("/brands/{brand}/locations/{slug}/slots", get(crate::calendars::live).layer(places))
 		.route("/brands/{brand}/pricing", get(crate::pricing::live).layer(pricing.clone()))
 		.route("/brands/{brand}/experiments", get(crate::experiments::live).layer(experiments))
 }
@@ -97,6 +98,7 @@ impl Refuses<PlaceError> for Code {
 			PlaceError::NotFound => Refusal::new(Self::NotFound, "not found"),
 			PlaceError::Conflict => Refusal::new(Self::Stale, e.to_string()),
 			PlaceError::GmbTaken => Refusal::new(Self::GmbTaken, e.to_string()),
+			PlaceError::NativeWithoutCalendar => Refusal::new(Self::NativeWithoutCalendar, e.to_string()),
 			PlaceError::Invalid(fields) => invalid(&fields),
 			PlaceError::Internal(e) => Self::refusal(e),
 		}

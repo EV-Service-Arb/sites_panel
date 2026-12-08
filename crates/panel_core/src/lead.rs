@@ -63,6 +63,8 @@ impl Stage {
 			| Fact::ExperimentsDeclared(_)
 			| Fact::ExperimentConfigured { .. }
 			| Fact::BookingRequested { .. }
+			| Fact::BookingAssigned { .. }
+			| Fact::BookingPaid { .. }
 			| Fact::BookingCreated { .. }
 			| Fact::BookingCanceled { .. }
 			| Fact::BookingSet { .. }

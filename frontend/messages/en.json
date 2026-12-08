@@ -655,5 +655,13 @@
   "nav.pricing.description": "Prices per trade and city",
   "nav.invoices.description": "What each closed job billed",
   "nav.overview.description": "The funnel and speed to lead",
-  "nav.experiments.description": "A/B tests running on the sites"
+  "nav.experiments.description": "A/B tests running on the sites",
+  "nav.calendar": "Calendar",
+  "nav.calendar.description": "Each cluster's appointments, by worker",
+  "nav.jobs": "My jobs",
+  "nav.jobs.description": "The appointments given to you",
+  "nav.group.sa:sites:jobs:own": "Jobs",
+  "booking.status.held": "Held for its deposit",
+  "booking.provider.native": "Our calendar",
+  "state.soon": "This screen is on its way."
 }

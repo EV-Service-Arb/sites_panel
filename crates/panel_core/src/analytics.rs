@@ -87,7 +87,11 @@ pub fn capture_of(e: &Recorded) -> Option<Capture> {
 			provider,
 			preferred_date,
 			preferred_part,
+			start_at,
 		} => {
+			if let Some(start) = start_at {
+				p.insert("lead_time_hours", json!(lead_time_hours(*start, e.occurred_at)));
+			}
 			p.insert("provider", json!(provider.as_str()));
 			if let Some(d) = preferred_date {
 				p.insert("preferred_date", json!(d.to_string()));
@@ -126,6 +130,17 @@ pub fn capture_of(e: &Recorded) -> Option<Capture> {
 			"sa_booking_closed"
 		}
 		Fact::BookingCleared => "sa_booking_cleared",
+		// Who works it stays home: a worker is no visitor's property.
+		Fact::BookingAssigned { start_at, hold_until, .. } => {
+			p.insert("lead_time_hours", json!(lead_time_hours(*start_at, e.occurred_at)));
+			p.insert("held", json!(hold_until.is_some()));
+			"sa_booking_assigned"
+		}
+		Fact::BookingPaid { amount, .. } => {
+			p.insert("amount_cents", json!(amount.minor));
+			p.insert("currency", json!(amount.currency.as_str()));
+			"sa_booking_paid"
+		}
 		Fact::BookingAttached { provider, .. } => {
 			p.insert("provider", json!(provider.as_str()));
 			p.insert("match", json!(BookingMatch::Manual.as_str()));
@@ -298,6 +313,7 @@ mod tests {
 			provider: Provider::Manual,
 			preferred_date: Some("2026-10-09".parse().unwrap()),
 			preferred_part: Some(DayPart::Evening),
+			start_at: None,
 		}))
 		.unwrap();
 		assert_eq!(requested.event, "sa_booking_requested");

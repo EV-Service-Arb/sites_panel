@@ -655,5 +655,13 @@
   "nav.pricing.description": "Цены по услугам и городам",
   "nav.invoices.description": "Счета за закрытые заказы",
   "nav.overview.description": "Воронка и скорость ответа",
-  "nav.experiments.description": "A/B-тесты на сайтах"
+  "nav.experiments.description": "A/B-тесты на сайтах",
+  "nav.calendar": "Calendar",
+  "nav.calendar.description": "Each cluster's appointments, by worker",
+  "nav.jobs": "My jobs",
+  "nav.jobs.description": "The appointments given to you",
+  "nav.group.sa:sites:jobs:own": "Jobs",
+  "booking.status.held": "Held for its deposit",
+  "booking.provider.native": "Our calendar",
+  "state.soon": "This screen is on its way."
 }

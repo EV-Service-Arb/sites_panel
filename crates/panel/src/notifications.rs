@@ -188,8 +188,8 @@ impl Panel {
 		}
 		for t in store::bookings::to_tell(&mut conn, now - BOOKING_WINDOW, BATCH).await? {
 			let change = match (t.kind.as_str(), t.moved) {
-				("created", true) => BookingChange::Moved,
-				("created" | "set", _) => BookingChange::Booked,
+				("created" | "assigned", true) => BookingChange::Moved,
+				("created" | "set" | "assigned", _) => BookingChange::Booked,
 				_ => BookingChange::Canceled,
 			};
 			let lead = match &t.lead_id {
@@ -217,6 +217,7 @@ impl Panel {
 					lead: candidate.as_ref().map(|c| self.lead_note(c, pii)).transpose()?,
 					slot: slot.clone(),
 					provider: t.provider.clone().unwrap_or_else(|| "manual".to_owned()),
+					worker: t.worker.clone(),
 				})
 			};
 			let lead = candidate.as_ref().map(|c| (c.brand_id.as_str(), Some(c.lead_id.as_str())));

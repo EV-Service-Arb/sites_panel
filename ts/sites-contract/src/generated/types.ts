@@ -24,7 +24,7 @@ export type BookingPage = { url: string, };
 /**
  * Where a slot is booked.
  */
-export type BookingProvider = "manual" | "link" | "google_calendar" | "cal_com";
+export type BookingProvider = "manual" | "link" | "google_calendar" | "cal_com" | "native";
 /**
  * A day of the week, as the hours name it.
  */
@@ -105,6 +105,14 @@ landmark?: { [key in string]: string }, rating?: Rating, booking?: BookingConfig
  */
 reviewUrl?: string, };
 /**
+ * A deposit asked before a slot is booked: integer minor units of the currency.
+ */
+export type Prepay = { amount_cents: number, 
+/**
+ * ISO 4217.
+ */
+currency: string, };
+/**
  * An enum the visitor answers: bedrooms, a surface band, a zone, a frequency. Its kind says
  * what its options do, and when: every `add` first, then every `multiply`, then every
  * `discount`.
@@ -145,3 +153,23 @@ value: number, count: number,
  * An RFC 3339 instant, as sent.
  */
 fetchedAt: string, };
+/**
+ * A day's free starts, `HH:MM`, in order; none on a day past the horizon or all taken.
+ */
+export type SlotDay = { 
+/**
+ * `YYYY-MM-DD`.
+ */
+date: string, starts: Array<string>, };
+/**
+ * The free starts of a calendar's days, as a landing reads them.
+ */
+export type Slots = { 
+/**
+ * IANA: what `date` and `starts` are local to.
+ */
+time_zone: string, duration_minutes: number, 
+/**
+ * The deposit a slot waits for; null: booked at once.
+ */
+prepay: Prepay | null, days: Array<SlotDay>, };

@@ -6,6 +6,7 @@
 
 pub mod api;
 pub mod booking;
+pub mod calendars;
 pub mod capture;
 pub mod conductor;
 pub mod experiments;

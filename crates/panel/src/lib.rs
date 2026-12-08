@@ -12,12 +12,14 @@
 //! [`operator`] is what a signed-in user does and reads, as events through the same journal;
 //! [`notifications`] the notes the conductor's Telegram sends; [`capture`] what PostHog is told of the leads' lives, sent
 //! from an outbox; [`place`] the places' live settings the sites read and the panel edits;
-//! [`pricing`] the brands' price lists, the same; [`experiment`] the brands' experiments as
+//! [`pricing`] the brands' price lists, the same; [`calendar`] the calendars, their workers, the
+//! free starts the landings offer and who a `native` slot is given to; [`experiment`] the brands' experiments as
 //! configuration; [`booking`] the leads' bookings, the providers' seam and the matching of
 //! their bookings to leads; [`live`] the bus that tells the conductor's feed what changed,
 //! published here after each commit.
 
 pub mod booking;
+pub mod calendar;
 pub mod capture;
 pub mod experiment;
 pub mod invoices;
@@ -39,6 +41,7 @@ use eyre::WrapErr;
 use jiff::Timestamp;
 use panel_core::{
 	Invalid,
+	booking::Provider,
 	event::{Envelope, KeyGrant},
 	fact::{Fact, LeadChannel, LeadFlow, MessageRef},
 	ids::{LeadId, LocationId},
@@ -301,35 +304,43 @@ impl Panel {
 	/// decoded and judged exactly as a source's, with no signing key. `Err` inside: the
 	/// registry refuses it, and why.
 	async fn write_own(&self, raw: Value, now: Timestamp) -> eyre::Result<Result<(Outcome, Envelope), Invalid>> {
-		let incoming = match wire::decode(raw, now) {
-			Ok(i) => i,
+		let mut tx = self.store.begin_write().await?;
+		let written = self.write_own_in(&mut tx, raw, now).await?;
+		if let Ok((Outcome::Accepted { .. }, _)) = &written {
+			tx.commit().await.wrap_err("committing an event")?;
+		}
+		Ok(written)
+	}
+
+	/// [`Self::write_own`] inside a write transaction the caller holds, and commits when it is
+	/// accepted.
+	pub(crate) async fn write_own_in(&self, tx: &mut sqlx::SqliteConnection, raw: Value, now: Timestamp) -> eyre::Result<Result<(Outcome, Envelope), Invalid>> {
+		let (incoming, status, fact) = match own(raw, now) {
+			Ok(own) => own,
 			Err(e) => return Ok(Err(e)),
 		};
-		let env = &incoming.envelope;
-		let checked = wire::check(&env.type_key, env.source.kind, &incoming.properties, &env.subject);
-		let (status, _) = Status::of(&checked);
-		let fact = match checked {
-			Checked::Registered(fact) => fact,
-			Checked::Invalid(e) => return Ok(Err(e)),
-			Checked::Unregistered => eyre::bail!("the panel wrote an unregistered type {}", env.type_key),
-		};
-		let outcome = self.journal(&incoming, None, status, Some(fact), now).await?;
+		let outcome = self.journal_in(tx, &incoming, None, status, Some(fact), now).await?;
 		Ok(Ok((outcome, incoming.envelope)))
 	}
 
 	/// Journals one event and, when registered, projects it — in one transaction, so a
 	/// projection never runs ahead of the journal nor behind it.
 	async fn journal(&self, incoming: &Incoming, key_id: Option<&str>, status: Status, fact: Option<Fact>, now: Timestamp) -> eyre::Result<Outcome> {
-		let pii = match &incoming.pii {
-			Some(pii) => {
-				let plain = Zeroizing::new(serde_json::to_vec(pii).wrap_err("serializing PII")?);
-				Some((self.key.seal(&pii_aad(incoming.envelope.id.raw()), &plain)?, self.key.fingerprint()))
-			}
-			None => None,
-		};
 		// The write lock up front: a rebuild in progress is waited out, and so is another
 		// event of the same lead (see `store`).
 		let mut tx = self.store.begin_write().await?;
+		let outcome = self.journal_in(&mut tx, incoming, key_id, status, fact, now).await?;
+		// Anything else leaves nothing: dropping the transaction rolls back what it wrote.
+		if matches!(outcome, Outcome::Accepted { .. }) {
+			tx.commit().await.wrap_err("committing an event")?;
+		}
+		Ok(outcome)
+	}
+
+	/// [`Self::journal`] inside the caller's write transaction, which it commits only when the
+	/// answer is `Accepted`. A `native` request is given its worker here, under the same lock:
+	/// its `booking.assigned` journaled beside it, or the request refused.
+	async fn journal_in(&self, tx: &mut sqlx::SqliteConnection, incoming: &Incoming, key_id: Option<&str>, status: Status, fact: Option<Fact>, now: Timestamp) -> eyre::Result<Outcome> {
 		// A message naming its lead by ref alone is journaled under the lead the ref names now,
 		// found under the write lock so no newer lead slips in between: the journal keeps that
 		// lead id, so a rebuild — when newer leads may carry the same ref — does not look again.
@@ -339,7 +350,7 @@ impl Panel {
 		let named;
 		let incoming = match &fact {
 			Some(Fact::LeadMessaged { message_ref: Some(r), .. }) if incoming.envelope.subject.lead_id.is_none() => {
-				let Some(lead) = store::reads::lead_by_ref(&mut tx, &incoming.envelope.subject.brand_id, r).await? else {
+				let Some(lead) = store::reads::lead_by_ref(tx, &incoming.envelope.subject.brand_id, r).await? else {
 					return Ok(Outcome::Deferred(Invalid::new(UNKNOWN_REF)));
 				};
 				let mut resolved = incoming.clone();
@@ -356,7 +367,7 @@ impl Panel {
 			Some(Fact::LeadMessaged { .. }) => {
 				let env = &incoming.envelope;
 				if let Some(lead) = &env.subject.lead_id
-					&& !store::bookings::lead_exists(&mut tx, &env.subject.brand_id, lead).await?
+					&& !store::bookings::lead_exists(tx, &env.subject.brand_id, lead).await?
 				{
 					return Ok(Outcome::Deferred(Invalid::new(UNKNOWN_LEAD)));
 				}
@@ -364,8 +375,40 @@ impl Panel {
 			}
 			_ => incoming,
 		};
+		let native = match &fact {
+			Some(Fact::BookingRequested {
+				provider: Provider::Native,
+				start_at: Some(start),
+				..
+			}) => Some(*start),
+			_ => None,
+		};
+		let outcome = self.record_in(tx, incoming, key_id, status, fact, now).await?;
+		let (Outcome::Accepted { .. }, Some(start)) = (&outcome, native) else {
+			return Ok(outcome);
+		};
+		let raw = match self.native_assignment(tx, &incoming.envelope, start, now).await? {
+			Ok(raw) => raw,
+			Err(refused) => return Ok(refused),
+		};
+		let (assigned, status, fact) = own(raw, now).map_err(|e| eyre::eyre!("the panel's booking.assigned refused: {e}"))?;
+		match self.record_in(tx, &assigned, None, status, Some(fact), now).await? {
+			Outcome::Accepted { .. } => Ok(outcome),
+			other => eyre::bail!("the panel's booking.assigned for event {} was not journaled: {other:?}", incoming.envelope.id.raw()),
+		}
+	}
+
+	/// The journal's insert and, when registered, the projections and the PostHog outbox.
+	async fn record_in(&self, tx: &mut sqlx::SqliteConnection, incoming: &Incoming, key_id: Option<&str>, status: Status, fact: Option<Fact>, now: Timestamp) -> eyre::Result<Outcome> {
+		let pii = match &incoming.pii {
+			Some(pii) => {
+				let plain = Zeroizing::new(serde_json::to_vec(pii).wrap_err("serializing PII")?);
+				Some((self.key.seal(&pii_aad(incoming.envelope.id.raw()), &plain)?, self.key.fingerprint()))
+			}
+			None => None,
+		};
 		let inserted = events::insert(
-			&mut tx,
+			tx,
 			&NewEvent {
 				incoming,
 				key_id,
@@ -378,7 +421,6 @@ impl Panel {
 		.await?;
 		match inserted {
 			Inserted::New => {}
-			// Nothing was written; dropping the transaction rolls back nothing.
 			Inserted::Duplicate => return Ok(Outcome::Duplicate),
 			Inserted::Conflict => return Ok(Outcome::Rejected(Invalid::new("id already names a different event"))),
 		}
@@ -392,14 +434,13 @@ impl Panel {
 				subject: env.subject.clone(),
 				fact,
 			};
-			let applied = projections::apply(&mut tx, &recorded).await?;
+			let applied = projections::apply(tx, &recorded).await?;
 			// Here, in the journal's transaction, and nowhere else: the rebuild projects without
 			// passing here, so it never tells PostHog anything twice.
 			if self.capture {
-				queue_capture(&mut tx, &recorded, applied.as_ref(), now).await?;
+				queue_capture(tx, &recorded, applied.as_ref(), now).await?;
 			}
 		}
-		tx.commit().await.wrap_err("committing an event")?;
 		Ok(Outcome::Accepted {
 			unregistered: status == Status::Unregistered,
 		})
@@ -492,6 +533,19 @@ impl Panel {
 		}
 		tx.commit().await.wrap_err("committing the rebuild")?;
 		Ok(done)
+	}
+}
+
+/// An event the panel writes itself, decoded and judged: the registry must know its type.
+fn own(raw: Value, now: Timestamp) -> Result<(Incoming, Status, Fact), Invalid> {
+	let incoming = wire::decode(raw, now)?;
+	let env = &incoming.envelope;
+	let checked = wire::check(&env.type_key, env.source.kind, &incoming.properties, &env.subject);
+	let (status, _) = Status::of(&checked);
+	match checked {
+		Checked::Registered(fact) => Ok((incoming, status, fact)),
+		Checked::Invalid(e) => Err(e),
+		Checked::Unregistered => Err(Invalid::new(format!("the panel wrote an unregistered type {}", env.type_key))),
 	}
 }
 

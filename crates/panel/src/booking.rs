@@ -198,7 +198,8 @@ pub struct GoogleConsent {
 fn conflict(status: BookingStatus, action: OperatorAction) -> ActionError {
 	ActionError::Conflict(match (action, status) {
 		(OperatorAction::Clear, BookingStatus::None) => Conflict::NoBooking,
-		(OperatorAction::Set | OperatorAction::Clear, _) => Conflict::BookingDone,
+		(OperatorAction::Set | OperatorAction::Clear, _) | (OperatorAction::Assign, BookingStatus::Done) => Conflict::BookingDone,
+		(OperatorAction::Assign, _) => Conflict::NotBooked,
 		(OperatorAction::Close(_), _) => Conflict::NotBooked,
 	})
 }

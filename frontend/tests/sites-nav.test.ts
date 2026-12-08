@@ -14,19 +14,21 @@ const shape = (permissions: Permission[], current: ViewName | null = null) =>
 
 describe("the Sites dropdown", () => {
   it("has a section per permission its views need: Work, then Analysis with Overview", () => {
-    expect(shape(OPERATOR)).toEqual(["sa:sites:work:read: leads places pricing invoices", "sa:sites:analysis:read: overview experiments"]);
-    expect(shape(["sa:sites:work:read"])).toEqual(["sa:sites:work:read: leads places pricing invoices"]);
+    expect(shape(OPERATOR)).toEqual(["sa:sites:work:read: leads calendar places pricing invoices", "sa:sites:analysis:read: overview experiments"]);
+    expect(shape(["sa:sites:work:read"])).toEqual(["sa:sites:work:read: leads calendar places pricing invoices"]);
     expect(shape(["sa:sites:analysis:read", "sa:sites:work:pii:see"])).toEqual(["sa:sites:analysis:read: overview experiments"]);
     expect(shape(["sa:sites:work:leads:edit"])).toEqual([]);
+    expect(shape(["sa:sites:jobs:own"])).toEqual(["sa:sites:jobs:own: jobs"]);
   });
 
   it("links under the host's base with each view's key, and marks the screen that is open", () => {
     expect(sitesNav(t, OPERATOR, null)[0]?.items.map((i) => [i.href, i.key])).toEqual([
       ["/sites/leads", "l"],
+      ["/sites/calendar", "c"],
       ["/sites/places", "p"],
       ["/sites/pricing", "r"],
       ["/sites/invoices", "i"],
     ]);
-    expect(shape(OPERATOR, "experiments")).toEqual(["sa:sites:work:read: leads places pricing invoices", "sa:sites:analysis:read: overview experiments*"]);
+    expect(shape(OPERATOR, "experiments")).toEqual(["sa:sites:work:read: leads calendar places pricing invoices", "sa:sites:analysis:read: overview experiments*"]);
   });
 });

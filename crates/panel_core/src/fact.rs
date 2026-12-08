@@ -344,11 +344,25 @@ pub enum Fact {
 		patch: Patch,
 		by: String,
 	},
-	/// The site asked for a slot through `provider` (`booking.requested`).
+	/// The site asked for a slot through `provider` (`booking.requested`); `native`: this one.
 	BookingRequested {
 		provider: Provider,
 		preferred_date: Option<Date>,
 		preferred_part: Option<DayPart>,
+		start_at: Option<Timestamp>,
+	},
+	/// A worker given a lead's slot (`booking.assigned`): by the panel as it journaled a
+	/// `native` request, or by an operator. Held until paid when `hold_until` is set.
+	BookingAssigned {
+		worker_id: i64,
+		start_at: Timestamp,
+		end_at: Timestamp,
+		hold_until: Option<Timestamp>,
+	},
+	/// A held slot's deposit paid (`booking.paid`): the payment provider's id of it.
+	BookingPaid {
+		external_ref: String,
+		amount: Money,
 	},
 	/// A provider's booking, booked or moved (`booking.created`). `matched` is set exactly
 	/// when the subject names a lead.
@@ -391,6 +405,43 @@ impl Fact {
 			return Err(Invalid::new("properties.end_at is not after properties.start_at"));
 		}
 		Ok((start, end))
+	}
+
+	/// `booking.assigned`: a worker id, a slot that ends after it starts, and a hold that lapses
+	/// before the slot.
+	pub fn assigned(worker_id: i64, start: &str, end: &str, hold_until: Option<&str>) -> Result<Self, Invalid> {
+		if worker_id < 1 {
+			return Err(Invalid::new("properties.worker_id is not a worker's id"));
+		}
+		let (start_at, end_at) = Self::slot(start, Some(end))?;
+		let end_at = end_at.ok_or_else(|| Invalid::new("properties.end_at is required"))?;
+		let hold_until = hold_until.map(|h| instant("properties.hold_until", h)).transpose()?;
+		if hold_until.is_some_and(|h| h >= start_at) {
+			return Err(Invalid::new("properties.hold_until is not before properties.start_at"));
+		}
+		Ok(Self::BookingAssigned {
+			worker_id,
+			start_at,
+			end_at,
+			hold_until,
+		})
+	}
+
+	/// `booking.paid`: the payment's id in the provider's shape, and an amount above zero.
+	pub fn paid(external_ref: &str, amount: i64, currency: &str) -> Result<Self, Invalid> {
+		if !crate::booking::is_external_ref(external_ref) {
+			return Err(Invalid::new("properties.external_ref is not 1–1024 of [A-Za-z0-9._:-]"));
+		}
+		if amount < 1 {
+			return Err(Invalid::new("properties.amount_cents is not above zero"));
+		}
+		Ok(Self::BookingPaid {
+			external_ref: external_ref.to_owned(),
+			amount: Money {
+				minor: amount,
+				currency: Currency::parse("properties.currency", currency)?,
+			},
+		})
 	}
 
 	/// A provider's booking: an adapter's provider, and its id and revision in their shapes.
@@ -484,6 +535,8 @@ impl Fact {
 			| Self::CallAttempted
 			| Self::CallLogged { .. }
 			| Self::BookingRequested { .. }
+			| Self::BookingAssigned { .. }
+			| Self::BookingPaid { .. }
 			| Self::BookingSet { .. }
 			| Self::BookingStatusChanged(_)
 			| Self::BookingCleared

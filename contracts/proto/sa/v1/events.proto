@@ -298,7 +298,7 @@ message ExperimentMetricsV1 {
 
 // ── booking (FORM-VARIANTS-SPEC, "Booking providers contract") ──────────────────────────
 //
-// Provider: manual | link | google_calendar | cal_com, a closed vocabulary. Instants are
+// Provider: manual | link | google_calendar | cal_com | native, a closed vocabulary. Instants are
 // RFC 3339 strings with an offset ("2026-10-06T14:30:00+02:00").
 
 // booking.requested@1 — from a site (source.kind site), after the lead's lead.created: the
@@ -314,6 +314,30 @@ message BookingRequestedV1 {
   optional string preferred_date = 3;
   // morning | afternoon | evening; `manual` only.
   optional string preferred_part = 4;
+  // The slot taken on the page: required with `native`, and only there. On the calendar's grid,
+  // within its notice and horizon, checked as it arrives: else rejected `slot_off_grid: …`,
+  // `slot_out_of_range: …`, or `slot_taken: …` when no worker is free (not journaled).
+  optional string start_at = 5;
+}
+
+// booking.assigned@1 — a worker of the place's calendar is given the lead's slot, or the slot
+// moved: by the panel as it journals a `native` booking.requested (source.kind booking,
+// source.id native, in the same transaction), or by an operator (panel). subject.lead_id
+// required. `hold_until`: the slot waits for its deposit (booking.paid) until then.
+message BookingAssignedV1 {
+  int64 worker_id = 1;
+  string start_at = 2;
+  string end_at = 3;
+  optional string hold_until = 4;
+}
+
+// booking.paid@1 — a held slot's deposit is paid: source.kind booking, source.id the payment
+// provider. subject.lead_id required.
+message BookingPaidV1 {
+  // The payment provider's id of the payment, 1–1024 of [A-Za-z0-9._:-].
+  string external_ref = 1;
+  int64 amount_cents = 2;
+  string currency = 3;
 }
 
 // booking.created@1 — a provider says a slot is booked, or moved (the same external_ref with
@@ -351,7 +375,8 @@ message BookingSetV1 {
   optional string end_at = 2;
 }
 
-// booking.status_changed@1 — an operator closed a booked slot: done | no_show | canceled.
+// booking.status_changed@1 — an operator (or a worker) closed a booked slot: done | no_show |
+// canceled; or the panel (source.kind booking) canceled a held slot whose hold lapsed.
 message BookingStatusChangedV1 {
   string status = 1;
 }

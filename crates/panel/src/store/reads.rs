@@ -104,6 +104,7 @@ macro_rules! lead_select {
 		 l.flow, l.quoted_cents, l.pricing_valid_from, l.estimate_inputs, \
 		 l.booking_status, l.booking_provider, l.booking_start_at, l.booking_end_at, l.booking_external_ref, l.booking_match, \
 		 l.booking_preferred_date, l.booking_preferred_part, l.message_ref, l.messaged_at, l.messaged_channel, \
+		 l.booking_worker, l.booking_hold_until, \
 		 COALESCE(l.created_at, l.last_event_at) AS sort_at, \
 		 c.id AS creation_id, c.pii_sealed, c.data_key_fp \
 		 FROM leads l \
@@ -470,6 +471,46 @@ pub async fn stage_counts(conn: &mut SqliteConnection, brand: Option<&BrandId>, 
 	Ok((stages, overdue))
 }
 
+/// The leads of a calendar's places with a slot starting in `[from, to)`, any provider, the
+/// earliest first; with `selected`, of the places linked to one of those GMBs.
+pub async fn slotted(conn: &mut SqliteConnection, calendar: i64, from: Timestamp, to: Timestamp, selected: Option<&[i64]>) -> eyre::Result<Vec<LeadRow>> {
+	sqlx::query_as::<_, Row>(concat!(
+		lead_select!(),
+		"JOIN calendar_places cp ON cp.brand_id = l.brand_id AND cp.location_id = l.location_id \
+		 WHERE cp.calendar_id = $1 AND l.booking_start_at >= $2 AND l.booking_start_at < $3 AND ",
+		linked!("l.brand_id", "l.location_id", "$4"),
+		" ORDER BY l.booking_start_at, l.brand_id, l.lead_id"
+	))
+	.bind(calendar)
+	.bind(to_db(from))
+	.bind(to_db(to))
+	.bind(gmbs(selected))
+	.fetch_all(&mut *conn)
+	.await
+	.wrap_err("reading a calendar's appointments")?
+	.into_iter()
+	.map(LeadRow::try_from)
+	.collect()
+}
+
+/// The leads given to the worker `sub` signed in as, their slot starting in `[from, to)`.
+pub async fn jobs(conn: &mut SqliteConnection, sub: uuid::Uuid, from: Timestamp, to: Timestamp) -> eyre::Result<Vec<LeadRow>> {
+	sqlx::query_as::<_, Row>(concat!(
+		lead_select!(),
+		"JOIN workers w ON w.id = l.booking_worker WHERE w.sub = $1 AND l.booking_start_at >= $2 AND l.booking_start_at < $3 \
+		 ORDER BY l.booking_start_at, l.brand_id, l.lead_id"
+	))
+	.bind(sub)
+	.bind(to_db(from))
+	.bind(to_db(to))
+	.fetch_all(&mut *conn)
+	.await
+	.wrap_err("reading a worker's jobs")?
+	.into_iter()
+	.map(LeadRow::try_from)
+	.collect()
+}
+
 #[derive(sqlx::FromRow)]
 struct Row {
 	brand_id: String,
@@ -500,6 +541,8 @@ struct Row {
 	booking_match: Option<String>,
 	booking_preferred_date: Option<String>,
 	booking_preferred_part: Option<String>,
+	booking_worker: Option<i64>,
+	booking_hold_until: Option<i64>,
 	message_ref: Option<String>,
 	messaged_at: Option<i64>,
 	messaged_channel: Option<String>,
@@ -526,6 +569,8 @@ impl TryFrom<Row> for LeadRow {
 			matched: r.booking_match.as_deref().map(BookingMatch::parse).transpose().wrap_err_with(at)?,
 			preferred_date: r.booking_preferred_date.as_deref().map(super::day_from_db).transpose()?,
 			preferred_part: r.booking_preferred_part.as_deref().map(DayPart::parse).transpose().wrap_err_with(at)?,
+			worker: r.booking_worker,
+			hold_until: t(r.booking_hold_until)?,
 		};
 		let messaged = match (r.messaged_at, r.messaged_channel.as_deref()) {
 			(Some(at), Some(channel)) => Some((

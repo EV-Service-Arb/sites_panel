@@ -46,6 +46,83 @@
         ],
         "type": "object"
       },
+      "Appointment": {
+        "description": "A lead with a slot, as a calendar shows it.",
+        "properties": {
+          "booking": {
+            "$ref": "#/components/schemas/LeadBooking"
+          },
+          "brand": {
+            "type": "string"
+          },
+          "estimate_inputs": {
+            "additionalProperties": false,
+            "patternProperties": {
+              "^[a-z0-9_-]{1,40}$": {
+                "$ref": "#/components/schemas/InputId"
+              }
+            },
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "flow": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LeadFlow"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the customer chose on the landing."
+          },
+          "lead_id": {
+            "type": "string"
+          },
+          "location": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "pii": {
+            "description": "The customer's name, phone and need, for a caller holding `sa:sites:work:pii:see`."
+          },
+          "quoted_cents": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "brand",
+          "lead_id",
+          "location",
+          "booking",
+          "flow",
+          "quoted_cents",
+          "estimate_inputs"
+        ],
+        "type": "object"
+      },
+      "Appointments": {
+        "properties": {
+          "appointments": {
+            "items": {
+              "$ref": "#/components/schemas/Appointment"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "appointments"
+        ],
+        "type": "object"
+      },
       "Attendee": {
         "additionalProperties": false,
         "description": "What the provider gave of who booked.",
@@ -69,6 +146,28 @@
             ]
           }
         },
+        "type": "object"
+      },
+      "BookingAssign": {
+        "additionalProperties": false,
+        "properties": {
+          "start_at": {
+            "default": null,
+            "description": "Where the slot moves; absent: it stays where it is.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "worker_id": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "worker_id"
+        ],
         "type": "object"
       },
       "BookingAttach": {
@@ -197,14 +296,15 @@
         ]
       },
       "BookingStatus": {
-        "description": "Where a lead's booking stands.\n\n- `requested`: The site asked for a slot (`booking.requested`); nobody has one yet.",
+        "description": "Where a lead's booking stands.\n\n- `requested`: The site asked for a slot (`booking.requested`); nobody has one yet.\n- `held`: A `native` slot given to a worker, waiting for its deposit (`booking.paid`) until\n`hold_until`; freed when it lapses.",
         "enum": [
           "none",
           "booked",
           "canceled",
           "done",
           "no_show",
-          "requested"
+          "requested",
+          "held"
         ],
         "type": "string"
       },
@@ -215,6 +315,244 @@
         ],
         "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
         "type": "string"
+      },
+      "Calendar": {
+        "description": "A calendar: its places, how its slots are cut, and its workers.",
+        "properties": {
+          "brand": {
+            "$ref": "#/components/schemas/BrandId"
+          },
+          "can_edit": {
+            "description": "Whether the caller may change it.",
+            "type": "boolean"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "places": {
+            "description": "Its brand's places; a place is in one calendar at most.",
+            "items": {
+              "$ref": "#/components/schemas/LocationId"
+            },
+            "type": "array"
+          },
+          "settings": {
+            "$ref": "#/components/schemas/CalendarSettings"
+          },
+          "time_zone": {
+            "description": "IANA: what its workers' hours and its slots are local to.",
+            "type": "string"
+          },
+          "updated_at": {
+            "description": "What a change must name as `expected_updated_at`.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "updated_by": {
+            "type": "string"
+          },
+          "workers": {
+            "items": {
+              "$ref": "#/components/schemas/CalendarWorker"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "brand",
+          "name",
+          "time_zone",
+          "settings",
+          "places",
+          "workers",
+          "updated_at",
+          "updated_by",
+          "can_edit"
+        ],
+        "type": "object"
+      },
+      "CalendarChange": {
+        "description": "One change of a calendar.",
+        "properties": {
+          "after": true,
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "before": true,
+          "by": {
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "kind": {
+            "description": "create | set | delete: the calendar; member: one worker's standing in it.",
+            "type": "string"
+          },
+          "worker_id": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "at",
+          "kind",
+          "worker_id",
+          "by",
+          "before",
+          "after"
+        ],
+        "type": "object"
+      },
+      "CalendarDeleted": {
+        "properties": {
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "CalendarHistory": {
+        "properties": {
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/CalendarChange"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "changes"
+        ],
+        "type": "object"
+      },
+      "CalendarSettings": {
+        "additionalProperties": false,
+        "description": "How a calendar's slots are cut and offered. Every field is said: there is no default.",
+        "properties": {
+          "buffer_minutes": {
+            "description": "Kept free after each appointment.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "duration_minutes": {
+            "description": "One appointment.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "horizon_days": {
+            "description": "The days offered: today and the `horizon_days - 1` after it, local.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "notice_minutes": {
+            "description": "The soonest a start may be after now.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "prepay": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Prepay"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null: booked at once."
+          },
+          "step_minutes": {
+            "description": "Between two starts, from the local midnight.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "duration_minutes",
+          "step_minutes",
+          "buffer_minutes",
+          "notice_minutes",
+          "horizon_days",
+          "prepay"
+        ],
+        "type": "object"
+      },
+      "CalendarWorker": {
+        "description": "A worker's standing in a calendar.",
+        "properties": {
+          "active": {
+            "description": "Given slots.",
+            "type": "boolean"
+          },
+          "hours": {
+            "description": "Their week, in the calendar's time zone.",
+            "items": {
+              "$ref": "#/components/schemas/OpeningHours"
+            },
+            "type": "array"
+          },
+          "name": {
+            "type": "string"
+          },
+          "time_off": {
+            "items": {
+              "$ref": "#/components/schemas/TimeOff"
+            },
+            "type": "array"
+          },
+          "updated_at": {
+            "description": "What a change of it must name as `expected_updated_at`.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "worker_id": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "worker_id",
+          "name",
+          "hours",
+          "time_off",
+          "active",
+          "updated_at"
+        ],
+        "type": "object"
+      },
+      "Calendars": {
+        "properties": {
+          "calendars": {
+            "items": {
+              "$ref": "#/components/schemas/Calendar"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "calendars"
+        ],
+        "type": "object"
       },
       "CallAttempt": {
         "properties": {
@@ -300,6 +638,19 @@
         ],
         "type": "string"
       },
+      "DeleteCalendar": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_updated_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "expected_updated_at"
+        ],
+        "type": "object"
+      },
       "DiscountOption": {
         "description": "`discountBp` taken off the subtotal, in basis points: 1 000 is 10 % off.",
         "properties": {
@@ -348,6 +699,7 @@
           "bad_request",
           "booking_done",
           "consent_expired",
+          "email_taken",
           "forbidden",
           "gmb_taken",
           "google_refused",
@@ -355,6 +707,7 @@
           "idempotency_conflict",
           "idempotency_key_taken",
           "internal",
+          "invalid_calendar",
           "invalid_pricing",
           "invalid_settings",
           "invoice_not_open",
@@ -362,16 +715,20 @@
           "invoices_unavailable",
           "ledger_refused",
           "ledger_unavailable",
+          "native_without_calendar",
           "no_booking",
+          "no_calendar",
           "no_won_job",
           "not_booked",
           "not_found",
           "not_granted",
           "place_exists",
+          "place_taken",
           "scope_frozen",
           "stale",
           "too_large",
-          "unauthenticated"
+          "unauthenticated",
+          "worker_unavailable"
         ],
         "type": "string"
       },
@@ -984,6 +1341,103 @@
         ],
         "type": "object"
       },
+      "Job": {
+        "description": "A slot given to the caller.",
+        "properties": {
+          "booking": {
+            "$ref": "#/components/schemas/LeadBooking"
+          },
+          "brand": {
+            "type": "string"
+          },
+          "customer": {
+            "description": "The customer's name, phone, need and locality, as they left them."
+          },
+          "estimate_inputs": {
+            "additionalProperties": false,
+            "patternProperties": {
+              "^[a-z0-9_-]{1,40}$": {
+                "$ref": "#/components/schemas/InputId"
+              }
+            },
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "flow": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LeadFlow"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lead_id": {
+            "type": "string"
+          },
+          "location": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "quoted_cents": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "brand",
+          "lead_id",
+          "location",
+          "booking",
+          "flow",
+          "quoted_cents",
+          "estimate_inputs",
+          "customer"
+        ],
+        "type": "object"
+      },
+      "JobClosed": {
+        "description": "How a worker closes a slot.",
+        "enum": [
+          "done",
+          "no_show"
+        ],
+        "type": "string"
+      },
+      "JobStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/JobClosed"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "type": "object"
+      },
+      "Jobs": {
+        "properties": {
+          "jobs": {
+            "items": {
+              "$ref": "#/components/schemas/Job"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "jobs"
+        ],
+        "type": "object"
+      },
       "Journaled": {
         "description": "The event a write journaled.",
         "properties": {
@@ -1246,6 +1700,14 @@
               "null"
             ]
           },
+          "hold_until": {
+            "description": "While `held`: when the slot is let go unless its deposit is paid.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "match": {
             "anyOf": [
               {
@@ -1294,6 +1756,14 @@
           },
           "status": {
             "$ref": "#/components/schemas/BookingStatus"
+          },
+          "worker_id": {
+            "description": "The worker of the place's calendar the slot is given to.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
           }
         },
         "required": [
@@ -1304,7 +1774,9 @@
           "external_ref",
           "match",
           "preferred_date",
-          "preferred_part"
+          "preferred_part",
+          "worker_id",
+          "hold_until"
         ],
         "type": "object"
       },
@@ -1767,6 +2239,40 @@
           }
         ]
       },
+      "NewCalendar": {
+        "additionalProperties": false,
+        "properties": {
+          "brand": {
+            "$ref": "#/components/schemas/BrandId"
+          },
+          "name": {
+            "description": "One line, 1–80 characters.",
+            "type": "string"
+          },
+          "places": {
+            "description": "The brand's places, none in another calendar; registered if they were not.",
+            "items": {
+              "$ref": "#/components/schemas/LocationId"
+            },
+            "type": "array"
+          },
+          "settings": {
+            "$ref": "#/components/schemas/CalendarSettings"
+          },
+          "time_zone": {
+            "description": "IANA, e.g. `Europe/Paris`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "brand",
+          "name",
+          "time_zone",
+          "settings",
+          "places"
+        ],
+        "type": "object"
+      },
       "NewInvoice": {
         "additionalProperties": false,
         "properties": {
@@ -1816,6 +2322,30 @@
           "brand",
           "lead_id",
           "event_id"
+        ],
+        "type": "object"
+      },
+      "NewWorker": {
+        "additionalProperties": false,
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "phone": {
+            "default": null,
+            "description": "E.164.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "email"
         ],
         "type": "object"
       },
@@ -1901,6 +2431,7 @@
         "enum": [
           "sa:sites:analysis:experiments:edit",
           "sa:sites:analysis:read",
+          "sa:sites:jobs:own",
           "sa:sites:work:invoices:create",
           "sa:sites:work:leads:edit",
           "sa:sites:work:pii:see",
@@ -2159,6 +2690,25 @@
         },
         "required": [
           "places"
+        ],
+        "type": "object"
+      },
+      "Prepay": {
+        "additionalProperties": false,
+        "description": "A deposit asked before a slot is booked: integer minor units of the currency.",
+        "properties": {
+          "amount_cents": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "currency": {
+            "description": "ISO 4217.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "amount_cents",
+          "currency"
         ],
         "type": "object"
       },
@@ -2495,12 +3045,13 @@
         "type": "object"
       },
       "Provider": {
-        "description": "Where a slot is booked.\n\n- `manual`: No external page: the site promises a call, and an operator records the slot.\n- `link`: An external booking page on any https host; no adapter reads it back.\n- `google_calendar`: A Google Calendar appointment schedule; its bookings are pulled from the calendar.\n- `cal_com`: Cal.com, ours (`cal.evinvest.ltd`) or the hosted cloud.",
+        "description": "Where a slot is booked.\n\n- `manual`: No external page: the site promises a call, and an operator records the slot.\n- `link`: An external booking page on any https host; no adapter reads it back.\n- `google_calendar`: A Google Calendar appointment schedule; its bookings are pulled from the calendar.\n- `cal_com`: Cal.com, ours (`cal.evinvest.ltd`) or the hosted cloud.\n- `native`: Our own calendar (the place's): the visitor takes a slot on the page, and the panel\ngives it to a worker as it journals the request.",
         "enum": [
           "manual",
           "link",
           "google_calendar",
-          "cal_com"
+          "cal_com",
+          "native"
         ],
         "type": "string"
       },
@@ -2688,6 +3239,76 @@
         },
         "type": "object"
       },
+      "SetCalendar": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_updated_at": {
+            "description": "The `updated_at` read.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "places": {
+            "items": {
+              "$ref": "#/components/schemas/LocationId"
+            },
+            "type": "array"
+          },
+          "settings": {
+            "$ref": "#/components/schemas/CalendarSettings"
+          },
+          "time_zone": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "time_zone",
+          "settings",
+          "places",
+          "expected_updated_at"
+        ],
+        "type": "object"
+      },
+      "SetCalendarWorker": {
+        "additionalProperties": false,
+        "properties": {
+          "active": {
+            "type": "boolean"
+          },
+          "expected_updated_at": {
+            "default": null,
+            "description": "The `updated_at` read; null (or absent) for a worker not in the calendar yet.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "hours": {
+            "description": "Their week, in the calendar's time zone, by the places' hours' rule.",
+            "items": {
+              "$ref": "#/components/schemas/OpeningHours"
+            },
+            "type": "array"
+          },
+          "time_off": {
+            "description": "At most 100 spans, each ending after it starts.",
+            "items": {
+              "$ref": "#/components/schemas/TimeOff"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "hours",
+          "time_off",
+          "active"
+        ],
+        "type": "object"
+      },
       "SetLocales": {
         "additionalProperties": false,
         "properties": {
@@ -2748,6 +3369,35 @@
         },
         "required": [
           "model"
+        ],
+        "type": "object"
+      },
+      "SetWorker": {
+        "additionalProperties": false,
+        "properties": {
+          "email": {
+            "description": "Another email than theirs unbinds them, for whoever signs in with it.",
+            "type": "string"
+          },
+          "expected_updated_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "phone": {
+            "default": null,
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "email",
+          "expected_updated_at"
         ],
         "type": "object"
       },
@@ -2950,12 +3600,86 @@
         ],
         "type": "string"
       },
+      "TimeOff": {
+        "additionalProperties": false,
+        "description": "A span a worker does not work, as instants: a time zone's days are the screen's to draw.",
+        "properties": {
+          "from": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "to": {
+            "description": "After `from`.",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "to"
+        ],
+        "type": "object"
+      },
       "Variant": {
         "examples": [
           "control"
         ],
         "pattern": "^[a-z0-9_-]{1,32}$",
         "type": "string"
+      },
+      "Worker": {
+        "description": "A subcontracted worker.",
+        "properties": {
+          "email": {
+            "description": "Lowercase: the first user to sign in with it verified is them.",
+            "type": "string"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "phone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "signed_in": {
+            "description": "Whether they signed in yet.",
+            "type": "boolean"
+          },
+          "updated_at": {
+            "description": "What a change must name as `expected_updated_at`.",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "email",
+          "phone",
+          "signed_in",
+          "updated_at"
+        ],
+        "type": "object"
+      },
+      "Workers": {
+        "properties": {
+          "workers": {
+            "items": {
+              "$ref": "#/components/schemas/Worker"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "workers"
+        ],
+        "type": "object"
       }
     }
   },
@@ -3062,7 +3786,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_won_job`, `not_booked`, `place_exists`, `scope_frozen`, `stale`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable`"
           },
           "422": {
             "content": {
@@ -3072,7 +3796,7 @@
                 }
               }
             },
-            "description": "`invalid_pricing`, `invalid_settings`"
+            "description": "`invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar`"
           },
           "500": {
             "content": {
@@ -3104,6 +3828,7 @@
           "bad_request": 400,
           "booking_done": 409,
           "consent_expired": 409,
+          "email_taken": 409,
           "forbidden": 403,
           "gmb_taken": 409,
           "google_refused": 409,
@@ -3111,6 +3836,7 @@
           "idempotency_conflict": 409,
           "idempotency_key_taken": 409,
           "internal": 500,
+          "invalid_calendar": 422,
           "invalid_pricing": 422,
           "invalid_settings": 422,
           "invoice_not_open": 409,
@@ -3118,15 +3844,19 @@
           "invoices_unavailable": 503,
           "ledger_refused": 409,
           "ledger_unavailable": 503,
+          "native_without_calendar": 422,
           "no_booking": 409,
+          "no_calendar": 409,
           "no_won_job": 409,
           "not_booked": 409,
           "not_found": 404,
           "not_granted": 503,
           "place_exists": 409,
+          "place_taken": 409,
           "scope_frozen": 409,
           "stale": 409,
-          "unauthenticated": 401
+          "unauthenticated": 401,
+          "worker_unavailable": 409
         },
         "x-permission": "sa:sites:work:places:edit"
       }
@@ -3214,7 +3944,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_won_job`, `not_booked`, `place_exists`, `scope_frozen`, `stale`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable`"
           },
           "413": {
             "content": {
@@ -3234,7 +3964,7 @@
                 }
               }
             },
-            "description": "`invalid_pricing`, `invalid_settings`"
+            "description": "`invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar`"
           },
           "500": {
             "content": {
@@ -3266,6 +3996,7 @@
           "bad_request": 400,
           "booking_done": 409,
           "consent_expired": 409,
+          "email_taken": 409,
           "forbidden": 403,
           "gmb_taken": 409,
           "google_refused": 409,
@@ -3273,6 +4004,7 @@
           "idempotency_conflict": 409,
           "idempotency_key_taken": 409,
           "internal": 500,
+          "invalid_calendar": 422,
           "invalid_pricing": 422,
           "invalid_settings": 422,
           "invoice_not_open": 409,
@@ -3280,16 +4012,20 @@
           "invoices_unavailable": 503,
           "ledger_refused": 409,
           "ledger_unavailable": 503,
+          "native_without_calendar": 422,
           "no_booking": 409,
+          "no_calendar": 409,
           "no_won_job": 409,
           "not_booked": 409,
           "not_found": 404,
           "not_granted": 503,
           "place_exists": 409,
+          "place_taken": 409,
           "scope_frozen": 409,
           "stale": 409,
           "too_large": 413,
-          "unauthenticated": 401
+          "unauthenticated": 401,
+          "worker_unavailable": 409
         },
         "x-permission": "sa:sites:work:places:edit"
       }
@@ -3388,7 +4124,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_won_job`, `not_booked`, `place_exists`, `scope_frozen`, `stale`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable`"
           },
           "422": {
             "content": {
@@ -3398,7 +4134,7 @@
                 }
               }
             },
-            "description": "`invalid_pricing`, `invalid_settings`"
+            "description": "`invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar`"
           },
           "500": {
             "content": {
@@ -3430,6 +4166,7 @@
           "bad_request": 400,
           "booking_done": 409,
           "consent_expired": 409,
+          "email_taken": 409,
           "forbidden": 403,
           "gmb_taken": 409,
           "google_refused": 409,
@@ -3437,6 +4174,7 @@
           "idempotency_conflict": 409,
           "idempotency_key_taken": 409,
           "internal": 500,
+          "invalid_calendar": 422,
           "invalid_pricing": 422,
           "invalid_settings": 422,
           "invoice_not_open": 409,
@@ -3444,15 +4182,19 @@
           "invoices_unavailable": 503,
           "ledger_refused": 409,
           "ledger_unavailable": 503,
+          "native_without_calendar": 422,
           "no_booking": 409,
+          "no_calendar": 409,
           "no_won_job": 409,
           "not_booked": 409,
           "not_found": 404,
           "not_granted": 503,
           "place_exists": 409,
+          "place_taken": 409,
           "scope_frozen": 409,
           "stale": 409,
-          "unauthenticated": 401
+          "unauthenticated": 401,
+          "worker_unavailable": 409
         },
         "x-permission": "sa:sites:work:read"
       }
@@ -3542,7 +4284,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_won_job`, `not_booked`, `place_exists`, `scope_frozen`, `stale`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable`"
           },
           "413": {
             "content": {
@@ -3562,7 +4304,7 @@
                 }
               }
             },
-            "description": "`invalid_pricing`, `invalid_settings`"
+            "description": "`invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar`"
           },
           "500": {
             "content": {
@@ -3594,6 +4336,7 @@
           "bad_request": 400,
           "booking_done": 409,
           "consent_expired": 409,
+          "email_taken": 409,
           "forbidden": 403,
           "gmb_taken": 409,
           "google_refused": 409,
@@ -3601,6 +4344,7 @@
           "idempotency_conflict": 409,
           "idempotency_key_taken": 409,
           "internal": 500,
+          "invalid_calendar": 422,
           "invalid_pricing": 422,
           "invalid_settings": 422,
           "invoice_not_open": 409,
@@ -3608,18 +4352,1334 @@
           "invoices_unavailable": 503,
           "ledger_refused": 409,
           "ledger_unavailable": 503,
+          "native_without_calendar": 422,
           "no_booking": 409,
+          "no_calendar": 409,
           "no_won_job": 409,
           "not_booked": 409,
           "not_found": 404,
           "not_granted": 503,
           "place_exists": 409,
+          "place_taken": 409,
           "scope_frozen": 409,
           "stale": 409,
           "too_large": 413,
-          "unauthenticated": 401
+          "unauthenticated": 401,
+          "worker_unavailable": 409
         },
         "x-permission": "sa:sites:work:leads:edit"
+      }
+    },
+    "/calendars": {
+      "get": {
+        "operationId": "list_calendars",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "gmb",
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/Gmbs"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "style": "form"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Calendars"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`bad_request`"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`unauthenticated`"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`forbidden`"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`not_found`"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable`"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar`"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`internal`"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted`"
+          }
+        },
+        "summary": "The calendars; with `gmb`, those holding a place linked to one of them.",
+        "tags": [
+          "calendars"
+        ],
+        "x-errors": {
+          "already_attached": 409,
+          "bad_request": 400,
+          "booking_done": 409,
+          "consent_expired": 409,
+          "email_taken": 409,
+          "forbidden": 403,
+          "gmb_taken": 409,
+          "google_refused": 409,
+          "google_unavailable": 503,
+          "idempotency_conflict": 409,
+          "idempotency_key_taken": 409,
+          "internal": 500,
+          "invalid_calendar": 422,
+          "invalid_pricing": 422,
+          "invalid_settings": 422,
+          "invoice_not_open": 409,
+          "invoice_processing": 409,
+          "invoices_unavailable": 503,
+          "ledger_refused": 409,
+          "ledger_unavailable": 503,
+          "native_without_calendar": 422,
+          "no_booking": 409,
+          "no_calendar": 409,
+          "no_won_job": 409,
+          "not_booked": 409,
+          "not_found": 404,
+          "not_granted": 503,
+          "place_exists": 409,
+          "place_taken": 409,
+          "scope_frozen": 409,
+          "stale": 409,
+          "unauthenticated": 401,
+          "worker_unavailable": 409
+        },
+        "x-permission": "sa:sites:work:read"
+      },
+      "post": {
+        "description": "422 `invalid_calendar` naming every refused field; 409 `place_taken` for a place in another\ncalendar.",
+        "operationId": "create_calendar",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewCalendar"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Calendar"
+                }
+              }
+            },
+            "description": "A calendar: its places, how its slots are cut, and its workers."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`bad_request`"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`unauthenticated`"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`forbidden`"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`not_found`"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable`"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`too_large`"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar`"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`internal`"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted`"
+          }
+        },
+        "summary": "A brand's new calendar. Every setting is said: there is no default.",
+        "tags": [
+          "calendars"
+        ],
+        "x-errors": {
+          "already_attached": 409,
+          "bad_request": 400,
+          "booking_done": 409,
+          "consent_expired": 409,
+          "email_taken": 409,
+          "forbidden": 403,
+          "gmb_taken": 409,
+          "google_refused": 409,
+          "google_unavailable": 503,
+          "idempotency_conflict": 409,
+          "idempotency_key_taken": 409,
+          "internal": 500,
+          "invalid_calendar": 422,
+          "invalid_pricing": 422,
+          "invalid_settings": 422,
+          "invoice_not_open": 409,
+          "invoice_processing": 409,
+          "invoices_unavailable": 503,
+          "ledger_refused": 409,
+          "ledger_unavailable": 503,
+          "native_without_calendar": 422,
+          "no_booking": 409,
+          "no_calendar": 409,
+          "no_won_job": 409,
+          "not_booked": 409,
+          "not_found": 404,
+          "not_granted": 503,
+          "place_exists": 409,
+          "place_taken": 409,
+          "scope_frozen": 409,
+          "stale": 409,
+          "too_large": 413,
+          "unauthenticated": 401,
+          "worker_unavailable": 409
+        },
+        "x-permission": "sa:sites:work:places:edit"
+      }
+    },
+    "/calendars/{id}": {
+      "delete": {
+        "description": "409 `stale`; 422 `native_without_calendar` while one of its places books natively.",
+        "operationId": "delete_calendar",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "style": "simple"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeleteCalendar"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalendarDeleted"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`bad_request`"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`unauthenticated`"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`forbidden`"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`not_found`"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable`"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`too_large`"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar`"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`internal`"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted`"
+          }
+        },
+        "summary": "Deletes a calendar: gone from every read, its places free; its history stays.",
+        "tags": [
+          "calendars"
+        ],
+        "x-errors": {
+          "already_attached": 409,
+          "bad_request": 400,
+          "booking_done": 409,
+          "consent_expired": 409,
+          "email_taken": 409,
+          "forbidden": 403,
+          "gmb_taken": 409,
+          "google_refused": 409,
+          "google_unavailable": 503,
+          "idempotency_conflict": 409,
+          "idempotency_key_taken": 409,
+          "internal": 500,
+          "invalid_calendar": 422,
+          "invalid_pricing": 422,
+          "invalid_settings": 422,
+          "invoice_not_open": 409,
+          "invoice_processing": 409,
+          "invoices_unavailable": 503,
+          "ledger_refused": 409,
+          "ledger_unavailable": 503,
+          "native_without_calendar": 422,
+          "no_booking": 409,
+          "no_calendar": 409,
+          "no_won_job": 409,
+          "not_booked": 409,
+          "not_found": 404,
+          "not_granted": 503,
+          "place_exists": 409,
+          "place_taken": 409,
+          "scope_frozen": 409,
+          "stale": 409,
+          "too_large": 413,
+          "unauthenticated": 401,
+          "worker_unavailable": 409
+        },
+        "x-permission": "sa:sites:work:places:edit"
+      },
+      "get": {
+        "operationId": "get_calendar",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "style": "simple"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Calendar"
+                }
+              }
+            },
+            "description": "A calendar: its places, how its slots are cut, and its workers."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`bad_request`"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`unauthenticated`"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`forbidden`"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`not_found`"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable`"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar`"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`internal`"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted`"
+          }
+        },
+        "summary": "A calendar and its workers.",
+        "tags": [
+          "calendars"
+        ],
+        "x-errors": {
+          "already_attached": 409,
+          "bad_request": 400,
+          "booking_done": 409,
+          "consent_expired": 409,
+          "email_taken": 409,
+          "forbidden": 403,
+          "gmb_taken": 409,
+          "google_refused": 409,
+          "google_unavailable": 503,
+          "idempotency_conflict": 409,
+          "idempotency_key_taken": 409,
+          "internal": 500,
+          "invalid_calendar": 422,
+          "invalid_pricing": 422,
+          "invalid_settings": 422,
+          "invoice_not_open": 409,
+          "invoice_processing": 409,
+          "invoices_unavailable": 503,
+          "ledger_refused": 409,
+          "ledger_unavailable": 503,
+          "native_without_calendar": 422,
+          "no_booking": 409,
+          "no_calendar": 409,
+          "no_won_job": 409,
+          "not_booked": 409,
+          "not_found": 404,
+          "not_granted": 503,
+          "place_exists": 409,
+          "place_taken": 409,
+          "scope_frozen": 409,
+          "stale": 409,
+          "unauthenticated": 401,
+          "worker_unavailable": 409
+        },
+        "x-permission": "sa:sites:work:read"
+      },
+      "put": {
+        "description": "409 `stale` when `expected_updated_at` is not what it stands at; 409 `place_taken`; 422\n`invalid_calendar`; 422 `native_without_calendar` when a place leaving it books natively.",
+        "operationId": "set_calendar",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "style": "simple"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetCalendar"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Calendar"
+                }
+              }
+            },
+            "description": "A calendar: its places, how its slots are cut, and its workers."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`bad_request`"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`unauthenticated`"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`forbidden`"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`not_found`"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable`"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`too_large`"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar`"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`internal`"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted`"
+          }
+        },
+        "summary": "Replaces a calendar whole: name, time zone, settings, places.",
+        "tags": [
+          "calendars"
+        ],
+        "x-errors": {
+          "already_attached": 409,
+          "bad_request": 400,
+          "booking_done": 409,
+          "consent_expired": 409,
+          "email_taken": 409,
+          "forbidden": 403,
+          "gmb_taken": 409,
+          "google_refused": 409,
+          "google_unavailable": 503,
+          "idempotency_conflict": 409,
+          "idempotency_key_taken": 409,
+          "internal": 500,
+          "invalid_calendar": 422,
+          "invalid_pricing": 422,
+          "invalid_settings": 422,
+          "invoice_not_open": 409,
+          "invoice_processing": 409,
+          "invoices_unavailable": 503,
+          "ledger_refused": 409,
+          "ledger_unavailable": 503,
+          "native_without_calendar": 422,
+          "no_booking": 409,
+          "no_calendar": 409,
+          "no_won_job": 409,
+          "not_booked": 409,
+          "not_found": 404,
+          "not_granted": 503,
+          "place_exists": 409,
+          "place_taken": 409,
+          "scope_frozen": 409,
+          "stale": 409,
+          "too_large": 413,
+          "unauthenticated": 401,
+          "worker_unavailable": 409
+        },
+        "x-permission": "sa:sites:work:places:edit"
+      }
+    },
+    "/calendars/{id}/appointments": {
+      "get": {
+        "operationId": "appointments",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "style": "simple"
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "required": true,
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            },
+            "style": "form"
+          },
+          {
+            "in": "query",
+            "name": "gmb",
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/Gmbs"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "style": "form"
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": true,
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            },
+            "style": "form"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Appointments"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`bad_request`"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`unauthenticated`"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`forbidden`"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`not_found`"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable`"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar`"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`internal`"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted`"
+          }
+        },
+        "summary": "Every lead of the calendar's places with a slot starting in `[from, to)`, any provider, the earliest first, with its worker; `gmb` narrows to the places linked to those GMBs.",
+        "tags": [
+          "calendars"
+        ],
+        "x-errors": {
+          "already_attached": 409,
+          "bad_request": 400,
+          "booking_done": 409,
+          "consent_expired": 409,
+          "email_taken": 409,
+          "forbidden": 403,
+          "gmb_taken": 409,
+          "google_refused": 409,
+          "google_unavailable": 503,
+          "idempotency_conflict": 409,
+          "idempotency_key_taken": 409,
+          "internal": 500,
+          "invalid_calendar": 422,
+          "invalid_pricing": 422,
+          "invalid_settings": 422,
+          "invoice_not_open": 409,
+          "invoice_processing": 409,
+          "invoices_unavailable": 503,
+          "ledger_refused": 409,
+          "ledger_unavailable": 503,
+          "native_without_calendar": 422,
+          "no_booking": 409,
+          "no_calendar": 409,
+          "no_won_job": 409,
+          "not_booked": 409,
+          "not_found": 404,
+          "not_granted": 503,
+          "place_exists": 409,
+          "place_taken": 409,
+          "scope_frozen": 409,
+          "stale": 409,
+          "unauthenticated": 401,
+          "worker_unavailable": 409
+        },
+        "x-permission": "sa:sites:work:read"
+      }
+    },
+    "/calendars/{id}/history": {
+      "get": {
+        "operationId": "calendar_history",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "style": "simple"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalendarHistory"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`bad_request`"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`unauthenticated`"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`forbidden`"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`not_found`"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable`"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar`"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`internal`"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted`"
+          }
+        },
+        "summary": "A calendar's changes, the latest first; a deleted calendar's too.",
+        "tags": [
+          "calendars"
+        ],
+        "x-errors": {
+          "already_attached": 409,
+          "bad_request": 400,
+          "booking_done": 409,
+          "consent_expired": 409,
+          "email_taken": 409,
+          "forbidden": 403,
+          "gmb_taken": 409,
+          "google_refused": 409,
+          "google_unavailable": 503,
+          "idempotency_conflict": 409,
+          "idempotency_key_taken": 409,
+          "internal": 500,
+          "invalid_calendar": 422,
+          "invalid_pricing": 422,
+          "invalid_settings": 422,
+          "invoice_not_open": 409,
+          "invoice_processing": 409,
+          "invoices_unavailable": 503,
+          "ledger_refused": 409,
+          "ledger_unavailable": 503,
+          "native_without_calendar": 422,
+          "no_booking": 409,
+          "no_calendar": 409,
+          "no_won_job": 409,
+          "not_booked": 409,
+          "not_found": 404,
+          "not_granted": 503,
+          "place_exists": 409,
+          "place_taken": 409,
+          "scope_frozen": 409,
+          "stale": 409,
+          "unauthenticated": 401,
+          "worker_unavailable": 409
+        },
+        "x-permission": "sa:sites:work:read"
+      }
+    },
+    "/calendars/{id}/workers/{worker}": {
+      "put": {
+        "description": "404 for a calendar or worker not there; 409 `stale`; 422 `invalid_calendar` naming each\nrefused field (`hours[0].opens`, `time_off[1].to`).",
+        "operationId": "set_member",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "style": "simple"
+          },
+          {
+            "in": "path",
+            "name": "worker",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "style": "simple"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetCalendarWorker"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Calendar"
+                }
+              }
+            },
+            "description": "A calendar: its places, how its slots are cut, and its workers."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`bad_request`"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`unauthenticated`"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`forbidden`"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`not_found`"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable`"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`too_large`"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar`"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`internal`"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted`"
+          }
+        },
+        "summary": "A worker's week, time off and standing in a calendar, replaced whole (added when new).",
+        "tags": [
+          "calendars"
+        ],
+        "x-errors": {
+          "already_attached": 409,
+          "bad_request": 400,
+          "booking_done": 409,
+          "consent_expired": 409,
+          "email_taken": 409,
+          "forbidden": 403,
+          "gmb_taken": 409,
+          "google_refused": 409,
+          "google_unavailable": 503,
+          "idempotency_conflict": 409,
+          "idempotency_key_taken": 409,
+          "internal": 500,
+          "invalid_calendar": 422,
+          "invalid_pricing": 422,
+          "invalid_settings": 422,
+          "invoice_not_open": 409,
+          "invoice_processing": 409,
+          "invoices_unavailable": 503,
+          "ledger_refused": 409,
+          "ledger_unavailable": 503,
+          "native_without_calendar": 422,
+          "no_booking": 409,
+          "no_calendar": 409,
+          "no_won_job": 409,
+          "not_booked": 409,
+          "not_found": 404,
+          "not_granted": 503,
+          "place_exists": 409,
+          "place_taken": 409,
+          "scope_frozen": 409,
+          "stale": 409,
+          "too_large": 413,
+          "unauthenticated": 401,
+          "worker_unavailable": 409
+        },
+        "x-permission": "sa:sites:work:places:edit"
       }
     },
     "/experiments": {
@@ -3703,7 +5763,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_won_job`, `not_booked`, `place_exists`, `scope_frozen`, `stale`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable`"
           },
           "422": {
             "content": {
@@ -3713,7 +5773,7 @@
                 }
               }
             },
-            "description": "`invalid_pricing`, `invalid_settings`"
+            "description": "`invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar`"
           },
           "500": {
             "content": {
@@ -3745,6 +5805,7 @@
           "bad_request": 400,
           "booking_done": 409,
           "consent_expired": 409,
+          "email_taken": 409,
           "forbidden": 403,
           "gmb_taken": 409,
           "google_refused": 409,
@@ -3752,6 +5813,7 @@
           "idempotency_conflict": 409,
           "idempotency_key_taken": 409,
           "internal": 500,
+          "invalid_calendar": 422,
           "invalid_pricing": 422,
           "invalid_settings": 422,
           "invoice_not_open": 409,
@@ -3759,15 +5821,19 @@
           "invoices_unavailable": 503,
           "ledger_refused": 409,
           "ledger_unavailable": 503,
+          "native_without_calendar": 422,
           "no_booking": 409,
+          "no_calendar": 409,
           "no_won_job": 409,
           "not_booked": 409,
           "not_found": 404,
           "not_granted": 503,
           "place_exists": 409,
+          "place_taken": 409,
           "scope_frozen": 409,
           "stale": 409,
-          "unauthenticated": 401
+          "unauthenticated": 401,
+          "worker_unavailable": 409
         },
         "x-permission": "sa:sites:analysis:read"
       }
@@ -3866,7 +5932,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_won_job`, `not_booked`, `place_exists`, `scope_frozen`, `stale`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable`"
           },
           "413": {
             "content": {
@@ -3886,7 +5952,7 @@
                 }
               }
             },
-            "description": "`invalid_pricing`, `invalid_settings`"
+            "description": "`invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar`"
           },
           "500": {
             "content": {
@@ -3918,6 +5984,7 @@
           "bad_request": 400,
           "booking_done": 409,
           "consent_expired": 409,
+          "email_taken": 409,
           "forbidden": 403,
           "gmb_taken": 409,
           "google_refused": 409,
@@ -3925,6 +5992,7 @@
           "idempotency_conflict": 409,
           "idempotency_key_taken": 409,
           "internal": 500,
+          "invalid_calendar": 422,
           "invalid_pricing": 422,
           "invalid_settings": 422,
           "invoice_not_open": 409,
@@ -3932,16 +6000,20 @@
           "invoices_unavailable": 503,
           "ledger_refused": 409,
           "ledger_unavailable": 503,
+          "native_without_calendar": 422,
           "no_booking": 409,
+          "no_calendar": 409,
           "no_won_job": 409,
           "not_booked": 409,
           "not_found": 404,
           "not_granted": 503,
           "place_exists": 409,
+          "place_taken": 409,
           "scope_frozen": 409,
           "stale": 409,
           "too_large": 413,
-          "unauthenticated": 401
+          "unauthenticated": 401,
+          "worker_unavailable": 409
         },
         "x-permission": "sa:sites:analysis:experiments:edit"
       }
@@ -4086,7 +6158,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_won_job`, `not_booked`, `place_exists`, `scope_frozen`, `stale`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable`"
           },
           "422": {
             "content": {
@@ -4096,7 +6168,7 @@
                 }
               }
             },
-            "description": "`invalid_pricing`, `invalid_settings`"
+            "description": "`invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar`"
           },
           "500": {
             "content": {
@@ -4128,6 +6200,7 @@
           "bad_request": 400,
           "booking_done": 409,
           "consent_expired": 409,
+          "email_taken": 409,
           "forbidden": 403,
           "gmb_taken": 409,
           "google_refused": 409,
@@ -4135,6 +6208,7 @@
           "idempotency_conflict": 409,
           "idempotency_key_taken": 409,
           "internal": 500,
+          "invalid_calendar": 422,
           "invalid_pricing": 422,
           "invalid_settings": 422,
           "invoice_not_open": 409,
@@ -4142,15 +6216,19 @@
           "invoices_unavailable": 503,
           "ledger_refused": 409,
           "ledger_unavailable": 503,
+          "native_without_calendar": 422,
           "no_booking": 409,
+          "no_calendar": 409,
           "no_won_job": 409,
           "not_booked": 409,
           "not_found": 404,
           "not_granted": 503,
           "place_exists": 409,
+          "place_taken": 409,
           "scope_frozen": 409,
           "stale": 409,
-          "unauthenticated": 401
+          "unauthenticated": 401,
+          "worker_unavailable": 409
         },
         "x-permission": "sa:sites:analysis:read"
       }
@@ -4223,7 +6301,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_won_job`, `not_booked`, `place_exists`, `scope_frozen`, `stale`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable`"
           },
           "422": {
             "content": {
@@ -4233,7 +6311,7 @@
                 }
               }
             },
-            "description": "`invalid_pricing`, `invalid_settings`"
+            "description": "`invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar`"
           },
           "500": {
             "content": {
@@ -4265,6 +6343,7 @@
           "bad_request": 400,
           "booking_done": 409,
           "consent_expired": 409,
+          "email_taken": 409,
           "forbidden": 403,
           "gmb_taken": 409,
           "google_refused": 409,
@@ -4272,6 +6351,7 @@
           "idempotency_conflict": 409,
           "idempotency_key_taken": 409,
           "internal": 500,
+          "invalid_calendar": 422,
           "invalid_pricing": 422,
           "invalid_settings": 422,
           "invoice_not_open": 409,
@@ -4279,15 +6359,19 @@
           "invoices_unavailable": 503,
           "ledger_refused": 409,
           "ledger_unavailable": 503,
+          "native_without_calendar": 422,
           "no_booking": 409,
+          "no_calendar": 409,
           "no_won_job": 409,
           "not_booked": 409,
           "not_found": 404,
           "not_granted": 503,
           "place_exists": 409,
+          "place_taken": 409,
           "scope_frozen": 409,
           "stale": 409,
-          "unauthenticated": 401
+          "unauthenticated": 401,
+          "worker_unavailable": 409
         },
         "x-permission": "sa:sites:work:read"
       }
@@ -4354,7 +6438,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_won_job`, `not_booked`, `place_exists`, `scope_frozen`, `stale`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable`"
           },
           "422": {
             "content": {
@@ -4364,7 +6448,7 @@
                 }
               }
             },
-            "description": "`invalid_pricing`, `invalid_settings`"
+            "description": "`invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar`"
           },
           "500": {
             "content": {
@@ -4396,6 +6480,7 @@
           "bad_request": 400,
           "booking_done": 409,
           "consent_expired": 409,
+          "email_taken": 409,
           "forbidden": 403,
           "gmb_taken": 409,
           "google_refused": 409,
@@ -4403,6 +6488,7 @@
           "idempotency_conflict": 409,
           "idempotency_key_taken": 409,
           "internal": 500,
+          "invalid_calendar": 422,
           "invalid_pricing": 422,
           "invalid_settings": 422,
           "invoice_not_open": 409,
@@ -4410,15 +6496,19 @@
           "invoices_unavailable": 503,
           "ledger_refused": 409,
           "ledger_unavailable": 503,
+          "native_without_calendar": 422,
           "no_booking": 409,
+          "no_calendar": 409,
           "no_won_job": 409,
           "not_booked": 409,
           "not_found": 404,
           "not_granted": 503,
           "place_exists": 409,
+          "place_taken": 409,
           "scope_frozen": 409,
           "stale": 409,
-          "unauthenticated": 401
+          "unauthenticated": 401,
+          "worker_unavailable": 409
         },
         "x-permission": "sa:sites:work:read"
       },
@@ -4516,7 +6606,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_won_job`, `not_booked`, `place_exists`, `scope_frozen`, `stale`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable`"
           },
           "413": {
             "content": {
@@ -4536,7 +6626,7 @@
                 }
               }
             },
-            "description": "`invalid_pricing`, `invalid_settings`"
+            "description": "`invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar`"
           },
           "500": {
             "content": {
@@ -4568,6 +6658,7 @@
           "bad_request": 400,
           "booking_done": 409,
           "consent_expired": 409,
+          "email_taken": 409,
           "forbidden": 403,
           "gmb_taken": 409,
           "google_refused": 409,
@@ -4575,6 +6666,7 @@
           "idempotency_conflict": 409,
           "idempotency_key_taken": 409,
           "internal": 500,
+          "invalid_calendar": 422,
           "invalid_pricing": 422,
           "invalid_settings": 422,
           "invoice_not_open": 409,
@@ -4582,16 +6674,20 @@
           "invoices_unavailable": 503,
           "ledger_refused": 409,
           "ledger_unavailable": 503,
+          "native_without_calendar": 422,
           "no_booking": 409,
+          "no_calendar": 409,
           "no_won_job": 409,
           "not_booked": 409,
           "not_found": 404,
           "not_granted": 503,
           "place_exists": 409,
+          "place_taken": 409,
           "scope_frozen": 409,
           "stale": 409,
           "too_large": 413,
-          "unauthenticated": 401
+          "unauthenticated": 401,
+          "worker_unavailable": 409
         },
         "x-permission": "sa:sites:work:invoices:create"
       }
@@ -4670,7 +6766,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_won_job`, `not_booked`, `place_exists`, `scope_frozen`, `stale`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable`"
           },
           "422": {
             "content": {
@@ -4680,7 +6776,7 @@
                 }
               }
             },
-            "description": "`invalid_pricing`, `invalid_settings`"
+            "description": "`invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar`"
           },
           "500": {
             "content": {
@@ -4712,6 +6808,7 @@
           "bad_request": 400,
           "booking_done": 409,
           "consent_expired": 409,
+          "email_taken": 409,
           "forbidden": 403,
           "gmb_taken": 409,
           "google_refused": 409,
@@ -4719,6 +6816,7 @@
           "idempotency_conflict": 409,
           "idempotency_key_taken": 409,
           "internal": 500,
+          "invalid_calendar": 422,
           "invalid_pricing": 422,
           "invalid_settings": 422,
           "invoice_not_open": 409,
@@ -4726,17 +6824,359 @@
           "invoices_unavailable": 503,
           "ledger_refused": 409,
           "ledger_unavailable": 503,
+          "native_without_calendar": 422,
           "no_booking": 409,
+          "no_calendar": 409,
           "no_won_job": 409,
           "not_booked": 409,
           "not_found": 404,
           "not_granted": 503,
           "place_exists": 409,
+          "place_taken": 409,
           "scope_frozen": 409,
           "stale": 409,
-          "unauthenticated": 401
+          "unauthenticated": 401,
+          "worker_unavailable": 409
         },
         "x-permission": "sa:sites:work:read"
+      }
+    },
+    "/jobs": {
+      "get": {
+        "operationId": "jobs",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "from",
+            "required": true,
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            },
+            "style": "form"
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": true,
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            },
+            "style": "form"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Jobs"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`bad_request`"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`unauthenticated`"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`forbidden`"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`not_found`"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable`"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar`"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`internal`"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted`"
+          }
+        },
+        "summary": "The caller's own slots starting in `[from, to)`, with their customers' contact: the appointments given to the worker their verified email makes them.",
+        "tags": [
+          "calendars"
+        ],
+        "x-errors": {
+          "already_attached": 409,
+          "bad_request": 400,
+          "booking_done": 409,
+          "consent_expired": 409,
+          "email_taken": 409,
+          "forbidden": 403,
+          "gmb_taken": 409,
+          "google_refused": 409,
+          "google_unavailable": 503,
+          "idempotency_conflict": 409,
+          "idempotency_key_taken": 409,
+          "internal": 500,
+          "invalid_calendar": 422,
+          "invalid_pricing": 422,
+          "invalid_settings": 422,
+          "invoice_not_open": 409,
+          "invoice_processing": 409,
+          "invoices_unavailable": 503,
+          "ledger_refused": 409,
+          "ledger_unavailable": 503,
+          "native_without_calendar": 422,
+          "no_booking": 409,
+          "no_calendar": 409,
+          "no_won_job": 409,
+          "not_booked": 409,
+          "not_found": 404,
+          "not_granted": 503,
+          "place_exists": 409,
+          "place_taken": 409,
+          "scope_frozen": 409,
+          "stale": 409,
+          "unauthenticated": 401,
+          "worker_unavailable": 409
+        },
+        "x-permission": "sa:sites:jobs:own"
+      }
+    },
+    "/jobs/{brand}/{lead}/status": {
+      "post": {
+        "description": "404 for a lead not theirs; 409 `not_booked` unless it is booked.",
+        "operationId": "close_job",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "brand",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/BrandId"
+            },
+            "style": "simple"
+          },
+          {
+            "in": "path",
+            "name": "lead",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/LeadId"
+            },
+            "style": "simple"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JobStatus"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Journaled"
+                }
+              }
+            },
+            "description": "The event a write journaled."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`bad_request`"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`unauthenticated`"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`forbidden`"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`not_found`"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable`"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`too_large`"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar`"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`internal`"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted`"
+          }
+        },
+        "summary": "The caller closes a slot given to them: done or no show.",
+        "tags": [
+          "calendars"
+        ],
+        "x-errors": {
+          "already_attached": 409,
+          "bad_request": 400,
+          "booking_done": 409,
+          "consent_expired": 409,
+          "email_taken": 409,
+          "forbidden": 403,
+          "gmb_taken": 409,
+          "google_refused": 409,
+          "google_unavailable": 503,
+          "idempotency_conflict": 409,
+          "idempotency_key_taken": 409,
+          "internal": 500,
+          "invalid_calendar": 422,
+          "invalid_pricing": 422,
+          "invalid_settings": 422,
+          "invoice_not_open": 409,
+          "invoice_processing": 409,
+          "invoices_unavailable": 503,
+          "ledger_refused": 409,
+          "ledger_unavailable": 503,
+          "native_without_calendar": 422,
+          "no_booking": 409,
+          "no_calendar": 409,
+          "no_won_job": 409,
+          "not_booked": 409,
+          "not_found": 404,
+          "not_granted": 503,
+          "place_exists": 409,
+          "place_taken": 409,
+          "scope_frozen": 409,
+          "stale": 409,
+          "too_large": 413,
+          "unauthenticated": 401,
+          "worker_unavailable": 409
+        },
+        "x-permission": "sa:sites:jobs:own"
       }
     },
     "/leads": {
@@ -4993,7 +7433,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_won_job`, `not_booked`, `place_exists`, `scope_frozen`, `stale`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable`"
           },
           "422": {
             "content": {
@@ -5003,7 +7443,7 @@
                 }
               }
             },
-            "description": "`invalid_pricing`, `invalid_settings`"
+            "description": "`invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar`"
           },
           "500": {
             "content": {
@@ -5035,6 +7475,7 @@
           "bad_request": 400,
           "booking_done": 409,
           "consent_expired": 409,
+          "email_taken": 409,
           "forbidden": 403,
           "gmb_taken": 409,
           "google_refused": 409,
@@ -5042,6 +7483,7 @@
           "idempotency_conflict": 409,
           "idempotency_key_taken": 409,
           "internal": 500,
+          "invalid_calendar": 422,
           "invalid_pricing": 422,
           "invalid_settings": 422,
           "invoice_not_open": 409,
@@ -5049,15 +7491,19 @@
           "invoices_unavailable": 503,
           "ledger_refused": 409,
           "ledger_unavailable": 503,
+          "native_without_calendar": 422,
           "no_booking": 409,
+          "no_calendar": 409,
           "no_won_job": 409,
           "not_booked": 409,
           "not_found": 404,
           "not_granted": 503,
           "place_exists": 409,
+          "place_taken": 409,
           "scope_frozen": 409,
           "stale": 409,
-          "unauthenticated": 401
+          "unauthenticated": 401,
+          "worker_unavailable": 409
         },
         "x-permission": "sa:sites:work:read"
       },
@@ -5153,7 +7599,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_won_job`, `not_booked`, `place_exists`, `scope_frozen`, `stale`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable`"
           },
           "413": {
             "content": {
@@ -5173,7 +7619,7 @@
                 }
               }
             },
-            "description": "`invalid_pricing`, `invalid_settings`"
+            "description": "`invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar`"
           },
           "500": {
             "content": {
@@ -5205,6 +7651,7 @@
           "bad_request": 400,
           "booking_done": 409,
           "consent_expired": 409,
+          "email_taken": 409,
           "forbidden": 403,
           "gmb_taken": 409,
           "google_refused": 409,
@@ -5212,6 +7659,7 @@
           "idempotency_conflict": 409,
           "idempotency_key_taken": 409,
           "internal": 500,
+          "invalid_calendar": 422,
           "invalid_pricing": 422,
           "invalid_settings": 422,
           "invoice_not_open": 409,
@@ -5219,16 +7667,20 @@
           "invoices_unavailable": 503,
           "ledger_refused": 409,
           "ledger_unavailable": 503,
+          "native_without_calendar": 422,
           "no_booking": 409,
+          "no_calendar": 409,
           "no_won_job": 409,
           "not_booked": 409,
           "not_found": 404,
           "not_granted": 503,
           "place_exists": 409,
+          "place_taken": 409,
           "scope_frozen": 409,
           "stale": 409,
           "too_large": 413,
-          "unauthenticated": 401
+          "unauthenticated": 401,
+          "worker_unavailable": 409
         },
         "x-permission": "sa:sites:work:leads:edit"
       }
@@ -5327,7 +7779,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_won_job`, `not_booked`, `place_exists`, `scope_frozen`, `stale`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable`"
           },
           "422": {
             "content": {
@@ -5337,7 +7789,7 @@
                 }
               }
             },
-            "description": "`invalid_pricing`, `invalid_settings`"
+            "description": "`invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar`"
           },
           "500": {
             "content": {
@@ -5369,6 +7821,7 @@
           "bad_request": 400,
           "booking_done": 409,
           "consent_expired": 409,
+          "email_taken": 409,
           "forbidden": 403,
           "gmb_taken": 409,
           "google_refused": 409,
@@ -5376,6 +7829,7 @@
           "idempotency_conflict": 409,
           "idempotency_key_taken": 409,
           "internal": 500,
+          "invalid_calendar": 422,
           "invalid_pricing": 422,
           "invalid_settings": 422,
           "invoice_not_open": 409,
@@ -5383,15 +7837,19 @@
           "invoices_unavailable": 503,
           "ledger_refused": 409,
           "ledger_unavailable": 503,
+          "native_without_calendar": 422,
           "no_booking": 409,
+          "no_calendar": 409,
           "no_won_job": 409,
           "not_booked": 409,
           "not_found": 404,
           "not_granted": 503,
           "place_exists": 409,
+          "place_taken": 409,
           "scope_frozen": 409,
           "stale": 409,
-          "unauthenticated": 401
+          "unauthenticated": 401,
+          "worker_unavailable": 409
         },
         "x-permission": "sa:sites:work:read"
       }
@@ -5478,7 +7936,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_won_job`, `not_booked`, `place_exists`, `scope_frozen`, `stale`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable`"
           },
           "422": {
             "content": {
@@ -5488,7 +7946,7 @@
                 }
               }
             },
-            "description": "`invalid_pricing`, `invalid_settings`"
+            "description": "`invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar`"
           },
           "500": {
             "content": {
@@ -5520,6 +7978,7 @@
           "bad_request": 400,
           "booking_done": 409,
           "consent_expired": 409,
+          "email_taken": 409,
           "forbidden": 403,
           "gmb_taken": 409,
           "google_refused": 409,
@@ -5527,6 +7986,7 @@
           "idempotency_conflict": 409,
           "idempotency_key_taken": 409,
           "internal": 500,
+          "invalid_calendar": 422,
           "invalid_pricing": 422,
           "invalid_settings": 422,
           "invoice_not_open": 409,
@@ -5534,15 +7994,19 @@
           "invoices_unavailable": 503,
           "ledger_refused": 409,
           "ledger_unavailable": 503,
+          "native_without_calendar": 422,
           "no_booking": 409,
+          "no_calendar": 409,
           "no_won_job": 409,
           "not_booked": 409,
           "not_found": 404,
           "not_granted": 503,
           "place_exists": 409,
+          "place_taken": 409,
           "scope_frozen": 409,
           "stale": 409,
-          "unauthenticated": 401
+          "unauthenticated": 401,
+          "worker_unavailable": 409
         },
         "x-permission": "sa:sites:work:read"
       }
@@ -5660,7 +8124,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_won_job`, `not_booked`, `place_exists`, `scope_frozen`, `stale`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable`"
           },
           "413": {
             "content": {
@@ -5680,7 +8144,7 @@
                 }
               }
             },
-            "description": "`invalid_pricing`, `invalid_settings`"
+            "description": "`invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar`"
           },
           "500": {
             "content": {
@@ -5712,6 +8176,7 @@
           "bad_request": 400,
           "booking_done": 409,
           "consent_expired": 409,
+          "email_taken": 409,
           "forbidden": 403,
           "gmb_taken": 409,
           "google_refused": 409,
@@ -5719,6 +8184,7 @@
           "idempotency_conflict": 409,
           "idempotency_key_taken": 409,
           "internal": 500,
+          "invalid_calendar": 422,
           "invalid_pricing": 422,
           "invalid_settings": 422,
           "invoice_not_open": 409,
@@ -5726,16 +8192,218 @@
           "invoices_unavailable": 503,
           "ledger_refused": 409,
           "ledger_unavailable": 503,
+          "native_without_calendar": 422,
           "no_booking": 409,
+          "no_calendar": 409,
           "no_won_job": 409,
           "not_booked": 409,
           "not_found": 404,
           "not_granted": 503,
           "place_exists": 409,
+          "place_taken": 409,
           "scope_frozen": 409,
           "stale": 409,
           "too_large": 413,
-          "unauthenticated": 401
+          "unauthenticated": 401,
+          "worker_unavailable": 409
+        },
+        "x-permission": "sa:sites:work:leads:edit"
+      }
+    },
+    "/leads/{brand}/{lead}/booking/assign": {
+      "post": {
+        "description": "409 `no_calendar` for a place in none; 409 `worker_unavailable` for a worker not active\nthere or not free then; 409 `not_booked` / `booking_done` where the booking stands; 400 for a\nprovider's slot moved here.",
+        "operationId": "assign",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "brand",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/BrandId"
+            },
+            "style": "simple"
+          },
+          {
+            "in": "path",
+            "name": "lead",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/LeadId"
+            },
+            "style": "simple"
+          },
+          {
+            "description": "1–128 visible ASCII characters. The action's event id derives from (user, action, subject, key): a retry finds the first attempt and is answered 200 with its body, journaling nothing.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "type": "string"
+            },
+            "style": "simple"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BookingAssign"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Journaled"
+                }
+              }
+            },
+            "description": "The event a write journaled."
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Journaled"
+                }
+              }
+            },
+            "description": "The event a write journaled."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`bad_request`"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`unauthenticated`"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`forbidden`"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`not_found`"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable`"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`too_large`"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar`"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`internal`"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted`"
+          }
+        },
+        "summary": "Gives a lead's slot to a worker of its place's calendar, or moves it (`booking.assigned`).",
+        "tags": [
+          "calendars"
+        ],
+        "x-errors": {
+          "already_attached": 409,
+          "bad_request": 400,
+          "booking_done": 409,
+          "consent_expired": 409,
+          "email_taken": 409,
+          "forbidden": 403,
+          "gmb_taken": 409,
+          "google_refused": 409,
+          "google_unavailable": 503,
+          "idempotency_conflict": 409,
+          "idempotency_key_taken": 409,
+          "internal": 500,
+          "invalid_calendar": 422,
+          "invalid_pricing": 422,
+          "invalid_settings": 422,
+          "invoice_not_open": 409,
+          "invoice_processing": 409,
+          "invoices_unavailable": 503,
+          "ledger_refused": 409,
+          "ledger_unavailable": 503,
+          "native_without_calendar": 422,
+          "no_booking": 409,
+          "no_calendar": 409,
+          "no_won_job": 409,
+          "not_booked": 409,
+          "not_found": 404,
+          "not_granted": 503,
+          "place_exists": 409,
+          "place_taken": 409,
+          "scope_frozen": 409,
+          "stale": 409,
+          "too_large": 413,
+          "unauthenticated": 401,
+          "worker_unavailable": 409
         },
         "x-permission": "sa:sites:work:leads:edit"
       }
@@ -5852,7 +8520,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_won_job`, `not_booked`, `place_exists`, `scope_frozen`, `stale`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable`"
           },
           "413": {
             "content": {
@@ -5872,7 +8540,7 @@
                 }
               }
             },
-            "description": "`invalid_pricing`, `invalid_settings`"
+            "description": "`invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar`"
           },
           "500": {
             "content": {
@@ -5904,6 +8572,7 @@
           "bad_request": 400,
           "booking_done": 409,
           "consent_expired": 409,
+          "email_taken": 409,
           "forbidden": 403,
           "gmb_taken": 409,
           "google_refused": 409,
@@ -5911,6 +8580,7 @@
           "idempotency_conflict": 409,
           "idempotency_key_taken": 409,
           "internal": 500,
+          "invalid_calendar": 422,
           "invalid_pricing": 422,
           "invalid_settings": 422,
           "invoice_not_open": 409,
@@ -5918,16 +8588,20 @@
           "invoices_unavailable": 503,
           "ledger_refused": 409,
           "ledger_unavailable": 503,
+          "native_without_calendar": 422,
           "no_booking": 409,
+          "no_calendar": 409,
           "no_won_job": 409,
           "not_booked": 409,
           "not_found": 404,
           "not_granted": 503,
           "place_exists": 409,
+          "place_taken": 409,
           "scope_frozen": 409,
           "stale": 409,
           "too_large": 413,
-          "unauthenticated": 401
+          "unauthenticated": 401,
+          "worker_unavailable": 409
         },
         "x-permission": "sa:sites:work:leads:edit"
       }
@@ -6014,7 +8688,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_won_job`, `not_booked`, `place_exists`, `scope_frozen`, `stale`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable`"
           },
           "422": {
             "content": {
@@ -6024,7 +8698,7 @@
                 }
               }
             },
-            "description": "`invalid_pricing`, `invalid_settings`"
+            "description": "`invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar`"
           },
           "500": {
             "content": {
@@ -6056,6 +8730,7 @@
           "bad_request": 400,
           "booking_done": 409,
           "consent_expired": 409,
+          "email_taken": 409,
           "forbidden": 403,
           "gmb_taken": 409,
           "google_refused": 409,
@@ -6063,6 +8738,7 @@
           "idempotency_conflict": 409,
           "idempotency_key_taken": 409,
           "internal": 500,
+          "invalid_calendar": 422,
           "invalid_pricing": 422,
           "invalid_settings": 422,
           "invoice_not_open": 409,
@@ -6070,15 +8746,19 @@
           "invoices_unavailable": 503,
           "ledger_refused": 409,
           "ledger_unavailable": 503,
+          "native_without_calendar": 422,
           "no_booking": 409,
+          "no_calendar": 409,
           "no_won_job": 409,
           "not_booked": 409,
           "not_found": 404,
           "not_granted": 503,
           "place_exists": 409,
+          "place_taken": 409,
           "scope_frozen": 409,
           "stale": 409,
-          "unauthenticated": 401
+          "unauthenticated": 401,
+          "worker_unavailable": 409
         },
         "x-permission": "sa:sites:work:leads:edit"
       }
@@ -6185,7 +8865,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_won_job`, `not_booked`, `place_exists`, `scope_frozen`, `stale`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable`"
           },
           "413": {
             "content": {
@@ -6205,7 +8885,7 @@
                 }
               }
             },
-            "description": "`invalid_pricing`, `invalid_settings`"
+            "description": "`invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar`"
           },
           "500": {
             "content": {
@@ -6237,6 +8917,7 @@
           "bad_request": 400,
           "booking_done": 409,
           "consent_expired": 409,
+          "email_taken": 409,
           "forbidden": 403,
           "gmb_taken": 409,
           "google_refused": 409,
@@ -6244,6 +8925,7 @@
           "idempotency_conflict": 409,
           "idempotency_key_taken": 409,
           "internal": 500,
+          "invalid_calendar": 422,
           "invalid_pricing": 422,
           "invalid_settings": 422,
           "invoice_not_open": 409,
@@ -6251,16 +8933,20 @@
           "invoices_unavailable": 503,
           "ledger_refused": 409,
           "ledger_unavailable": 503,
+          "native_without_calendar": 422,
           "no_booking": 409,
+          "no_calendar": 409,
           "no_won_job": 409,
           "not_booked": 409,
           "not_found": 404,
           "not_granted": 503,
           "place_exists": 409,
+          "place_taken": 409,
           "scope_frozen": 409,
           "stale": 409,
           "too_large": 413,
-          "unauthenticated": 401
+          "unauthenticated": 401,
+          "worker_unavailable": 409
         },
         "x-permission": "sa:sites:work:leads:edit"
       }
@@ -6376,7 +9062,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_won_job`, `not_booked`, `place_exists`, `scope_frozen`, `stale`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable`"
           },
           "413": {
             "content": {
@@ -6396,7 +9082,7 @@
                 }
               }
             },
-            "description": "`invalid_pricing`, `invalid_settings`"
+            "description": "`invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar`"
           },
           "500": {
             "content": {
@@ -6428,6 +9114,7 @@
           "bad_request": 400,
           "booking_done": 409,
           "consent_expired": 409,
+          "email_taken": 409,
           "forbidden": 403,
           "gmb_taken": 409,
           "google_refused": 409,
@@ -6435,6 +9122,7 @@
           "idempotency_conflict": 409,
           "idempotency_key_taken": 409,
           "internal": 500,
+          "invalid_calendar": 422,
           "invalid_pricing": 422,
           "invalid_settings": 422,
           "invoice_not_open": 409,
@@ -6442,16 +9130,20 @@
           "invoices_unavailable": 503,
           "ledger_refused": 409,
           "ledger_unavailable": 503,
+          "native_without_calendar": 422,
           "no_booking": 409,
+          "no_calendar": 409,
           "no_won_job": 409,
           "not_booked": 409,
           "not_found": 404,
           "not_granted": 503,
           "place_exists": 409,
+          "place_taken": 409,
           "scope_frozen": 409,
           "stale": 409,
           "too_large": 413,
-          "unauthenticated": 401
+          "unauthenticated": 401,
+          "worker_unavailable": 409
         },
         "x-permission": "sa:sites:work:leads:edit"
       }
@@ -6559,7 +9251,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_won_job`, `not_booked`, `place_exists`, `scope_frozen`, `stale`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable`"
           },
           "422": {
             "content": {
@@ -6569,7 +9261,7 @@
                 }
               }
             },
-            "description": "`invalid_pricing`, `invalid_settings`"
+            "description": "`invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar`"
           },
           "500": {
             "content": {
@@ -6601,6 +9293,7 @@
           "bad_request": 400,
           "booking_done": 409,
           "consent_expired": 409,
+          "email_taken": 409,
           "forbidden": 403,
           "gmb_taken": 409,
           "google_refused": 409,
@@ -6608,6 +9301,7 @@
           "idempotency_conflict": 409,
           "idempotency_key_taken": 409,
           "internal": 500,
+          "invalid_calendar": 422,
           "invalid_pricing": 422,
           "invalid_settings": 422,
           "invoice_not_open": 409,
@@ -6615,15 +9309,19 @@
           "invoices_unavailable": 503,
           "ledger_refused": 409,
           "ledger_unavailable": 503,
+          "native_without_calendar": 422,
           "no_booking": 409,
+          "no_calendar": 409,
           "no_won_job": 409,
           "not_booked": 409,
           "not_found": 404,
           "not_granted": 503,
           "place_exists": 409,
+          "place_taken": 409,
           "scope_frozen": 409,
           "stale": 409,
-          "unauthenticated": 401
+          "unauthenticated": 401,
+          "worker_unavailable": 409
         },
         "x-permission": "sa:sites:work:leads:edit"
       }
@@ -6739,7 +9437,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_won_job`, `not_booked`, `place_exists`, `scope_frozen`, `stale`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable`"
           },
           "413": {
             "content": {
@@ -6759,7 +9457,7 @@
                 }
               }
             },
-            "description": "`invalid_pricing`, `invalid_settings`"
+            "description": "`invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar`"
           },
           "500": {
             "content": {
@@ -6791,6 +9489,7 @@
           "bad_request": 400,
           "booking_done": 409,
           "consent_expired": 409,
+          "email_taken": 409,
           "forbidden": 403,
           "gmb_taken": 409,
           "google_refused": 409,
@@ -6798,6 +9497,7 @@
           "idempotency_conflict": 409,
           "idempotency_key_taken": 409,
           "internal": 500,
+          "invalid_calendar": 422,
           "invalid_pricing": 422,
           "invalid_settings": 422,
           "invoice_not_open": 409,
@@ -6805,16 +9505,20 @@
           "invoices_unavailable": 503,
           "ledger_refused": 409,
           "ledger_unavailable": 503,
+          "native_without_calendar": 422,
           "no_booking": 409,
+          "no_calendar": 409,
           "no_won_job": 409,
           "not_booked": 409,
           "not_found": 404,
           "not_granted": 503,
           "place_exists": 409,
+          "place_taken": 409,
           "scope_frozen": 409,
           "stale": 409,
           "too_large": 413,
-          "unauthenticated": 401
+          "unauthenticated": 401,
+          "worker_unavailable": 409
         },
         "x-permission": "sa:sites:work:leads:edit"
       }
@@ -6932,7 +9636,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_won_job`, `not_booked`, `place_exists`, `scope_frozen`, `stale`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable`"
           },
           "413": {
             "content": {
@@ -6952,7 +9656,7 @@
                 }
               }
             },
-            "description": "`invalid_pricing`, `invalid_settings`"
+            "description": "`invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar`"
           },
           "500": {
             "content": {
@@ -6984,6 +9688,7 @@
           "bad_request": 400,
           "booking_done": 409,
           "consent_expired": 409,
+          "email_taken": 409,
           "forbidden": 403,
           "gmb_taken": 409,
           "google_refused": 409,
@@ -6991,6 +9696,7 @@
           "idempotency_conflict": 409,
           "idempotency_key_taken": 409,
           "internal": 500,
+          "invalid_calendar": 422,
           "invalid_pricing": 422,
           "invalid_settings": 422,
           "invoice_not_open": 409,
@@ -6998,16 +9704,20 @@
           "invoices_unavailable": 503,
           "ledger_refused": 409,
           "ledger_unavailable": 503,
+          "native_without_calendar": 422,
           "no_booking": 409,
+          "no_calendar": 409,
           "no_won_job": 409,
           "not_booked": 409,
           "not_found": 404,
           "not_granted": 503,
           "place_exists": 409,
+          "place_taken": 409,
           "scope_frozen": 409,
           "stale": 409,
           "too_large": 413,
-          "unauthenticated": 401
+          "unauthenticated": 401,
+          "worker_unavailable": 409
         },
         "x-permission": "sa:sites:work:leads:edit"
       }
@@ -7125,7 +9835,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_won_job`, `not_booked`, `place_exists`, `scope_frozen`, `stale`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable`"
           },
           "422": {
             "content": {
@@ -7135,7 +9845,7 @@
                 }
               }
             },
-            "description": "`invalid_pricing`, `invalid_settings`"
+            "description": "`invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar`"
           },
           "500": {
             "content": {
@@ -7167,6 +9877,7 @@
           "bad_request": 400,
           "booking_done": 409,
           "consent_expired": 409,
+          "email_taken": 409,
           "forbidden": 403,
           "gmb_taken": 409,
           "google_refused": 409,
@@ -7174,6 +9885,7 @@
           "idempotency_conflict": 409,
           "idempotency_key_taken": 409,
           "internal": 500,
+          "invalid_calendar": 422,
           "invalid_pricing": 422,
           "invalid_settings": 422,
           "invoice_not_open": 409,
@@ -7181,15 +9893,19 @@
           "invoices_unavailable": 503,
           "ledger_refused": 409,
           "ledger_unavailable": 503,
+          "native_without_calendar": 422,
           "no_booking": 409,
+          "no_calendar": 409,
           "no_won_job": 409,
           "not_booked": 409,
           "not_found": 404,
           "not_granted": 503,
           "place_exists": 409,
+          "place_taken": 409,
           "scope_frozen": 409,
           "stale": 409,
-          "unauthenticated": 401
+          "unauthenticated": 401,
+          "worker_unavailable": 409
         },
         "x-permission": "sa:sites:work:read"
       },
@@ -7265,7 +9981,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_won_job`, `not_booked`, `place_exists`, `scope_frozen`, `stale`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable`"
           },
           "413": {
             "content": {
@@ -7285,7 +10001,7 @@
                 }
               }
             },
-            "description": "`invalid_pricing`, `invalid_settings`"
+            "description": "`invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar`"
           },
           "500": {
             "content": {
@@ -7317,6 +10033,7 @@
           "bad_request": 400,
           "booking_done": 409,
           "consent_expired": 409,
+          "email_taken": 409,
           "forbidden": 403,
           "gmb_taken": 409,
           "google_refused": 409,
@@ -7324,6 +10041,7 @@
           "idempotency_conflict": 409,
           "idempotency_key_taken": 409,
           "internal": 500,
+          "invalid_calendar": 422,
           "invalid_pricing": 422,
           "invalid_settings": 422,
           "invoice_not_open": 409,
@@ -7331,16 +10049,20 @@
           "invoices_unavailable": 503,
           "ledger_refused": 409,
           "ledger_unavailable": 503,
+          "native_without_calendar": 422,
           "no_booking": 409,
+          "no_calendar": 409,
           "no_won_job": 409,
           "not_booked": 409,
           "not_found": 404,
           "not_granted": 503,
           "place_exists": 409,
+          "place_taken": 409,
           "scope_frozen": 409,
           "stale": 409,
           "too_large": 413,
-          "unauthenticated": 401
+          "unauthenticated": 401,
+          "worker_unavailable": 409
         },
         "x-permission": "sa:sites:work:places:edit"
       }
@@ -7438,7 +10160,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_won_job`, `not_booked`, `place_exists`, `scope_frozen`, `stale`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable`"
           },
           "413": {
             "content": {
@@ -7458,7 +10180,7 @@
                 }
               }
             },
-            "description": "`invalid_pricing`, `invalid_settings`"
+            "description": "`invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar`"
           },
           "500": {
             "content": {
@@ -7490,6 +10212,7 @@
           "bad_request": 400,
           "booking_done": 409,
           "consent_expired": 409,
+          "email_taken": 409,
           "forbidden": 403,
           "gmb_taken": 409,
           "google_refused": 409,
@@ -7497,6 +10220,7 @@
           "idempotency_conflict": 409,
           "idempotency_key_taken": 409,
           "internal": 500,
+          "invalid_calendar": 422,
           "invalid_pricing": 422,
           "invalid_settings": 422,
           "invoice_not_open": 409,
@@ -7504,16 +10228,20 @@
           "invoices_unavailable": 503,
           "ledger_refused": 409,
           "ledger_unavailable": 503,
+          "native_without_calendar": 422,
           "no_booking": 409,
+          "no_calendar": 409,
           "no_won_job": 409,
           "not_booked": 409,
           "not_found": 404,
           "not_granted": 503,
           "place_exists": 409,
+          "place_taken": 409,
           "scope_frozen": 409,
           "stale": 409,
           "too_large": 413,
-          "unauthenticated": 401
+          "unauthenticated": 401,
+          "worker_unavailable": 409
         },
         "x-permission": "sa:sites:work:places:edit"
       }
@@ -7600,7 +10328,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_won_job`, `not_booked`, `place_exists`, `scope_frozen`, `stale`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable`"
           },
           "422": {
             "content": {
@@ -7610,7 +10338,7 @@
                 }
               }
             },
-            "description": "`invalid_pricing`, `invalid_settings`"
+            "description": "`invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar`"
           },
           "500": {
             "content": {
@@ -7642,6 +10370,7 @@
           "bad_request": 400,
           "booking_done": 409,
           "consent_expired": 409,
+          "email_taken": 409,
           "forbidden": 403,
           "gmb_taken": 409,
           "google_refused": 409,
@@ -7649,6 +10378,7 @@
           "idempotency_conflict": 409,
           "idempotency_key_taken": 409,
           "internal": 500,
+          "invalid_calendar": 422,
           "invalid_pricing": 422,
           "invalid_settings": 422,
           "invoice_not_open": 409,
@@ -7656,15 +10386,19 @@
           "invoices_unavailable": 503,
           "ledger_refused": 409,
           "ledger_unavailable": 503,
+          "native_without_calendar": 422,
           "no_booking": 409,
+          "no_calendar": 409,
           "no_won_job": 409,
           "not_booked": 409,
           "not_found": 404,
           "not_granted": 503,
           "place_exists": 409,
+          "place_taken": 409,
           "scope_frozen": 409,
           "stale": 409,
-          "unauthenticated": 401
+          "unauthenticated": 401,
+          "worker_unavailable": 409
         },
         "x-permission": "sa:sites:work:places:edit"
       }
@@ -7751,7 +10485,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_won_job`, `not_booked`, `place_exists`, `scope_frozen`, `stale`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable`"
           },
           "422": {
             "content": {
@@ -7761,7 +10495,7 @@
                 }
               }
             },
-            "description": "`invalid_pricing`, `invalid_settings`"
+            "description": "`invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar`"
           },
           "500": {
             "content": {
@@ -7793,6 +10527,7 @@
           "bad_request": 400,
           "booking_done": 409,
           "consent_expired": 409,
+          "email_taken": 409,
           "forbidden": 403,
           "gmb_taken": 409,
           "google_refused": 409,
@@ -7800,6 +10535,7 @@
           "idempotency_conflict": 409,
           "idempotency_key_taken": 409,
           "internal": 500,
+          "invalid_calendar": 422,
           "invalid_pricing": 422,
           "invalid_settings": 422,
           "invoice_not_open": 409,
@@ -7807,15 +10543,19 @@
           "invoices_unavailable": 503,
           "ledger_refused": 409,
           "ledger_unavailable": 503,
+          "native_without_calendar": 422,
           "no_booking": 409,
+          "no_calendar": 409,
           "no_won_job": 409,
           "not_booked": 409,
           "not_found": 404,
           "not_granted": 503,
           "place_exists": 409,
+          "place_taken": 409,
           "scope_frozen": 409,
           "stale": 409,
-          "unauthenticated": 401
+          "unauthenticated": 401,
+          "worker_unavailable": 409
         },
         "x-permission": "sa:sites:work:read"
       },
@@ -7911,7 +10651,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_won_job`, `not_booked`, `place_exists`, `scope_frozen`, `stale`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable`"
           },
           "413": {
             "content": {
@@ -7931,7 +10671,7 @@
                 }
               }
             },
-            "description": "`invalid_pricing`, `invalid_settings`"
+            "description": "`invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar`"
           },
           "500": {
             "content": {
@@ -7963,6 +10703,7 @@
           "bad_request": 400,
           "booking_done": 409,
           "consent_expired": 409,
+          "email_taken": 409,
           "forbidden": 403,
           "gmb_taken": 409,
           "google_refused": 409,
@@ -7970,6 +10711,7 @@
           "idempotency_conflict": 409,
           "idempotency_key_taken": 409,
           "internal": 500,
+          "invalid_calendar": 422,
           "invalid_pricing": 422,
           "invalid_settings": 422,
           "invoice_not_open": 409,
@@ -7977,16 +10719,20 @@
           "invoices_unavailable": 503,
           "ledger_refused": 409,
           "ledger_unavailable": 503,
+          "native_without_calendar": 422,
           "no_booking": 409,
+          "no_calendar": 409,
           "no_won_job": 409,
           "not_booked": 409,
           "not_found": 404,
           "not_granted": 503,
           "place_exists": 409,
+          "place_taken": 409,
           "scope_frozen": 409,
           "stale": 409,
           "too_large": 413,
-          "unauthenticated": 401
+          "unauthenticated": 401,
+          "worker_unavailable": 409
         },
         "x-permission": "sa:sites:work:places:edit"
       }
@@ -8073,7 +10819,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_won_job`, `not_booked`, `place_exists`, `scope_frozen`, `stale`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable`"
           },
           "422": {
             "content": {
@@ -8083,7 +10829,7 @@
                 }
               }
             },
-            "description": "`invalid_pricing`, `invalid_settings`"
+            "description": "`invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar`"
           },
           "500": {
             "content": {
@@ -8115,6 +10861,7 @@
           "bad_request": 400,
           "booking_done": 409,
           "consent_expired": 409,
+          "email_taken": 409,
           "forbidden": 403,
           "gmb_taken": 409,
           "google_refused": 409,
@@ -8122,6 +10869,7 @@
           "idempotency_conflict": 409,
           "idempotency_key_taken": 409,
           "internal": 500,
+          "invalid_calendar": 422,
           "invalid_pricing": 422,
           "invalid_settings": 422,
           "invoice_not_open": 409,
@@ -8129,15 +10877,19 @@
           "invoices_unavailable": 503,
           "ledger_refused": 409,
           "ledger_unavailable": 503,
+          "native_without_calendar": 422,
           "no_booking": 409,
+          "no_calendar": 409,
           "no_won_job": 409,
           "not_booked": 409,
           "not_found": 404,
           "not_granted": 503,
           "place_exists": 409,
+          "place_taken": 409,
           "scope_frozen": 409,
           "stale": 409,
-          "unauthenticated": 401
+          "unauthenticated": 401,
+          "worker_unavailable": 409
         },
         "x-permission": "sa:sites:work:read"
       }
@@ -8247,7 +10999,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_won_job`, `not_booked`, `place_exists`, `scope_frozen`, `stale`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable`"
           },
           "413": {
             "content": {
@@ -8267,7 +11019,7 @@
                 }
               }
             },
-            "description": "`invalid_pricing`, `invalid_settings`"
+            "description": "`invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar`"
           },
           "500": {
             "content": {
@@ -8299,6 +11051,7 @@
           "bad_request": 400,
           "booking_done": 409,
           "consent_expired": 409,
+          "email_taken": 409,
           "forbidden": 403,
           "gmb_taken": 409,
           "google_refused": 409,
@@ -8306,6 +11059,7 @@
           "idempotency_conflict": 409,
           "idempotency_key_taken": 409,
           "internal": 500,
+          "invalid_calendar": 422,
           "invalid_pricing": 422,
           "invalid_settings": 422,
           "invoice_not_open": 409,
@@ -8313,16 +11067,20 @@
           "invoices_unavailable": 503,
           "ledger_refused": 409,
           "ledger_unavailable": 503,
+          "native_without_calendar": 422,
           "no_booking": 409,
+          "no_calendar": 409,
           "no_won_job": 409,
           "not_booked": 409,
           "not_found": 404,
           "not_granted": 503,
           "place_exists": 409,
+          "place_taken": 409,
           "scope_frozen": 409,
           "stale": 409,
           "too_large": 413,
-          "unauthenticated": 401
+          "unauthenticated": 401,
+          "worker_unavailable": 409
         },
         "x-permission": "sa:sites:work:places:edit"
       }
@@ -8409,7 +11167,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_won_job`, `not_booked`, `place_exists`, `scope_frozen`, `stale`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable`"
           },
           "422": {
             "content": {
@@ -8419,7 +11177,7 @@
                 }
               }
             },
-            "description": "`invalid_pricing`, `invalid_settings`"
+            "description": "`invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar`"
           },
           "500": {
             "content": {
@@ -8451,6 +11209,7 @@
           "bad_request": 400,
           "booking_done": 409,
           "consent_expired": 409,
+          "email_taken": 409,
           "forbidden": 403,
           "gmb_taken": 409,
           "google_refused": 409,
@@ -8458,6 +11217,7 @@
           "idempotency_conflict": 409,
           "idempotency_key_taken": 409,
           "internal": 500,
+          "invalid_calendar": 422,
           "invalid_pricing": 422,
           "invalid_settings": 422,
           "invoice_not_open": 409,
@@ -8465,15 +11225,19 @@
           "invoices_unavailable": 503,
           "ledger_refused": 409,
           "ledger_unavailable": 503,
+          "native_without_calendar": 422,
           "no_booking": 409,
+          "no_calendar": 409,
           "no_won_job": 409,
           "not_booked": 409,
           "not_found": 404,
           "not_granted": 503,
           "place_exists": 409,
+          "place_taken": 409,
           "scope_frozen": 409,
           "stale": 409,
-          "unauthenticated": 401
+          "unauthenticated": 401,
+          "worker_unavailable": 409
         },
         "x-permission": "sa:sites:work:places:edit"
       }
@@ -8540,7 +11304,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_won_job`, `not_booked`, `place_exists`, `scope_frozen`, `stale`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable`"
           },
           "422": {
             "content": {
@@ -8550,7 +11314,7 @@
                 }
               }
             },
-            "description": "`invalid_pricing`, `invalid_settings`"
+            "description": "`invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar`"
           },
           "500": {
             "content": {
@@ -8582,6 +11346,7 @@
           "bad_request": 400,
           "booking_done": 409,
           "consent_expired": 409,
+          "email_taken": 409,
           "forbidden": 403,
           "gmb_taken": 409,
           "google_refused": 409,
@@ -8589,6 +11354,7 @@
           "idempotency_conflict": 409,
           "idempotency_key_taken": 409,
           "internal": 500,
+          "invalid_calendar": 422,
           "invalid_pricing": 422,
           "invalid_settings": 422,
           "invoice_not_open": 409,
@@ -8596,15 +11362,19 @@
           "invoices_unavailable": 503,
           "ledger_refused": 409,
           "ledger_unavailable": 503,
+          "native_without_calendar": 422,
           "no_booking": 409,
+          "no_calendar": 409,
           "no_won_job": 409,
           "not_booked": 409,
           "not_found": 404,
           "not_granted": 503,
           "place_exists": 409,
+          "place_taken": 409,
           "scope_frozen": 409,
           "stale": 409,
-          "unauthenticated": 401
+          "unauthenticated": 401,
+          "worker_unavailable": 409
         },
         "x-permission": "sa:sites:work:read"
       }
@@ -8693,7 +11463,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_won_job`, `not_booked`, `place_exists`, `scope_frozen`, `stale`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable`"
           },
           "413": {
             "content": {
@@ -8713,7 +11483,7 @@
                 }
               }
             },
-            "description": "`invalid_pricing`, `invalid_settings`"
+            "description": "`invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar`"
           },
           "500": {
             "content": {
@@ -8745,6 +11515,7 @@
           "bad_request": 400,
           "booking_done": 409,
           "consent_expired": 409,
+          "email_taken": 409,
           "forbidden": 403,
           "gmb_taken": 409,
           "google_refused": 409,
@@ -8752,6 +11523,7 @@
           "idempotency_conflict": 409,
           "idempotency_key_taken": 409,
           "internal": 500,
+          "invalid_calendar": 422,
           "invalid_pricing": 422,
           "invalid_settings": 422,
           "invoice_not_open": 409,
@@ -8759,16 +11531,20 @@
           "invoices_unavailable": 503,
           "ledger_refused": 409,
           "ledger_unavailable": 503,
+          "native_without_calendar": 422,
           "no_booking": 409,
+          "no_calendar": 409,
           "no_won_job": 409,
           "not_booked": 409,
           "not_found": 404,
           "not_granted": 503,
           "place_exists": 409,
+          "place_taken": 409,
           "scope_frozen": 409,
           "stale": 409,
           "too_large": 413,
-          "unauthenticated": 401
+          "unauthenticated": 401,
+          "worker_unavailable": 409
         },
         "x-permission": "sa:sites:work:pricing:edit"
       },
@@ -8844,7 +11620,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_won_job`, `not_booked`, `place_exists`, `scope_frozen`, `stale`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable`"
           },
           "422": {
             "content": {
@@ -8854,7 +11630,7 @@
                 }
               }
             },
-            "description": "`invalid_pricing`, `invalid_settings`"
+            "description": "`invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar`"
           },
           "500": {
             "content": {
@@ -8886,6 +11662,7 @@
           "bad_request": 400,
           "booking_done": 409,
           "consent_expired": 409,
+          "email_taken": 409,
           "forbidden": 403,
           "gmb_taken": 409,
           "google_refused": 409,
@@ -8893,6 +11670,7 @@
           "idempotency_conflict": 409,
           "idempotency_key_taken": 409,
           "internal": 500,
+          "invalid_calendar": 422,
           "invalid_pricing": 422,
           "invalid_settings": 422,
           "invoice_not_open": 409,
@@ -8900,15 +11678,19 @@
           "invoices_unavailable": 503,
           "ledger_refused": 409,
           "ledger_unavailable": 503,
+          "native_without_calendar": 422,
           "no_booking": 409,
+          "no_calendar": 409,
           "no_won_job": 409,
           "not_booked": 409,
           "not_found": 404,
           "not_granted": 503,
           "place_exists": 409,
+          "place_taken": 409,
           "scope_frozen": 409,
           "stale": 409,
-          "unauthenticated": 401
+          "unauthenticated": 401,
+          "worker_unavailable": 409
         },
         "x-permission": "sa:sites:work:read"
       },
@@ -8995,7 +11777,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_won_job`, `not_booked`, `place_exists`, `scope_frozen`, `stale`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable`"
           },
           "413": {
             "content": {
@@ -9015,7 +11797,7 @@
                 }
               }
             },
-            "description": "`invalid_pricing`, `invalid_settings`"
+            "description": "`invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar`"
           },
           "500": {
             "content": {
@@ -9047,6 +11829,7 @@
           "bad_request": 400,
           "booking_done": 409,
           "consent_expired": 409,
+          "email_taken": 409,
           "forbidden": 403,
           "gmb_taken": 409,
           "google_refused": 409,
@@ -9054,6 +11837,7 @@
           "idempotency_conflict": 409,
           "idempotency_key_taken": 409,
           "internal": 500,
+          "invalid_calendar": 422,
           "invalid_pricing": 422,
           "invalid_settings": 422,
           "invoice_not_open": 409,
@@ -9061,16 +11845,20 @@
           "invoices_unavailable": 503,
           "ledger_refused": 409,
           "ledger_unavailable": 503,
+          "native_without_calendar": 422,
           "no_booking": 409,
+          "no_calendar": 409,
           "no_won_job": 409,
           "not_booked": 409,
           "not_found": 404,
           "not_granted": 503,
           "place_exists": 409,
+          "place_taken": 409,
           "scope_frozen": 409,
           "stale": 409,
           "too_large": 413,
-          "unauthenticated": 401
+          "unauthenticated": 401,
+          "worker_unavailable": 409
         },
         "x-permission": "sa:sites:work:pricing:edit"
       }
@@ -9148,7 +11936,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_won_job`, `not_booked`, `place_exists`, `scope_frozen`, `stale`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable`"
           },
           "422": {
             "content": {
@@ -9158,7 +11946,7 @@
                 }
               }
             },
-            "description": "`invalid_pricing`, `invalid_settings`"
+            "description": "`invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar`"
           },
           "500": {
             "content": {
@@ -9190,6 +11978,7 @@
           "bad_request": 400,
           "booking_done": 409,
           "consent_expired": 409,
+          "email_taken": 409,
           "forbidden": 403,
           "gmb_taken": 409,
           "google_refused": 409,
@@ -9197,6 +11986,7 @@
           "idempotency_conflict": 409,
           "idempotency_key_taken": 409,
           "internal": 500,
+          "invalid_calendar": 422,
           "invalid_pricing": 422,
           "invalid_settings": 422,
           "invoice_not_open": 409,
@@ -9204,15 +11994,19 @@
           "invoices_unavailable": 503,
           "ledger_refused": 409,
           "ledger_unavailable": 503,
+          "native_without_calendar": 422,
           "no_booking": 409,
+          "no_calendar": 409,
           "no_won_job": 409,
           "not_booked": 409,
           "not_found": 404,
           "not_granted": 503,
           "place_exists": 409,
+          "place_taken": 409,
           "scope_frozen": 409,
           "stale": 409,
-          "unauthenticated": 401
+          "unauthenticated": 401,
+          "worker_unavailable": 409
         },
         "x-permission": "sa:sites:work:read"
       }
@@ -9300,7 +12094,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_won_job`, `not_booked`, `place_exists`, `scope_frozen`, `stale`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable`"
           },
           "413": {
             "content": {
@@ -9320,7 +12114,7 @@
                 }
               }
             },
-            "description": "`invalid_pricing`, `invalid_settings`"
+            "description": "`invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar`"
           },
           "500": {
             "content": {
@@ -9352,6 +12146,7 @@
           "bad_request": 400,
           "booking_done": 409,
           "consent_expired": 409,
+          "email_taken": 409,
           "forbidden": 403,
           "gmb_taken": 409,
           "google_refused": 409,
@@ -9359,6 +12154,7 @@
           "idempotency_conflict": 409,
           "idempotency_key_taken": 409,
           "internal": 500,
+          "invalid_calendar": 422,
           "invalid_pricing": 422,
           "invalid_settings": 422,
           "invoice_not_open": 409,
@@ -9366,16 +12162,20 @@
           "invoices_unavailable": 503,
           "ledger_refused": 409,
           "ledger_unavailable": 503,
+          "native_without_calendar": 422,
           "no_booking": 409,
+          "no_calendar": 409,
           "no_won_job": 409,
           "not_booked": 409,
           "not_found": 404,
           "not_granted": 503,
           "place_exists": 409,
+          "place_taken": 409,
           "scope_frozen": 409,
           "stale": 409,
           "too_large": 413,
-          "unauthenticated": 401
+          "unauthenticated": 401,
+          "worker_unavailable": 409
         },
         "x-permission": "sa:sites:work:pricing:edit"
       }
@@ -9464,7 +12264,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_won_job`, `not_booked`, `place_exists`, `scope_frozen`, `stale`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable`"
           },
           "413": {
             "content": {
@@ -9484,7 +12284,7 @@
                 }
               }
             },
-            "description": "`invalid_pricing`, `invalid_settings`"
+            "description": "`invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar`"
           },
           "500": {
             "content": {
@@ -9516,6 +12316,7 @@
           "bad_request": 400,
           "booking_done": 409,
           "consent_expired": 409,
+          "email_taken": 409,
           "forbidden": 403,
           "gmb_taken": 409,
           "google_refused": 409,
@@ -9523,6 +12324,7 @@
           "idempotency_conflict": 409,
           "idempotency_key_taken": 409,
           "internal": 500,
+          "invalid_calendar": 422,
           "invalid_pricing": 422,
           "invalid_settings": 422,
           "invoice_not_open": 409,
@@ -9530,18 +12332,634 @@
           "invoices_unavailable": 503,
           "ledger_refused": 409,
           "ledger_unavailable": 503,
+          "native_without_calendar": 422,
           "no_booking": 409,
+          "no_calendar": 409,
           "no_won_job": 409,
           "not_booked": 409,
           "not_found": 404,
           "not_granted": 503,
           "place_exists": 409,
+          "place_taken": 409,
           "scope_frozen": 409,
           "stale": 409,
           "too_large": 413,
-          "unauthenticated": 401
+          "unauthenticated": 401,
+          "worker_unavailable": 409
         },
         "x-permission": "sa:sites:work:read"
+      }
+    },
+    "/workers": {
+      "get": {
+        "operationId": "list_workers",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Workers"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`bad_request`"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`unauthenticated`"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`forbidden`"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`not_found`"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable`"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar`"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`internal`"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted`"
+          }
+        },
+        "summary": "Every worker, by name.",
+        "tags": [
+          "calendars"
+        ],
+        "x-errors": {
+          "already_attached": 409,
+          "bad_request": 400,
+          "booking_done": 409,
+          "consent_expired": 409,
+          "email_taken": 409,
+          "forbidden": 403,
+          "gmb_taken": 409,
+          "google_refused": 409,
+          "google_unavailable": 503,
+          "idempotency_conflict": 409,
+          "idempotency_key_taken": 409,
+          "internal": 500,
+          "invalid_calendar": 422,
+          "invalid_pricing": 422,
+          "invalid_settings": 422,
+          "invoice_not_open": 409,
+          "invoice_processing": 409,
+          "invoices_unavailable": 503,
+          "ledger_refused": 409,
+          "ledger_unavailable": 503,
+          "native_without_calendar": 422,
+          "no_booking": 409,
+          "no_calendar": 409,
+          "no_won_job": 409,
+          "not_booked": 409,
+          "not_found": 404,
+          "not_granted": 503,
+          "place_exists": 409,
+          "place_taken": 409,
+          "scope_frozen": 409,
+          "stale": 409,
+          "unauthenticated": 401,
+          "worker_unavailable": 409
+        },
+        "x-permission": "sa:sites:work:read"
+      },
+      "post": {
+        "description": "409 `email_taken`; 422 `invalid_calendar` naming each refused field.",
+        "operationId": "add_worker",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewWorker"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Worker"
+                }
+              }
+            },
+            "description": "A subcontracted worker."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`bad_request`"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`unauthenticated`"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`forbidden`"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`not_found`"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable`"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`too_large`"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar`"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`internal`"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted`"
+          }
+        },
+        "summary": "A new worker: whoever signs in first with that email verified is them.",
+        "tags": [
+          "calendars"
+        ],
+        "x-errors": {
+          "already_attached": 409,
+          "bad_request": 400,
+          "booking_done": 409,
+          "consent_expired": 409,
+          "email_taken": 409,
+          "forbidden": 403,
+          "gmb_taken": 409,
+          "google_refused": 409,
+          "google_unavailable": 503,
+          "idempotency_conflict": 409,
+          "idempotency_key_taken": 409,
+          "internal": 500,
+          "invalid_calendar": 422,
+          "invalid_pricing": 422,
+          "invalid_settings": 422,
+          "invoice_not_open": 409,
+          "invoice_processing": 409,
+          "invoices_unavailable": 503,
+          "ledger_refused": 409,
+          "ledger_unavailable": 503,
+          "native_without_calendar": 422,
+          "no_booking": 409,
+          "no_calendar": 409,
+          "no_won_job": 409,
+          "not_booked": 409,
+          "not_found": 404,
+          "not_granted": 503,
+          "place_exists": 409,
+          "place_taken": 409,
+          "scope_frozen": 409,
+          "stale": 409,
+          "too_large": 413,
+          "unauthenticated": 401,
+          "worker_unavailable": 409
+        },
+        "x-permission": "sa:sites:work:places:edit"
+      }
+    },
+    "/workers/{id}": {
+      "get": {
+        "operationId": "get_worker",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "style": "simple"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Worker"
+                }
+              }
+            },
+            "description": "A subcontracted worker."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`bad_request`"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`unauthenticated`"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`forbidden`"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`not_found`"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable`"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar`"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`internal`"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted`"
+          }
+        },
+        "summary": "A worker.",
+        "tags": [
+          "calendars"
+        ],
+        "x-errors": {
+          "already_attached": 409,
+          "bad_request": 400,
+          "booking_done": 409,
+          "consent_expired": 409,
+          "email_taken": 409,
+          "forbidden": 403,
+          "gmb_taken": 409,
+          "google_refused": 409,
+          "google_unavailable": 503,
+          "idempotency_conflict": 409,
+          "idempotency_key_taken": 409,
+          "internal": 500,
+          "invalid_calendar": 422,
+          "invalid_pricing": 422,
+          "invalid_settings": 422,
+          "invoice_not_open": 409,
+          "invoice_processing": 409,
+          "invoices_unavailable": 503,
+          "ledger_refused": 409,
+          "ledger_unavailable": 503,
+          "native_without_calendar": 422,
+          "no_booking": 409,
+          "no_calendar": 409,
+          "no_won_job": 409,
+          "not_booked": 409,
+          "not_found": 404,
+          "not_granted": 503,
+          "place_exists": 409,
+          "place_taken": 409,
+          "scope_frozen": 409,
+          "stale": 409,
+          "unauthenticated": 401,
+          "worker_unavailable": 409
+        },
+        "x-permission": "sa:sites:work:read"
+      },
+      "put": {
+        "description": "409 `stale`, `email_taken`; 422 `invalid_calendar`.",
+        "operationId": "set_worker",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "style": "simple"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetWorker"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Worker"
+                }
+              }
+            },
+            "description": "A subcontracted worker."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`bad_request`"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`unauthenticated`"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`forbidden`"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`not_found`"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_unavailable`"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`too_large`"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar`"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`internal`"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "`google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted`"
+          }
+        },
+        "summary": "A worker's name and contact, replaced whole.",
+        "tags": [
+          "calendars"
+        ],
+        "x-errors": {
+          "already_attached": 409,
+          "bad_request": 400,
+          "booking_done": 409,
+          "consent_expired": 409,
+          "email_taken": 409,
+          "forbidden": 403,
+          "gmb_taken": 409,
+          "google_refused": 409,
+          "google_unavailable": 503,
+          "idempotency_conflict": 409,
+          "idempotency_key_taken": 409,
+          "internal": 500,
+          "invalid_calendar": 422,
+          "invalid_pricing": 422,
+          "invalid_settings": 422,
+          "invoice_not_open": 409,
+          "invoice_processing": 409,
+          "invoices_unavailable": 503,
+          "ledger_refused": 409,
+          "ledger_unavailable": 503,
+          "native_without_calendar": 422,
+          "no_booking": 409,
+          "no_calendar": 409,
+          "no_won_job": 409,
+          "not_booked": 409,
+          "not_found": 404,
+          "not_granted": 503,
+          "place_exists": 409,
+          "place_taken": 409,
+          "scope_frozen": 409,
+          "stale": 409,
+          "too_large": 413,
+          "unauthenticated": 401,
+          "worker_unavailable": 409
+        },
+        "x-permission": "sa:sites:work:places:edit"
       }
     }
   },
@@ -9557,6 +12975,62 @@
       "type": "object"
     },
     "views": {
+      "calendar": {
+        "description": "The calendars: a week of one, its workers as lanes; an appointment open.",
+        "key": "c",
+        "needs": "sa:sites:work:read",
+        "params": {
+          "properties": {},
+          "required": [],
+          "type": "object"
+        },
+        "path": "/calendar",
+        "query": {
+          "properties": {
+            "calendar": {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "lead": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "description": "A brand: a lowercase slug, 1–64 of `[a-z0-9_-]`, starting alphanumeric.",
+                  "examples": [
+                    "aquafix"
+                  ],
+                  "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+                  "type": "string"
+                },
+                {
+                  "description": "A lead, unique within its brand.",
+                  "examples": [
+                    "L-1"
+                  ],
+                  "type": "string"
+                }
+              ],
+              "type": [
+                "array",
+                "null"
+              ]
+            },
+            "week": {
+              "format": "date",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [],
+          "type": "object"
+        }
+      },
       "experiments": {
         "description": "The landings' experiments and their overrides, of every brand or one.",
         "key": "e",
@@ -9601,6 +13075,22 @@
           "type": "object"
         }
       },
+      "jobs": {
+        "description": "A subcontracted worker's own appointments.",
+        "key": "j",
+        "needs": "sa:sites:jobs:own",
+        "params": {
+          "properties": {},
+          "required": [],
+          "type": "object"
+        },
+        "path": "/jobs",
+        "query": {
+          "properties": {},
+          "required": [],
+          "type": "object"
+        }
+      },
       "leads": {
         "description": "The leads, filtered, and one of them open.",
         "key": "l",
@@ -9622,6 +13112,7 @@
                 "done",
                 "no_show",
                 "requested",
+                "held",
                 null
               ],
               "type": [
