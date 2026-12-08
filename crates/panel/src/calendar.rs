@@ -715,7 +715,7 @@ impl Panel {
 		};
 		let mut properties = json!({"workerId": worker, "startAt": start.to_string(), "endAt": g.end(start).to_string()});
 		if calendar.settings.prepay.is_some() {
-			properties["holdUntil"] = json!((now + SignedDuration::from_mins(LIMITS.hold_minutes)).min(start).to_string());
+			properties["holdUntil"] = json!((now + SignedDuration::from_mins(LIMITS.hold_minutes)).min(start - SignedDuration::from_micros(1)).to_string());
 		}
 		// After the request whatever its clock said, so the fold reads it second.
 		let at = now.max(env.occurred_at + SignedDuration::from_micros(1));
