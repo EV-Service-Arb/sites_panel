@@ -41,6 +41,7 @@ export function failureText(failure: Failure, t: T): string {
     case "no_won_job":
     case "not_booked":
     case "not_found":
+    case "payments_unavailable":
     case "place_exists":
     case "place_taken":
     case "scope_frozen":

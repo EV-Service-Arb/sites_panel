@@ -105,7 +105,20 @@ back to the same page). An operator reads.
 The preview of the contact channels assumes the places' hours are Paris time
 (`entities/place/config/time-zone.ts`): the live data carries no zone.
 
+## Calendar and jobs
+
+**Calendar** draws one calendar (a brand's places in a city cluster) on its own clock (`time_zone`), a week or a
+day with its workers as lanes; an empty slot books a lead waiting for one, a dragged slot moves (to another lane:
+another worker), both through `…/booking/assign`, which refuses only an overlap — hours, time off and buffers are
+the operator's call, said beside each worker. Day or week, the settings and an appointment opened as a page are the
+screen's own state: the view's query names the calendar, the week and the open lead only. **Jobs** is a worker's
+own slots, read on the phone's clock: a job names no calendar, so no zone.
+
 ## What the API does not answer yet
+
+- **Free starts** for an operator (`Free this week`, "+ Book · n free", the free count in the summary): the
+  landings' read is `/api/internal`, not behind the conductor, and computing them here would be a third copy of
+  `panel_core::calendar`.
 
 - **Stages 1–2** (Maps) arrive with the GBP import; until then the overview says so
   rather than showing zeros.

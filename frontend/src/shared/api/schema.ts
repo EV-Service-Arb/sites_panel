@@ -89,7 +89,7 @@ export interface paths {
         /**
          * A brand's new calendar. Every setting is said: there is no default.
          * @description 422 `invalid_calendar` naming every refused field; 409 `place_taken` for a place in another
-         *     calendar.
+         *     calendar; 503 `payments_unavailable` for a deposit without Stripe.
          */
         post: operations["create_calendar"];
         delete?: never;
@@ -110,7 +110,8 @@ export interface paths {
         /**
          * Replaces a calendar whole: name, time zone, settings, places.
          * @description 409 `stale` when `expected_updated_at` is not what it stands at; 409 `place_taken`; 422
-         *     `invalid_calendar`; 422 `native_without_calendar` when a place leaving it books natively.
+         *     `invalid_calendar`; 422 `native_without_calendar` when a place leaving it books natively; 503
+         *     `payments_unavailable` for a deposit without Stripe.
          */
         put: operations["set_calendar"];
         post?: never;
@@ -1153,7 +1154,7 @@ export interface components {
          * @description Which refusal, for a client to act on: its status follows from it.
          * @enum {string}
          */
-        ErrorCode: "already_attached" | "bad_request" | "booking_done" | "consent_expired" | "email_taken" | "forbidden" | "gmb_taken" | "google_refused" | "google_unavailable" | "idempotency_conflict" | "idempotency_key_taken" | "internal" | "invalid_calendar" | "invalid_pricing" | "invalid_settings" | "invoice_not_open" | "invoice_processing" | "invoices_unavailable" | "ledger_refused" | "ledger_unavailable" | "native_without_calendar" | "no_booking" | "no_calendar" | "no_won_job" | "not_booked" | "not_found" | "not_granted" | "place_exists" | "place_taken" | "scope_frozen" | "stale" | "too_large" | "unauthenticated" | "worker_busy" | "worker_unavailable";
+        ErrorCode: "already_attached" | "bad_request" | "booking_done" | "consent_expired" | "email_taken" | "forbidden" | "gmb_taken" | "google_refused" | "google_unavailable" | "idempotency_conflict" | "idempotency_key_taken" | "internal" | "invalid_calendar" | "invalid_pricing" | "invalid_settings" | "invoice_not_open" | "invoice_processing" | "invoices_unavailable" | "ledger_refused" | "ledger_unavailable" | "native_without_calendar" | "no_booking" | "no_calendar" | "no_won_job" | "not_booked" | "not_found" | "not_granted" | "payments_unavailable" | "place_exists" | "place_taken" | "scope_frozen" | "stale" | "too_large" | "unauthenticated" | "worker_busy" | "worker_unavailable";
         /** @description One experiment of a brand: declared by its landing, overridden by an admin. */
         Experiment: {
             brand: components["schemas"]["BrandId"];
@@ -2439,7 +2440,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted` */
+            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted`, `payments_unavailable` */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -2545,7 +2546,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted` */
+            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted`, `payments_unavailable` */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -2640,7 +2641,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted` */
+            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted`, `payments_unavailable` */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -2747,7 +2748,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted` */
+            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted`, `payments_unavailable` */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -2840,7 +2841,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted` */
+            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted`, `payments_unavailable` */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -2945,7 +2946,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted` */
+            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted`, `payments_unavailable` */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -3039,7 +3040,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted` */
+            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted`, `payments_unavailable` */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -3146,7 +3147,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted` */
+            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted`, `payments_unavailable` */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -3252,7 +3253,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted` */
+            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted`, `payments_unavailable` */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -3349,7 +3350,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted` */
+            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted`, `payments_unavailable` */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -3448,7 +3449,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted` */
+            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted`, `payments_unavailable` */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -3541,7 +3542,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted` */
+            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted`, `payments_unavailable` */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -3649,7 +3650,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted` */
+            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted`, `payments_unavailable` */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -3743,7 +3744,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted` */
+            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted`, `payments_unavailable` */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -3852,7 +3853,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted` */
+            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted`, `payments_unavailable` */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -3952,7 +3953,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted` */
+            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted`, `payments_unavailable` */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -4045,7 +4046,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted` */
+            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted`, `payments_unavailable` */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -4136,7 +4137,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted` */
+            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted`, `payments_unavailable` */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -4253,7 +4254,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted` */
+            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted`, `payments_unavailable` */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -4347,7 +4348,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted` */
+            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted`, `payments_unavailable` */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -4441,7 +4442,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted` */
+            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted`, `payments_unavailable` */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -4549,7 +4550,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted` */
+            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted`, `payments_unavailable` */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -4665,7 +4666,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted` */
+            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted`, `payments_unavailable` */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -4780,7 +4781,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted` */
+            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted`, `payments_unavailable` */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -4874,7 +4875,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted` */
+            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted`, `payments_unavailable` */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -4968,7 +4969,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted` */
+            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted`, `payments_unavailable` */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -5089,7 +5090,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted` */
+            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted`, `payments_unavailable` */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -5209,7 +5210,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted` */
+            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted`, `payments_unavailable` */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -5329,7 +5330,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted` */
+            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted`, `payments_unavailable` */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -5423,7 +5424,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted` */
+            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted`, `payments_unavailable` */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -5532,7 +5533,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted` */
+            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted`, `payments_unavailable` */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -5652,7 +5653,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted` */
+            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted`, `payments_unavailable` */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -5759,7 +5760,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted` */
+            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted`, `payments_unavailable` */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -5879,7 +5880,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted` */
+            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted`, `payments_unavailable` */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -6000,7 +6001,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted` */
+            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted`, `payments_unavailable` */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -6122,7 +6123,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted` */
+            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted`, `payments_unavailable` */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -6227,7 +6228,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted` */
+            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted`, `payments_unavailable` */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -6335,7 +6336,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted` */
+            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted`, `payments_unavailable` */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -6430,7 +6431,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted` */
+            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted`, `payments_unavailable` */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -6525,7 +6526,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted` */
+            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted`, `payments_unavailable` */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -6633,7 +6634,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted` */
+            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted`, `payments_unavailable` */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -6727,7 +6728,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted` */
+            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted`, `payments_unavailable` */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -6837,7 +6838,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted` */
+            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted`, `payments_unavailable` */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -6932,7 +6933,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted` */
+            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted`, `payments_unavailable` */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -7023,7 +7024,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted` */
+            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted`, `payments_unavailable` */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -7117,7 +7118,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted` */
+            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted`, `payments_unavailable` */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -7224,7 +7225,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted` */
+            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted`, `payments_unavailable` */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -7331,7 +7332,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted` */
+            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted`, `payments_unavailable` */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -7424,7 +7425,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted` */
+            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted`, `payments_unavailable` */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -7531,7 +7532,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted` */
+            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted`, `payments_unavailable` */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -7637,7 +7638,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted` */
+            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted`, `payments_unavailable` */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -7728,7 +7729,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted` */
+            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted`, `payments_unavailable` */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -7833,7 +7834,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted` */
+            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted`, `payments_unavailable` */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -7927,7 +7928,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted` */
+            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted`, `payments_unavailable` */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -8034,7 +8035,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted` */
+            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted`, `payments_unavailable` */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -8063,7 +8064,7 @@ export const contactChannelValues: ReadonlyArray<FlattenedDeepRequired<component
 export const currencyValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Currency"]> = ["EUR", "USD", "GBP", "AUD"];
 export const dayOfWeekValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["DayOfWeek"]> = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 export const dayPartValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["DayPart"]> = ["morning", "afternoon", "evening"];
-export const errorCodeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["ErrorCode"]> = ["already_attached", "bad_request", "booking_done", "consent_expired", "email_taken", "forbidden", "gmb_taken", "google_refused", "google_unavailable", "idempotency_conflict", "idempotency_key_taken", "internal", "invalid_calendar", "invalid_pricing", "invalid_settings", "invoice_not_open", "invoice_processing", "invoices_unavailable", "ledger_refused", "ledger_unavailable", "native_without_calendar", "no_booking", "no_calendar", "no_won_job", "not_booked", "not_found", "not_granted", "place_exists", "place_taken", "scope_frozen", "stale", "too_large", "unauthenticated", "worker_busy", "worker_unavailable"];
+export const errorCodeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["ErrorCode"]> = ["already_attached", "bad_request", "booking_done", "consent_expired", "email_taken", "forbidden", "gmb_taken", "google_refused", "google_unavailable", "idempotency_conflict", "idempotency_key_taken", "internal", "invalid_calendar", "invalid_pricing", "invalid_settings", "invoice_not_open", "invoice_processing", "invoices_unavailable", "ledger_refused", "ledger_unavailable", "native_without_calendar", "no_booking", "no_calendar", "no_won_job", "not_booked", "not_found", "not_granted", "payments_unavailable", "place_exists", "place_taken", "scope_frozen", "stale", "too_large", "unauthenticated", "worker_busy", "worker_unavailable"];
 export const funnelByValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["FunnelBy"]> = ["location"];
 export const funnelStepStageValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["FunnelStep"]["stage"]> = ["created", "contacted", "quoted", "won", "completed", "paid"];
 export const invoiceStateValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["InvoiceState"]> = ["cancelled", "expired", "creating", "open", "processing", "paid"];
