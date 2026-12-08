@@ -7,6 +7,7 @@ import { CSRF_HEADER, readCsrf } from "./csrf";
 import { HOP } from "./hop.generated";
 import openapi from "./openapi.json";
 import type { paths } from "./schema";
+import { validators } from "./validators";
 
 /** What the conductor's forward refuses itself, before sites hears the request. */
 type Hop = keyof typeof HOP;
@@ -23,6 +24,7 @@ let client: Api<paths, Hop> | null = null;
 export function api(): Api<paths, Hop> {
   client ??= createApi<paths, Hop>({
     document: openapi,
+    validators,
     hop: HOP,
     baseUrl: host().api,
     headers: (method) => {
