@@ -1,0 +1,308 @@
+[
+  {
+    "what": "two days, the second full",
+    "answer": {
+      "time_zone": "Europe/Paris",
+      "duration_minutes": 60,
+      "prepay": null,
+      "days": [
+        {
+          "date": "2026-12-08",
+          "starts": [
+            "09:00",
+            "09:30",
+            "14:00"
+          ]
+        },
+        {
+          "date": "2026-12-09",
+          "starts": []
+        }
+      ]
+    },
+    "slots": {
+      "time_zone": "Europe/Paris",
+      "duration_minutes": 60,
+      "prepay": null,
+      "days": [
+        {
+          "date": "2026-12-08",
+          "starts": [
+            "09:00",
+            "09:30",
+            "14:00"
+          ]
+        },
+        {
+          "date": "2026-12-09",
+          "starts": []
+        }
+      ]
+    }
+  },
+  {
+    "what": "a deposit asked",
+    "answer": {
+      "time_zone": "Europe/Paris",
+      "duration_minutes": 60,
+      "prepay": {
+        "amount_cents": 2000,
+        "currency": "EUR"
+      },
+      "days": [
+        {
+          "date": "2026-12-08",
+          "starts": [
+            "09:00",
+            "09:30",
+            "14:00"
+          ]
+        },
+        {
+          "date": "2026-12-09",
+          "starts": []
+        }
+      ]
+    },
+    "slots": {
+      "time_zone": "Europe/Paris",
+      "duration_minutes": 60,
+      "prepay": {
+        "amount_cents": 2000,
+        "currency": "EUR"
+      },
+      "days": [
+        {
+          "date": "2026-12-08",
+          "starts": [
+            "09:00",
+            "09:30",
+            "14:00"
+          ]
+        },
+        {
+          "date": "2026-12-09",
+          "starts": []
+        }
+      ]
+    }
+  },
+  {
+    "what": "no day asked of it has a start",
+    "answer": {
+      "time_zone": "Europe/Paris",
+      "duration_minutes": 60,
+      "prepay": null,
+      "days": [
+        {
+          "date": "2026-12-08",
+          "starts": []
+        }
+      ]
+    },
+    "slots": {
+      "time_zone": "Europe/Paris",
+      "duration_minutes": 60,
+      "prepay": null,
+      "days": [
+        {
+          "date": "2026-12-08",
+          "starts": []
+        }
+      ]
+    }
+  },
+  {
+    "what": "the place is in no calendar",
+    "answer": {},
+    "slots": null
+  },
+  {
+    "what": "no time zone",
+    "answer": {
+      "duration_minutes": 60,
+      "prepay": null,
+      "days": [
+        {
+          "date": "2026-12-08",
+          "starts": [
+            "09:00",
+            "09:30",
+            "14:00"
+          ]
+        },
+        {
+          "date": "2026-12-09",
+          "starts": []
+        }
+      ]
+    },
+    "slots": null
+  },
+  {
+    "what": "a start not HH:MM",
+    "answer": {
+      "time_zone": "Europe/Paris",
+      "duration_minutes": 60,
+      "prepay": null,
+      "days": [
+        {
+          "date": "2026-12-08",
+          "starts": [
+            "9:00"
+          ]
+        }
+      ]
+    },
+    "slots": null
+  },
+  {
+    "what": "a start past the day",
+    "answer": {
+      "time_zone": "Europe/Paris",
+      "duration_minutes": 60,
+      "prepay": null,
+      "days": [
+        {
+          "date": "2026-12-08",
+          "starts": [
+            "24:00"
+          ]
+        }
+      ]
+    },
+    "slots": null
+  },
+  {
+    "what": "a date that is no day",
+    "answer": {
+      "time_zone": "Europe/Paris",
+      "duration_minutes": 60,
+      "prepay": null,
+      "days": [
+        {
+          "date": "2026-02-30",
+          "starts": []
+        }
+      ]
+    },
+    "slots": null
+  },
+  {
+    "what": "a field of its own",
+    "answer": {
+      "time_zone": "Europe/Paris",
+      "duration_minutes": 60,
+      "prepay": null,
+      "days": [
+        {
+          "date": "2026-12-08",
+          "starts": [
+            "09:00",
+            "09:30",
+            "14:00"
+          ]
+        },
+        {
+          "date": "2026-12-09",
+          "starts": []
+        }
+      ],
+      "worker": 1
+    },
+    "slots": null
+  },
+  {
+    "what": "a deposit in no currency",
+    "answer": {
+      "time_zone": "Europe/Paris",
+      "duration_minutes": 60,
+      "prepay": {
+        "amount_cents": 2000,
+        "currency": "eur"
+      },
+      "days": [
+        {
+          "date": "2026-12-08",
+          "starts": [
+            "09:00",
+            "09:30",
+            "14:00"
+          ]
+        },
+        {
+          "date": "2026-12-09",
+          "starts": []
+        }
+      ]
+    },
+    "slots": null
+  },
+  {
+    "what": "a deposit of nothing",
+    "answer": {
+      "time_zone": "Europe/Paris",
+      "duration_minutes": 60,
+      "prepay": {
+        "amount_cents": 0,
+        "currency": "EUR"
+      },
+      "days": [
+        {
+          "date": "2026-12-08",
+          "starts": [
+            "09:00",
+            "09:30",
+            "14:00"
+          ]
+        },
+        {
+          "date": "2026-12-09",
+          "starts": []
+        }
+      ]
+    },
+    "slots": null
+  },
+  {
+    "what": "a duration as text",
+    "answer": {
+      "time_zone": "Europe/Paris",
+      "duration_minutes": "60",
+      "prepay": null,
+      "days": [
+        {
+          "date": "2026-12-08",
+          "starts": [
+            "09:00",
+            "09:30",
+            "14:00"
+          ]
+        },
+        {
+          "date": "2026-12-09",
+          "starts": []
+        }
+      ]
+    },
+    "slots": null
+  },
+  {
+    "what": "starts out of order",
+    "answer": {
+      "time_zone": "Europe/Paris",
+      "duration_minutes": 60,
+      "prepay": null,
+      "days": [
+        {
+          "date": "2026-12-08",
+          "starts": [
+            "10:00",
+            "09:00"
+          ]
+        }
+      ]
+    },
+    "slots": null
+  }
+]

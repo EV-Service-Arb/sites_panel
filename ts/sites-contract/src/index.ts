@@ -9,3 +9,4 @@ export { normalizePhone, phoneProblem } from "./phone.js";
 export { checkPlaceLive, isInstant, type PlaceProblem } from "./place.js";
 export { mulBp, priceOf, roundTo, type Price, type PriceLine, type PricingInputs, type PricingLabels } from "./price.js";
 export { checkPricingModel, type PricingProblem } from "./pricing.js";
+export { bookingRejection, slotsOf, slotsPath, startAtOf } from "./slots.js";

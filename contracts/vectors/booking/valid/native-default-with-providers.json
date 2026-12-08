@@ -1,0 +1,8 @@
+{
+  "default": "native",
+  "providers": {
+    "link": {
+      "url": "https://example.com/book"
+    }
+  }
+}

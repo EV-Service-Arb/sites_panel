@@ -251,7 +251,15 @@ pub fn check(key: &TypeKey, kind: SourceKind, properties: &Value, subject: &Subj
 				// The site names its lead twice, in the subject and as its leadRef: they
 				// must be the one id, or the booking would join another lead than it says.
 				let date = p.preferred_date.as_deref().map(|d| day("properties.preferred_date", d)).transpose()?;
-				let start = p.start_at.as_deref().map(|s| instant("properties.start_at", s)).transpose()?;
+				// The sites' rule for an instant (`isInstant`), then read.
+				let start = p
+					.start_at
+					.as_deref()
+					.map(|s| match panel_core::place::is_instant(s) {
+						true => instant("properties.start_at", s),
+						false => Err(Invalid::new("properties.start_at is not an RFC 3339 instant like \"2026-12-08T10:00:00+01:00\"")),
+					})
+					.transpose()?;
 				let r = booking::requested(&p.lead_ref, &p.provider, date, p.preferred_part.as_deref(), start)?;
 				if subject.lead_id.as_ref().map(|l| l.as_str()) != Some(p.lead_ref.as_str()) {
 					return Err(Invalid::new("properties.lead_ref is not subject.lead_id"));

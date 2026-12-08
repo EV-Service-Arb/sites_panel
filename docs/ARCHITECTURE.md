@@ -47,6 +47,8 @@ crates/panel_core/                   no I/O: no database, network, clock or rand
                                      the cent
   src/booking.rs                     providers, a place's booking config and its URL rule, a
                                      lead's booking folded
+  src/calendar.rs                    a calendar's settings, its grid of starts, who is free and
+                                     who gets a slot
   src/phone.rs                       a typed phone number as the funnel reads it (E.164)
 crates/panel/                        the engine
   src/lib.rs                         the `Panel` facade: ingest under a grant, PII, rebuild
@@ -70,6 +72,8 @@ crates/panel/                        the engine
                                      the preview, and what a site is answered
   src/booking.rs                     operators' slots, the providers' seam (PushSource,
                                      PullSource), matching, the leased pull
+  src/calendar.rs                    calendars and workers changed, the slots, a native request's
+                                     worker, an operator's assign, a worker's jobs, lapsed holds
   src/invoices.rs                    invoices issued through banking, mirrored, confirmed
   src/live.rs                        the in-process bus of the tables each committed write touched
                                      (see "The change feed")
@@ -97,6 +101,8 @@ crates/panel_server/                 the `sites_panel` binary: CLI and HTTP, thi
                                      /api/internal/brands/{brand}/experiments
   src/capture.rs                     PostHog's capture API (reqwest) and the sender in `serve`
   src/booking.rs                     /api/v1 booking routes, POST /api/hooks/booking/…
+  src/calendars.rs                   /api/v1 calendars, workers, appointments, assign, jobs; the
+                                     sites' GET …/slots; the lapsed holds' pass
   src/google_calendar.rs             the google_calendar pull adapter (reqwest), its schedule,
                                      the CLI's OAuth consent
   src/invoices.rs, scope_ledger.rs   /api/v1/invoices; banking's ScopeLedger over mTLS
@@ -262,6 +268,7 @@ GET    /calendars/{id}
 PUT    /calendars/{id}
 DELETE /calendars/{id}
 GET    /calendars/{id}/{history,appointments}
+GET    /calendars/{id}/appointments/{brand}/{lead}/free
 PUT    /calendars/{id}/workers/{worker}
 GET    /workers
 POST   /workers
@@ -708,15 +715,18 @@ client certificate (mTLS) and by a `typ=service` token minted over the same chan
 ## Booking
 
 FORM-VARIANTS-SPEC, "Booking providers contract" (2026-10-04). Providers, a closed set:
-`manual | link | google_calendar | cal_com` (`calendly` next, same seams). The rules are
+`manual | link | google_calendar | cal_com | native` (`calendly` next, same seams); `native` is ours
+([Calendars](#calendars)). The rules are
 normative in `contracts/vectors/booking/README.md`: `panel_core::booking::check_config` and the
 package's `checkBookingConfig` are held to `valid/`, `invalid/` and `urls.json`, the registry
 (`crates/panel/tests/it/booking.rs`) and `bookingRequested` to `requested/`. Which provider a
 visitor is offered and the link a page opens are the site's (sites-tools).
 
 **A place's `booking`** (place settings, `PlaceLive.booking` in `/api/internal/…/locations`):
-`{"default": <provider>, "providers": {<provider>: {"url"}}}`. `manual` is always available and
-never a key of `providers`; `default` is `manual` or a key of it. URL rule (every page): ≤ 2048
+`{"default": <provider>, "providers": {<provider>: {"url"}}}`. `manual` and `native` have no page and
+are never keys of `providers`; `default` is `manual`, `native` or a key of it. `native` is refused
+(422 `native_without_calendar`) for a place in no calendar, and such a place cannot leave its
+calendar, nor the calendar be deleted. URL rule (every page): ≤ 2048
 printable ASCII, literal `https://`, no `#` nor `\`, no `@`/`:`/`[` in the authority, a dotted
 DNS name whose last label is not a number; query allowed. `google_calendar`:
 `calendar.app.google/…` or `calendar.google.com/calendar/appointments/…`; `cal_com`:
@@ -727,17 +737,25 @@ DNS name whose last label is not a number; query allowed. `google_calendar`:
 
 ```text
 booking.requested@1      site    {lead_ref = subject.lead_id (lead-<row>-<8hex>), provider,
-                                 preferred_date?, preferred_part? (manual only)}; no null, no
-                                 free text; the date 2 days back – 366 ahead of arrival (checked
-                                 at ingest, not by the registry: a rebuild never re-judges it).
-                                 Before its lead's lead.created: verdict `deferred`, the batch
-                                 answered 409 + Retry-After 30 (a site's outbox retries 409/425 on it)
+                                 preferred_date?, preferred_part? (manual only), start_at? (native
+                                 only, and always)}; no null, no free text; the date 2 days back –
+                                 366 ahead of arrival (checked at ingest, not by the registry: a
+                                 rebuild never re-judges it). Before its lead's lead.created: verdict
+                                 `deferred`, the batch answered 409 + Retry-After 30 (a site's outbox
+                                 retries 409/425 on it). Native: given its worker as it is journaled
+                                 (Calendars), or rejected `<word>: …`
+booking.assigned@1       booking {worker_id, start_at, end_at, hold_until?}: the panel's pick for a
+                         panel   native request (source.id native), or an operator's → booked, or
+                                 held while hold_until is set
+booking.paid@1           booking {external_ref, amount_cents, currency}: a held slot's deposit
+                                 → booked
 booking.created@1        booking {provider (with an adapter), external_ref, start_at, end_at?,
                                  match? (ref|contact, exactly with subject.lead_id), version,
                                  booked_at?}; the attendee in pii, sealed
 booking.canceled@1       booking {provider, external_ref, version}
 booking.set@1            panel   {start_at, end_at?}             → booked
-booking.status_changed@1 panel   {status: done|no_show|canceled} → only from booked
+booking.status_changed@1 panel   {status: done|no_show|canceled} → only from booked (canceled:
+                         booking  held too); kind booking only cancels, a lapsed hold
 booking.cleared@1        panel   {}                              → none
 booking.attached@1       panel   {provider, external_ref}, subject.lead_id the lead
 ```
@@ -753,7 +771,7 @@ down (refused while a `booking` event exists).
 `(brand, provider, external_ref)`, its id derived from them; its slot, booked or canceled, its
 lead and `match` — NULL while unmatched), and a lead's `booking_*` columns, folded
 (`panel_core::booking::fold`) from its own booking facts and the events of the providers'
-bookings joined to it now. Statuses `none | requested | booked | canceled | done | no_show`;
+bookings joined to it now. Statuses `none | requested | held | booked | canceled | done | no_show`;
 an operator's action not allowed from where it stands is a 409, and the fold passes over it
 too, so a race lands where the first left it. A provider's change does not reopen a booking
 an operator closed. A provider's booking is joined by: the latest `booking.attached`, else the
@@ -808,6 +826,67 @@ when), and answers a page that goes on to `return_to`. A new consent replaces th
 **API** (`/api/v1`, Work, writes `sa:sites:work:leads:edit`): a lead's slot set or cleared by
 hand and its end, the providers' unmatched bookings and a hand attach; `GET /leads?booking=`
 filters by where the booking stands; `Lead.booking` is the lead's booking folded.
+
+## Calendars
+
+The unit of the operation (a category in a city cluster) books on one calendar: a brand's set of
+places (a place in one at most), an IANA time zone, and how its slots are cut — every field said,
+no default (`panel_core::calendar::Settings`):
+
+```text
+duration_minutes 5–720   step_minutes 5–720   buffer_minutes 0–240   notice_minutes 0–43200
+horizon_days 1–366 (today and the days after, local)   prepay {amount_cents, currency} | null
+```
+
+Workers are people (name, email lowercase, phone E.164), one across calendars, never deleted (the
+journal names them); the first user assertion carrying the email with `email_verified` binds its
+`sub` (on a `sa:sites:jobs:own` request). In a calendar each has a week (the places' `hours` shape
+and rule, in the calendar's zone), time off as instants `[{from, to}]`, and `active`. Tables
+`calendars` (deleted softly), `calendar_places`, `workers`, `calendar_workers`; every change of a
+calendar or of a worker's standing in it goes to append-only `calendar_changes` in its write
+transaction, under `expected_updated_at` (409 `stale`), as places' settings do.
+
+- **The grid.** A start is on it when its wall-clock minute from the local midnight is a multiple
+  of the step; a time the clocks skip is none, one they repeat its earlier instant
+  (`contracts/vectors/booking/start-at.json`, `startAtOf`).
+- **Free.** A worker is free at a start when one row of their hours holds `[start, end + buffer]` on
+  its local day, no time off overlaps it, and none of their appointments in any calendar (booked,
+  done, no-show, or held and not lapsed), each with the buffer after it, does. Place hours do not
+  limit slots.
+- **The pick**, in the transaction that journals a native `booking.requested` (BEGIN IMMEDIATE, so
+  two visitors never take one slot): its lead booked already → `already_booked`; its place in no
+  calendar → `native_without_calendar`; off the grid → `slot_off_grid`; sooner than the notice or
+  past the horizon → `slot_out_of_range`; else of the active workers free then, the one with the
+  fewest appointments that local day (every calendar), then the lowest id, given it by
+  `booking.assigned` (kind booking, id derived from the request's, `occurred_at` after it); none →
+  `slot_taken`. A rejection journals neither event: the page offers another start. With
+  `prepay` the slot is `held` 15 minutes (`hold_until`, never past the start) until
+  `booking.paid`; the slots read treats a lapsed hold as free at once, and a pass every minute
+  cancels it (`booking.status_changed{canceled}`, kind booking).
+- **An operator** gives or moves a slot (`POST …/booking/assign {worker_id, start_at?}`) to an active
+  worker of the place's calendar, past their hours or a buffer if they say so, never over another
+  of the worker's appointments (409 `worker_busy`); a held slot stays held. `GET
+  …/appointments/{brand}/{lead}/free?start_at` lists who could take it, and whether it fits their
+  week. Their `booking.assigned` (and a worker's done / no-show) is dated after every event of the
+  lead, so the fold reads it last.
+
+```text
+GET /api/internal/brands/{brand}/locations/{slug}/slots?from=YYYY-MM-DD&days=1..31
+     no assertion, with the places' reads (32 at once, 3 s)
+     200 {time_zone, duration_minutes, prepay, days: [{date, starts: ["HH:MM", …]}]}: the starts
+     some active worker is free at, no sooner than the notice, none past the horizon; {} for a place
+     in no calendar, unknown, or a brand or slug that cannot be one; 404 only when withdrawn;
+     400 for another query
+```
+
+Under `/api/v1`: calendars and workers (writes `sa:sites:work:places:edit`, reads `…:work:read`,
+`gmb=` narrowing calendars to those holding a linked place), a calendar's appointments
+`?from&to` (RFC 3339, ≤ 62 days: every lead of its places with a slot starting then, any provider,
+with its worker, who gave it — `assigned.by` null for the panel's pick — and what the lead chose;
+name, phone, address, need with `…:pii:see`; `gmb=` as every read), and a worker's own
+(`sa:sites:jobs:own`): `GET /jobs?from&to`, their slots only with the customer's name, phone,
+address, need and locality, and `POST /jobs/{brand}/{lead}/status {done|no_show}` (404 for one not
+theirs). The `booked` note names the worker.
 
 ## Invariants
 

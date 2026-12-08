@@ -46,6 +46,7 @@ export function failureText(failure: Failure, t: T): string {
     case "scope_frozen":
     case "stale":
     case "too_large":
+    case "worker_busy":
     case "worker_unavailable":
       return failure.error;
     default:

@@ -153,6 +153,34 @@ pub struct Appointment {
 	pub lead: LeadRow,
 	/// Its creation's PII, for whoever may see it.
 	pub pii: Option<Value>,
+	/// Who gave its worker the slot last.
+	pub assigned: Option<Assigned>,
+}
+
+/// Who gave a worker a slot, and when: the panel picking as the request was journaled, or an
+/// operator.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Assigned {
+	/// The operator; `None`: the panel's own pick.
+	pub by: Option<Uuid>,
+	pub at: Timestamp,
+}
+
+/// Who of a calendar could take a lead's slot at a start: the active workers with no other
+/// appointment over it, but the one who has it.
+#[derive(Clone, Debug)]
+pub struct FreeAt {
+	pub start: Timestamp,
+	pub end: Timestamp,
+	pub workers: Vec<FreeWorker>,
+}
+
+#[derive(Clone, Debug)]
+pub struct FreeWorker {
+	pub worker: i64,
+	pub name: String,
+	/// Within their hours, off no time off, clear of every buffer: what the landing would offer.
+	pub fits: bool,
 }
 
 /// What a landing is answered for a place's free starts.
@@ -439,7 +467,48 @@ impl Panel {
 			}
 			reads::slotted(&mut conn, calendar, from, to, gmbs).await?
 		};
-		Ok(self.appointed(rows, pii)?)
+		Ok(self.appointed(rows, pii).await?)
+	}
+
+	/// Who of the calendar is free to take a lead's slot at `start` (its own start when `None`).
+	pub async fn free_workers(&self, calendar: i64, brand: &BrandId, lead: &LeadId, start: Option<Timestamp>, now: Timestamp) -> Result<FreeAt, CalendarError> {
+		let mut conn = self.store.pool().acquire().await.wrap_err("a connection")?;
+		let c = match calendars::calendar(&mut conn, calendar).await? {
+			Some(c) if !c.deleted => c,
+			_ => return Err(CalendarError::NotFound),
+		};
+		let row = reads::lead(&mut conn, brand, lead).await?.ok_or(CalendarError::NotFound)?;
+		if row.location_id.as_ref().is_none_or(|l| !c.places.iter().any(|p| p.as_str() == l)) {
+			return Err(CalendarError::NotFound);
+		}
+		let start = start
+			.or(row.booking.start_at)
+			.ok_or_else(|| CalendarError::Invalid(FieldErrors::from([("start_at".to_owned(), "is required: the lead has no slot yet".to_owned())])))?;
+		let g = grid(&c)?;
+		let end = match (row.booking.start_at, row.booking.end_at) {
+			(Some(s), Some(e)) if s == start => e,
+			_ => g.end(start),
+		};
+		let members: Vec<Member> = active(&mut conn, c.id).await?.into_iter().filter(|m| Some(m.worker) != row.booking.worker).collect();
+		let ids: Vec<i64> = members.iter().map(|m| m.worker).collect();
+		let day = SignedDuration::from_hours(24);
+		let busy = calendars::busy(&mut conn, &ids, start - day, start + day, now, Some((brand.as_str(), lead.as_str()))).await?;
+		let mut workers = Vec::new();
+		for m in &members {
+			if busy.iter().any(|b| b.worker == m.worker && b.start < end && start < b.end) {
+				continue;
+			}
+			let name = calendars::worker_by_id(&mut conn, m.worker)
+				.await?
+				.ok_or_else(|| eyre::eyre!("calendar {calendar} names worker {}, who is not there", m.worker))?
+				.name;
+			workers.push(FreeWorker {
+				worker: m.worker,
+				name,
+				fits: g.is_free(m, &busy, start),
+			});
+		}
+		Ok(FreeAt { start, end, workers })
 	}
 
 	/// Binds the worker with this email to the user `sub`, the first time a user with it
@@ -470,7 +539,7 @@ impl Panel {
 			let mut conn = self.store.pool().acquire().await.wrap_err("a connection")?;
 			reads::jobs(&mut conn, sub, from, to).await?
 		};
-		self.appointed(rows, Pii::Reveal)
+		self.appointed(rows, Pii::Reveal).await
 	}
 
 	/// A worker closes a slot given to them: done or no show. Another's is not found.
@@ -532,20 +601,19 @@ impl Panel {
 		}
 		.ok_or(ActionError::Conflict(Conflict::NoCalendar))?;
 		let g = grid(&calendar)?;
-		let member = active(&mut tx, calendar.id)
-			.await?
-			.into_iter()
-			.find(|m| m.worker == worker)
-			.ok_or(ActionError::Conflict(Conflict::WorkerUnavailable))?;
-		let day = SignedDuration::from_hours(24);
-		let busy = calendars::busy(&mut tx, &[worker], start - day, start + day, now, Some((brand.as_str(), lead.as_str()))).await?;
-		if !g.is_free(&member, &busy, start) {
+		if !active(&mut tx, calendar.id).await?.iter().any(|m| m.worker == worker) {
 			return Err(ActionError::Conflict(Conflict::WorkerUnavailable));
 		}
 		let end = match (b.start_at, b.end_at) {
 			(Some(s), Some(e)) if s == start => e,
 			_ => g.end(start),
 		};
+		// The operator's call: past the worker's hours and buffers, only not over another of theirs.
+		let day = SignedDuration::from_hours(24);
+		let busy = calendars::busy(&mut tx, &[worker], start - day, start + day, now, Some((brand.as_str(), lead.as_str()))).await?;
+		if busy.iter().any(|b| b.start < end && start < b.end) {
+			return Err(ActionError::Conflict(Conflict::WorkerBusy));
+		}
 		let mut properties = json!({"workerId": worker, "startAt": start.to_string(), "endAt": end.to_string()});
 		if let Some(hold) = b.hold_until {
 			properties["holdUntil"] = json!(hold.to_string());
@@ -662,16 +730,18 @@ impl Panel {
 		})))
 	}
 
-	fn appointed(&self, rows: Vec<LeadRow>, pii: Pii) -> eyre::Result<Vec<Appointment>> {
-		rows.into_iter()
-			.map(|lead| {
-				let pii = match (pii, &lead.creation) {
-					(Pii::Reveal, Some(sealed)) => self.open_pii(sealed)?,
-					_ => None,
-				};
-				Ok(Appointment { lead, pii })
-			})
-			.collect()
+	async fn appointed(&self, rows: Vec<LeadRow>, pii: Pii) -> eyre::Result<Vec<Appointment>> {
+		let mut conn = self.store.pool().acquire().await.wrap_err("a connection")?;
+		let mut out = Vec::with_capacity(rows.len());
+		for lead in rows {
+			let pii = match (pii, &lead.creation) {
+				(Pii::Reveal, Some(sealed)) => self.open_pii(sealed)?,
+				_ => None,
+			};
+			let assigned = calendars::last_assigned(&mut conn, &lead.brand_id, &lead.lead_id).await?;
+			out.push(Appointment { lead, pii, assigned });
+		}
+		Ok(out)
 	}
 }
 

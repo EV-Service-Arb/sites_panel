@@ -1,0 +1,218 @@
+//! Calendars over HTTP, on the real router and a throwaway SQLite file: an operator's calendar,
+//! workers and their week, refused as the API says; the native default only for a place in a
+//! calendar; the free starts a landing reads; the appointments as a calendar shows them, PII and
+//! GMBs as for every read; a worker's own jobs once their verified email binds them.
+
+use axum::http::StatusCode;
+use jiff::{SignedDuration, Timestamp, ToSpan, tz::TimeZone};
+use panel::testing::{Conductor, TestDb, batch, event, grant, panel};
+use panel_core::calendar::start_at;
+use panel_server::testing::{As, Client, alias, app};
+use sa_auth::{PermissionSet, SourceKind};
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+const LEAD: &str = "lead-7-0a1b2c3d";
+
+fn settings() -> Value {
+	json!({"duration_minutes": 60, "step_minutes": 30, "buffer_minutes": 0, "notice_minutes": 60, "horizon_days": 14, "prepay": null})
+}
+
+#[tokio::test]
+async fn an_operator_runs_a_calendar_and_a_worker_sees_their_jobs() {
+	let db = TestDb::create().await;
+	let panel = panel(&db).await;
+	let conductor = Conductor::new("k1");
+	let app = app(panel.clone(), &conductor);
+	let admin = Client {
+		app: &app,
+		conductor: &conductor,
+		who: As::user(alias("sa:admin")),
+	};
+
+	let mut without_prepay = settings();
+	without_prepay.as_object_mut().unwrap().remove("prepay");
+	let calendar = |settings: Value, tz: &str, places: Value| json!({"brand": "aquafix", "name": "Plumbing · Clermont", "time_zone": tz, "settings": settings, "places": places});
+	assert_eq!(
+		admin.post("/api/v1/calendars", calendar(without_prepay, "Europe/Paris", json!(["royat"]))).await.0,
+		StatusCode::BAD_REQUEST,
+		"no default: prepay is said"
+	);
+	let mut short = settings();
+	short["duration_minutes"] = json!(3);
+	let (status, body) = admin.post("/api/v1/calendars", calendar(short, "Mars/Olympus", json!(["royat"]))).await;
+	assert_eq!((status, body["code"].as_str()), (StatusCode::UNPROCESSABLE_ENTITY, Some("invalid_calendar")), "{body}");
+	assert!(
+		body["error"].as_str().unwrap().contains("duration_minutes") && body["error"].as_str().unwrap().contains("time_zone"),
+		"{body}"
+	);
+	let (status, made) = admin.post("/api/v1/calendars", calendar(settings(), "Europe/Paris", json!(["royat"]))).await;
+	assert_eq!(status, StatusCode::CREATED, "{made}");
+	let id = made["id"].as_i64().unwrap();
+	let (status, body) = admin.post("/api/v1/calendars", calendar(settings(), "Europe/Paris", json!(["royat"]))).await;
+	assert_eq!((status, body["code"].as_str()), (StatusCode::CONFLICT, Some("place_taken")));
+
+	let worker_sub = Uuid::now_v7();
+	let email = format!("{}@Example.com", worker_sub.simple());
+	let (status, worker) = admin.post("/api/v1/workers", json!({"name": "Ana", "email": email})).await;
+	assert_eq!(status, StatusCode::CREATED, "{worker}");
+	assert_eq!((worker["email"].as_str(), &worker["signed_in"]), (Some(email.to_lowercase().as_str()), &json!(false)));
+	assert_eq!(admin.post("/api/v1/workers", json!({"name": "Ana bis", "email": email})).await.1["code"], "email_taken");
+	let w = worker["id"].as_i64().unwrap();
+	let every_day = json!([{"days": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"], "opens": "08:00", "closes": "20:00"}]);
+	let member = format!("/api/v1/calendars/{id}/workers/{w}");
+	let (status, body) = admin
+		.put(
+			&member,
+			json!({"hours": [{"days": ["Monday"], "opens": "18:00", "closes": "08:00"}], "time_off": [], "active": true}),
+		)
+		.await;
+	assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+	assert!(body["error"].as_str().unwrap().contains("hours[0].closes"), "{body}");
+	let (status, body) = admin.put(&member, json!({"hours": every_day, "time_off": [], "active": true})).await;
+	assert_eq!(status, StatusCode::OK, "{body}");
+	assert_eq!(body["workers"][0]["name"], "Ana");
+	let stale = json!({"name": "x", "time_zone": "Europe/Paris", "settings": settings(), "places": ["royat"], "expected_updated_at": "2020-01-01T00:00:00Z"});
+	assert_eq!(admin.put(&format!("/api/v1/calendars/{id}"), stale).await.1["code"], "stale");
+
+	let native = json!({"settings": {"booking": {"default": "native", "providers": {}}}});
+	assert_eq!(admin.put("/api/v1/places/aquafix/royat/settings", native.clone()).await.0, StatusCode::OK);
+	let (status, body) = admin.put("/api/v1/places/aquafix/chamalieres/settings", native).await;
+	assert_eq!((status, body["code"].as_str()), (StatusCode::UNPROCESSABLE_ENTITY, Some("native_without_calendar")));
+
+	// Three days on, 10:00 in Paris.
+	let paris = TimeZone::get("Europe/Paris").unwrap();
+	let day = Timestamp::now().to_zoned(paris.clone()).date().checked_add(3.days()).unwrap();
+	let start = start_at(&paris, day, "10:00").unwrap();
+	let nobody = Client {
+		app: &app,
+		conductor: &conductor,
+		who: As::Nobody,
+	};
+	let slots = format!("/api/internal/brands/aquafix/locations/royat/slots?from={day}&days=2");
+	let (status, read) = nobody.get(&slots).await;
+	assert_eq!(status, StatusCode::OK, "{read}");
+	assert_eq!(
+		(&read["time_zone"], &read["duration_minutes"], &read["prepay"]),
+		(&json!("Europe/Paris"), &json!(60), &Value::Null)
+	);
+	assert_eq!(read["days"].as_array().unwrap().len(), 2);
+	assert_eq!(read["days"][0]["date"], json!(day.to_string()));
+	assert!(read["days"][0]["starts"].as_array().unwrap().contains(&json!("10:00")), "{read}");
+	assert_eq!(
+		nobody.get(&format!("/api/internal/brands/aquafix/locations/chamalieres/slots?from={day}&days=1")).await.1,
+		json!({}),
+		"no calendar"
+	);
+	for bad in ["days=0", "days=32", "days=x"] {
+		assert_eq!(
+			nobody.get(&format!("/api/internal/brands/aquafix/locations/royat/slots?from={day}&{bad}")).await.0,
+			StatusCode::BAD_REQUEST,
+			"{bad}"
+		);
+	}
+
+	let subject = json!({"brandId": "aquafix", "locationId": "royat", "leadId": LEAD});
+	let mut created = event("lead.created", Timestamp::now(), "site", subject.clone(), json!({"channel": "form", "flow": "quote"}));
+	created["pii"] = json!({"name": "Jean Dupont", "phone": "+33612345678", "need": "fuite", "locality": "Royat"});
+	let requested = event(
+		"booking.requested",
+		Timestamp::now(),
+		"site",
+		subject,
+		json!({"lead_ref": LEAD, "provider": "native", "start_at": start.to_string()}),
+	);
+	let got = panel
+		.ingest(
+			&grant("aquafix-site", SourceKind::Site, &["aquafix"]),
+			&batch("aquafix-site", &[created, requested]),
+			Timestamp::now(),
+		)
+		.await
+		.unwrap();
+	assert!(got.iter().all(|v| v.outcome == panel::Outcome::Accepted { unregistered: false }), "{got:?}");
+	assert!(!nobody.get(&slots).await.1["days"][0]["starts"].as_array().unwrap().contains(&json!("10:00")), "taken");
+
+	let window = format!("from={}&to={}", start - SignedDuration::from_hours(1), start + SignedDuration::from_hours(1));
+	let (status, list) = admin.get(&format!("/api/v1/calendars/{id}/appointments?{window}")).await;
+	assert_eq!(status, StatusCode::OK, "{list}");
+	let a = &list["appointments"][0];
+	assert_eq!(
+		(&a["lead_id"], &a["booking"]["worker_id"], &a["booking"]["status"], &a["flow"]),
+		(&json!(LEAD), &json!(w), &json!("booked"), &json!("quote"))
+	);
+	assert_eq!(a["pii"], json!({"name": "Jean Dupont", "phone": "+33612345678", "need": "fuite"}), "name, phone, need: no more");
+	assert_eq!(a["assigned"]["by"], Value::Null, "the panel's own pick");
+	let (status, free) = admin.get(&format!("/api/v1/calendars/{id}/appointments/aquafix/{LEAD}/free")).await;
+	assert_eq!((status, &free["workers"]), (StatusCode::OK, &json!([])), "ana has it, and is the only one");
+	let reader = Client {
+		app: &app,
+		conductor: &conductor,
+		who: As::user(["sa:sites:work:read"].into_iter().collect::<PermissionSet>()),
+	};
+	assert!(
+		reader.get(&format!("/api/v1/calendars/{id}/appointments?{window}")).await.1["appointments"][0]
+			.get("pii")
+			.is_none(),
+		"no pii:see, no PII"
+	);
+	assert_eq!(
+		admin.get(&format!("/api/v1/calendars/{id}/appointments?{window}&gmb=99")).await.1["appointments"],
+		json!([]),
+		"royat is no GMB 99's"
+	);
+	assert_eq!(admin.get(&format!("/api/v1/calendars?gmb=99")).await.1["calendars"], json!([]));
+
+	let contractor = alias("sa:contractor");
+	let ana = Client {
+		app: &app,
+		conductor: &conductor,
+		who: As::User(worker_sub, contractor.clone()),
+	};
+	assert_eq!(ana.get("/api/v1/calendars").await.0, StatusCode::FORBIDDEN, "a worker reads their own jobs only");
+	let (status, jobs) = ana.get(&format!("/api/v1/jobs?{window}")).await;
+	assert_eq!(status, StatusCode::OK, "{jobs}");
+	assert_eq!(
+		jobs["jobs"][0]["customer"],
+		json!({"name": "Jean Dupont", "phone": "+33612345678", "need": "fuite", "locality": "Royat"})
+	);
+	assert_eq!(
+		admin.get(&format!("/api/v1/workers/{w}")).await.1["signed_in"],
+		json!(true),
+		"bound by the first verified sign-in"
+	);
+	let stranger = Client {
+		app: &app,
+		conductor: &conductor,
+		who: As::user(contractor),
+	};
+	assert_eq!(stranger.get(&format!("/api/v1/jobs?{window}")).await.1["jobs"], json!([]));
+	assert_eq!(
+		stranger.post(&format!("/api/v1/jobs/aquafix/{LEAD}/status"), json!({"status": "done"})).await.0,
+		StatusCode::NOT_FOUND
+	);
+	assert_eq!(ana.post(&format!("/api/v1/jobs/aquafix/{LEAD}/status"), json!({"status": "done"})).await.0, StatusCode::OK);
+	assert_eq!(
+		ana.post(&format!("/api/v1/jobs/aquafix/{LEAD}/status"), json!({"status": "no_show"})).await.1["code"],
+		"not_booked"
+	);
+	assert_eq!(
+		admin.post(&format!("/api/v1/leads/aquafix/{LEAD}/booking/assign"), json!({"worker_id": w})).await.1["code"],
+		"booking_done"
+	);
+
+	let current = admin.get(&format!("/api/v1/calendars/{id}")).await.1;
+	let (status, body) = admin
+		.delete(&format!("/api/v1/calendars/{id}"), Some(json!({"expected_updated_at": current["updated_at"]})))
+		.await;
+	assert_eq!(
+		(status, body["code"].as_str()),
+		(StatusCode::UNPROCESSABLE_ENTITY, Some("native_without_calendar")),
+		"royat books natively"
+	);
+	assert_eq!(
+		admin.get(&format!("/api/v1/calendars/{id}/history")).await.1["changes"].as_array().unwrap().len(),
+		2,
+		"create, the worker"
+	);
+}

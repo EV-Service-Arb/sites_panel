@@ -27,7 +27,7 @@ use panel_core::{
 	booking::Closed,
 	calendar::{LIMITS, Settings, TimeOff},
 	fact::LeadFlow,
-	ids::LocationId,
+	ids::{LeadId, LocationId},
 	place::OpeningHours,
 	pricing::InputId,
 };
@@ -67,6 +67,7 @@ pub(crate) fn routes() -> Vec<ApiRoute> {
 		ApiRoute::new(M::GET, "/calendars/{id}/history", work, calendar_history),
 		ApiRoute::new(M::PUT, "/calendars/{id}/workers/{worker}", edit, set_member),
 		ApiRoute::new(M::GET, "/calendars/{id}/appointments", work, appointments),
+		ApiRoute::new(M::GET, "/calendars/{id}/appointments/{brand}/{lead}/free", work, free_workers),
 		ApiRoute::new(M::GET, "/workers", work, list_workers),
 		ApiRoute::new(M::POST, "/workers", edit, add_worker),
 		ApiRoute::new(M::GET, "/workers/{id}", work, get_worker),
@@ -378,9 +379,20 @@ struct AppointmentDto {
 	flow: Option<LeadFlow>,
 	quoted_cents: Option<i64>,
 	estimate_inputs: Option<BTreeMap<InputId, InputId>>,
-	/// The customer's name, phone and need, for a caller holding `sa:sites:work:pii:see`.
+	/// The customer's name, phone, address and need, for a caller holding `sa:sites:work:pii:see`.
 	#[serde(skip_serializing_if = "Option::is_none")]
 	pii: Option<Value>,
+	/// Who gave its worker the slot last; null while none did.
+	assigned: Option<AssignedDto>,
+}
+
+/// Who gave a worker a slot.
+#[derive(JsonSchema, Serialize)]
+#[schemars(rename = "Assigned")]
+struct AssignedDto {
+	/// The operator's user id; null: the panel picked as the visitor booked (the fewest that day).
+	by: Option<uuid::Uuid>,
+	at: Timestamp,
 }
 
 /// Of a lead's PII, these keys only.
@@ -400,7 +412,8 @@ impl From<Appointment> for AppointmentDto {
 			flow: r.flow,
 			quoted_cents: r.quoted_cents,
 			estimate_inputs: r.estimate_inputs,
-			pii: picked(a.pii, &["name", "phone", "need"]),
+			pii: picked(a.pii, &["name", "phone", "address", "need"]),
+			assigned: a.assigned.map(|x| AssignedDto { by: x.by, at: x.at }),
 		}
 	}
 }
@@ -418,6 +431,60 @@ async fn appointments(State(panel): State<Panel>, caller: Caller, Ids(CalendarPa
 	let rows = panel.appointments(id, q.from, q.to, q.gmb.as_ref().map(|g| g.0.as_slice()), pii(&caller)).await?;
 	Ok(Json(AppointmentsDto {
 		appointments: rows.into_iter().map(Into::into).collect(),
+	}))
+}
+
+/// `{id}/appointments/{brand}/{lead}`.
+#[derive(Deserialize, JsonSchema)]
+struct AppointmentPath {
+	id: i64,
+	brand: BrandId,
+	lead: LeadId,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct FreeQuery {
+	/// Where the slot would move; absent: where it is.
+	start_at: Option<Timestamp>,
+}
+
+/// Who could take the slot instead.
+#[derive(JsonSchema, Serialize)]
+#[schemars(rename = "FreeWorkers")]
+struct FreeDto {
+	start_at: Timestamp,
+	end_at: Timestamp,
+	workers: Vec<FreeWorkerDto>,
+}
+
+#[derive(JsonSchema, Serialize)]
+#[schemars(rename = "FreeWorker")]
+struct FreeWorkerDto {
+	worker_id: i64,
+	name: String,
+	/// Within their hours, clear of time off and buffers; false: an operator's call past them.
+	fits: bool,
+}
+
+/// The calendar's workers with no other appointment over a lead's slot (at `start_at`, else where
+/// it is), but the one who has it: whom it may be given to.
+///
+/// 404 for a lead not of the calendar's places.
+async fn free_workers(State(panel): State<Panel>, Ids(AppointmentPath { id, brand, lead }): Ids<AppointmentPath>, Params(q): Params<FreeQuery>) -> ApiResult<Json<FreeDto>> {
+	let free = panel.free_workers(id, &brand, &lead, q.start_at, Timestamp::now()).await?;
+	Ok(Json(FreeDto {
+		start_at: free.start,
+		end_at: free.end,
+		workers: free
+			.workers
+			.into_iter()
+			.map(|w| FreeWorkerDto {
+				worker_id: w.worker,
+				name: w.name,
+				fits: w.fits,
+			})
+			.collect(),
 	}))
 }
 
@@ -530,10 +597,12 @@ struct AssignBody {
 	start_at: Option<Timestamp>,
 }
 
-/// Gives a lead's slot to a worker of its place's calendar, or moves it (`booking.assigned`).
+/// Gives a lead's slot to a worker of its place's calendar, or moves it (`booking.assigned`):
+/// past the worker's hours and buffers if the operator says so, never over another of their
+/// appointments.
 ///
 /// 409 `no_calendar` for a place in none; 409 `worker_unavailable` for a worker not active
-/// there or not free then; 409 `not_booked` / `booking_done` where the booking stands; 400 for a
+/// there; 409 `worker_busy` for one with another appointment then; 409 `not_booked` / `booking_done` where the booking stands; 400 for a
 /// provider's slot moved here.
 async fn assign(
 	State(panel): State<Panel>,
@@ -564,7 +633,7 @@ struct JobDto {
 	flow: Option<LeadFlow>,
 	quoted_cents: Option<i64>,
 	estimate_inputs: Option<BTreeMap<InputId, InputId>>,
-	/// The customer's name, phone, need and locality, as they left them.
+	/// The customer's name, phone, address, need and locality, as they left them.
 	customer: Option<Value>,
 }
 
@@ -579,7 +648,7 @@ impl From<Appointment> for JobDto {
 			flow: r.flow,
 			quoted_cents: r.quoted_cents,
 			estimate_inputs: r.estimate_inputs,
-			customer: picked(a.pii, &["name", "phone", "need", "locality"]),
+			customer: picked(a.pii, &["name", "phone", "address", "need", "locality"]),
 		}
 	}
 }

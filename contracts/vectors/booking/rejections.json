@@ -1,0 +1,34 @@
+[
+  {
+    "reason": "slot_taken: no worker of the calendar is free at properties.start_at",
+    "code": "slot_taken"
+  },
+  {
+    "reason": "slot_off_grid: properties.start_at is not on the calendar's grid",
+    "code": "slot_off_grid"
+  },
+  {
+    "reason": "slot_out_of_range: properties.start_at is sooner than the calendar's notice or past its horizon",
+    "code": "slot_out_of_range"
+  },
+  {
+    "reason": "native_without_calendar: the lead's place is in no calendar",
+    "code": "native_without_calendar"
+  },
+  {
+    "reason": "already_booked: the lead has a slot already",
+    "code": "already_booked"
+  },
+  {
+    "reason": "properties.start_at is required with provider native, and only there",
+    "code": null
+  },
+  {
+    "reason": "slot_taken",
+    "code": null
+  },
+  {
+    "reason": "unknown_ref: no lead of the brand carries properties.message_ref",
+    "code": null
+  }
+]

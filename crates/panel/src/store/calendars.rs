@@ -389,6 +389,28 @@ pub async fn busy(conn: &mut SqliteConnection, workers: &[i64], from: Timestamp,
 		.collect()
 }
 
+/// Who gave a lead's slot to its worker last: an operator (`Some` user), or the panel itself.
+pub async fn last_assigned(conn: &mut SqliteConnection, brand: &str, lead: &str) -> eyre::Result<Option<crate::calendar::Assigned>> {
+	let row: Option<(String, String, i64)> = sqlx::query_as(
+		"SELECT e.source_kind, e.source_id, e.occurred_at FROM booking_events be JOIN events e ON e.id = be.event_id \
+		 WHERE be.brand_id = $1 AND be.lead_id = $2 AND be.kind = 'assigned' AND e.status = 'registered' \
+		 ORDER BY e.occurred_at DESC, e.id DESC LIMIT 1",
+	)
+	.bind(brand)
+	.bind(lead)
+	.fetch_optional(&mut *conn)
+	.await
+	.wrap_err("reading who gave a slot")?;
+	row.map(|(kind, source, at)| {
+		let by = match kind.as_str() {
+			"panel" => Some(Uuid::parse_str(&source).wrap_err("an operator's event names its user")?),
+			_ => None,
+		};
+		Ok(crate::calendar::Assigned { by, at: from_db(at)? })
+	})
+	.transpose()
+}
+
 /// The held slots whose hold lapsed by `now`: `(brand, lead, hold_until)`.
 pub async fn lapsed_holds(conn: &mut SqliteConnection, now: Timestamp, limit: i64) -> eyre::Result<Vec<(String, String, Timestamp)>> {
 	let rows: Vec<(String, String, i64)> =

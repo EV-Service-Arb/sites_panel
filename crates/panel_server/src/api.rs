@@ -77,8 +77,10 @@ pub enum Code {
 	EmailTaken,
 	/// The lead's place is in no calendar: it has no workers.
 	NoCalendar,
-	/// The worker is not active in the place's calendar, or not free at the start.
+	/// The worker is not active in the place's calendar.
 	WorkerUnavailable,
+	/// The worker has another appointment over the slot.
+	WorkerBusy,
 	/// A price list refused; `error` names its first problem by its path from the model's root.
 	InvalidPricing,
 	NoWonJob,
@@ -163,6 +165,7 @@ impl ErrorCode for Code {
 			| Self::EmailTaken
 			| Self::NoCalendar
 			| Self::WorkerUnavailable
+			| Self::WorkerBusy
 			| Self::NoWonJob
 			| Self::IdempotencyKeyTaken
 			| Self::BookingDone
@@ -209,6 +212,7 @@ impl Refuses<ActionError> for Code {
 					Conflict::AlreadyAttached => Self::AlreadyAttached,
 					Conflict::NoCalendar => Self::NoCalendar,
 					Conflict::WorkerUnavailable => Self::WorkerUnavailable,
+					Conflict::WorkerBusy => Self::WorkerBusy,
 				},
 				c.to_string(),
 			),

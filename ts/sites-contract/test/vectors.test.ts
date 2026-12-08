@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   LEAD_LIMITS,
+  bookingRejection,
   bookingRequested,
   checkBookingConfig,
   checkBookingUrl,
@@ -18,6 +19,8 @@ import {
   preferredDateInWindow,
   priceOf,
   siteEvent,
+  slotsOf,
+  startAtOf,
   validHoldout,
   validWeights,
   type ExperimentDeclaration,
@@ -143,5 +146,19 @@ describe("ingest", () => {
 describe("a preferred day", () => {
   it.each(list("booking/window.json").map(c => [c.date, c.today, c.ok]))("%s asked on %s: %s", (date, today, ok) => {
     expect(preferredDateInWindow(date, today)).toBe(ok);
+  });
+});
+
+describe("a calendar's slots", () => {
+  it.each(list("booking/slots.json").map(c => [c.what, c]))("%s", (_, c) => {
+    expect(slotsOf(c.answer)).toEqual(c.slots);
+  });
+
+  it.each(list("booking/start-at.json").map(c => [`${c.time_zone} ${c.date} ${c.time}`, c]))("%s", (_, c) => {
+    expect(startAtOf(c.time_zone, c.date, c.time)).toBe(c.start_at);
+  });
+
+  it.each(list("booking/rejections.json").map(c => [c.reason, c.code]))("%s", (reason, code) => {
+    expect(bookingRejection(reason)).toBe(code);
   });
 });

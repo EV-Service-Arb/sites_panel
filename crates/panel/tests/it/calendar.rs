@@ -15,8 +15,8 @@ use panel::{
 	testing::{TestDb, batch, event, grant, panel},
 };
 use panel_core::{
-	booking::{BookingStatus, Closed},
-	calendar::{Settings, start_at},
+	booking::{BookingStatus, Closed, Rejection},
+	calendar::{Settings, Slots, start_at},
 	ids::{LeadId, LocationId},
 	place::{Editor, PlaceSettings},
 };
@@ -229,16 +229,25 @@ async fn a_native_request_is_given_a_worker_as_it_is_journaled() {
 		assert_eq!(slot_of(&panel, n).await, before[n as usize - 1], "lead {n}: the rebuild re-decides nothing");
 	}
 
-	// The operator moves lead 1 to 16:00 with bo, who is free then (15:00 is 14:00's buffer); ana
-	// is not at 12:00.
+	// The operator moves lead 1 to bo at 15:00, over the buffer of bo's 14:00 (their call), not
+	// at 14:30 over the 14:00 itself; ana is not given 12:00, hers already.
 	let by = Actor(Uuid::from_u128(9));
 	let lead1 = LeadId::parse(&lead_ref(1)).unwrap();
 	assert!(
-		panel.assign_once(by, &brand(), &lead1, bo, Some(tuesday("15:00")), now(), None).await.is_err(),
-		"bo's 14:00 runs to 15:15"
+		matches!(
+			panel.assign_once(by, &brand(), &lead1, bo, Some(tuesday("14:30")), now(), None).await,
+			Err(panel::operator::ActionError::Conflict(panel::operator::Conflict::WorkerBusy))
+		),
+		"bo has 14:00"
 	);
-	panel.assign_once(by, &brand(), &lead1, bo, Some(tuesday("16:00")), now(), None).await.unwrap();
-	assert_eq!(slot_of(&panel, 1).await, (BookingStatus::Booked, Some(bo), Some(tuesday("16:00"))));
+	let free = panel.free_workers(cal, &brand(), &lead1, Some(tuesday("15:00")), now()).await.unwrap();
+	assert_eq!(
+		free.workers.iter().map(|w| (w.worker, w.fits)).collect::<Vec<_>>(),
+		[(bo, false)],
+		"ana has it; bo, past a buffer"
+	);
+	panel.assign_once(by, &brand(), &lead1, bo, Some(tuesday("15:00")), now(), None).await.unwrap();
+	assert_eq!(slot_of(&panel, 1).await, (BookingStatus::Booked, Some(bo), Some(tuesday("15:00"))));
 	assert!(panel.assign_once(by, &brand(), &lead1, ana, Some(tuesday("12:00")), now(), None).await.is_err(), "ana has 12:00");
 
 	// Ana's own jobs, once she signs in with her email verified.
@@ -322,6 +331,27 @@ async fn the_start_at_vectors() {
 		let date: Date = c["date"].as_str().unwrap().parse().unwrap();
 		let got = start_at(&tz, date, c["time"].as_str().unwrap()).map(|t| t.to_string());
 		assert_eq!(got.as_deref(), c["start_at"].as_str(), "{c}");
+	}
+}
+
+#[test]
+fn the_slots_and_rejection_vectors() {
+	let read = |name: &str| -> Vec<Value> {
+		let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../contracts/vectors/booking").join(name);
+		serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap()
+	};
+	for c in read("slots.json") {
+		if c["slots"].is_null() {
+			continue;
+		}
+		let served: Slots = serde_json::from_value(c["answer"].clone()).unwrap_or_else(|e| panic!("{}: {e}", c["what"]));
+		assert_eq!(serde_json::to_value(served).unwrap(), c["slots"], "{}: what the panel serves is what a site takes", c["what"]);
+	}
+	assert!(serde_json::from_value::<Slots>(json!({})).is_err(), "no calendar is no Slots");
+	for c in read("rejections.json") {
+		if let Some(code) = c["code"].as_str() {
+			assert_eq!(Rejection::parse(code).unwrap().reason().0, c["reason"].as_str().unwrap());
+		}
 	}
 }
 

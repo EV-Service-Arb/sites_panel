@@ -1,4 +1,5 @@
 mod booking;
+mod calendar;
 mod capture;
 mod conductor;
 mod experiments;
