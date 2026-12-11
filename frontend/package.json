@@ -17,8 +17,8 @@
   "dependencies": {
     "@evinvest/api": "^0.2.0",
     "@evinvest/experiments": "^0.6.1",
-    "@evinvest/mfe": "^0.6.0",
-    "@evinvest/uikit": "^0.35.1",
+    "@evinvest/mfe": "^0.7.0",
+    "@evinvest/uikit": "^0.39.0",
     "@evinvest/views": "^0.1.0",
     "lucide-react": "^0.453.0",
     "openapi-fetch": "^0.17.0",

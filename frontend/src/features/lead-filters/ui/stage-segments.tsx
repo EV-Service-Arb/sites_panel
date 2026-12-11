@@ -1,9 +1,9 @@
-import { ToggleGroup, ToggleGroupItem } from "@evinvest/uikit";
+import { Count, ToggleGroup, ToggleGroupItem } from "@evinvest/uikit";
 
 import type { LeadCounts, Stage } from "@/entities/lead";
 import { useT } from "@/shared/i18n";
 
-import { SEGMENTS, segmentLabels } from "../model/filter";
+import { SEGMENTS } from "../model/filter";
 
 /**
  * "New · 3 | In progress · 1 | Quotes · 2": the stages an operator clears from a
@@ -22,9 +22,10 @@ export function StageSegments({ stage, counts, onChange }: { stage: Stage | null
       value={value}
       onValueChange={(v) => onChange(typeof v === "string" ? (SEGMENTS.find((s) => s.stage === v)?.stage ?? null) : null)}
     >
-      {segmentLabels(counts, t).map((s) => (
-        <ToggleGroupItem key={s.stage} value={s.stage} className="min-w-0 flex-1 truncate tabular-nums">
-          {s.label}
+      {SEGMENTS.map((s) => (
+        <ToggleGroupItem key={s.stage} value={s.stage} className="min-w-0 flex-1 truncate">
+          {t(s.key)}
+          {counts && <Count count={counts.stages[s.stage]} />}
         </ToggleGroupItem>
       ))}
     </ToggleGroup>

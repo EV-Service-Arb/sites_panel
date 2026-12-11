@@ -1,3 +1,5 @@
+import { Count } from "@evinvest/uikit";
+
 import { type Calendar, dayHead } from "@/entities/calendar";
 import { useLocale, useT } from "@/shared/i18n";
 
@@ -30,7 +32,7 @@ export function FreeWeek({
     <section className="flex flex-col gap-3 rounded-lg border border-border p-4">
       <h2 className="flex items-center justify-between font-mono text-xs uppercase tracking-wide text-ink-soft">
         {t("cal.freeWeek")}
-        {total !== null && <span className="tabular-nums normal-case">{t("cal.freeWeek.count", { n: total })}</span>}
+        {total !== null && <Count count={total} label={(n) => t("cal.freeWeek.count", { n })} />}
       </h2>
       <p className="text-xs text-ink-soft">{t("cal.freeWeek.rule", { duration: s.duration_minutes, buffer: s.buffer_minutes, notice: s.notice_minutes })}</p>
       <ul className="flex flex-col gap-1">

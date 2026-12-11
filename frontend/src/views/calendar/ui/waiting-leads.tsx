@@ -1,5 +1,5 @@
 import { useResource } from "@evinvest/api/react";
-import { Button } from "@evinvest/uikit";
+import { Button, Count } from "@evinvest/uikit";
 import { CalendarPlus } from "lucide-react";
 
 import { type Calendar, dayTitle } from "@/entities/calendar";
@@ -29,7 +29,7 @@ export function WaitingLeads({ calendar, version, mayBook, onBook }: { calendar:
     <section className="flex flex-col gap-3 rounded-lg border border-border p-4 xl:w-80 xl:flex-none">
       <h2 className="flex items-center justify-between font-mono text-xs uppercase tracking-wide text-ink-soft">
         {t("cal.waiting")}
-        <span className="tabular-nums">{waiting.length}</span>
+        <Count count={waiting.length} />
       </h2>
       {waiting.length === 0 && <p className="text-sm text-ink-soft">{t("cal.waiting.none")}</p>}
       <ul className="flex flex-col gap-3">

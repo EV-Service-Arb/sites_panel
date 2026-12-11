@@ -1,5 +1,5 @@
-import type { LeadCounts, LeadFilter, Stage } from "@/entities/lead";
-import type { MessageKey, T } from "@/shared/i18n";
+import type { LeadFilter, Stage } from "@/entities/lead";
+import type { MessageKey } from "@/shared/i18n";
 import type { ViewParams } from "@/shared/lib/router";
 
 type Patch<T> = { [K in keyof T]?: T[K] | null };
@@ -27,11 +27,3 @@ export const SEGMENTS: readonly { stage: Stage; key: MessageKey }[] = [
   { stage: "contacted", key: "filter.segment.inProgress" },
   { stage: "quoted", key: "filter.segment.quotes" },
 ];
-
-/** "New · 3": a segment with how many leads wait in it; the bare name until the counts arrive. */
-export function segmentLabels(counts: LeadCounts | null, t: T): { stage: Stage; label: string }[] {
-  return SEGMENTS.map(({ stage, key }) => ({
-    stage,
-    label: counts ? t("filter.segment.count", { label: t(key), n: counts.stages[stage] }) : t(key),
-  }));
-}
