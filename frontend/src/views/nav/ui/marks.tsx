@@ -1,5 +1,5 @@
 import { useResource } from "@evinvest/api/react";
-import { NavBadge, NavDot } from "@evinvest/uikit";
+import { Count, NavDot } from "@evinvest/uikit";
 import { useEffect, useState } from "react";
 
 import type { Experiment } from "@/entities/experiment";
@@ -74,7 +74,7 @@ export function LeadsMark({ userId, open }: { userId: string; open: boolean }) {
   const booked = useUnseen(waiting, open) > 0;
   const leads = newLeads(total, seen);
   if (leads === 0 && booked) return <NavDot label={t("nav.unmatched")} />;
-  return <NavBadge count={leads} label={(n) => t("nav.badge", { n })} />;
+  return <Count tone="primary" count={leads} label={(n) => t("nav.badge", { n })} />;
 }
 
 /** The places changed since the places screen was last open: each place once, however many times it changed. */
@@ -82,7 +82,7 @@ export function PlacesMark({ open }: { open: boolean }) {
   const t = useT();
   const places = useResource(api(), "/places", { params: { query: { gmb: gmbParam(useGmbs()) } } });
   const times = places.status === "ok" ? places.data.places.flatMap((p) => (p.changed_at === null ? [] : [timeOf(p.changed_at)])) : null;
-  return <NavBadge count={useUnseen(times, open)} label={(n) => t("nav.badge", { n })} />;
+  return <Count tone="primary" count={useUnseen(times, open)} label={(n) => t("nav.badge", { n })} />;
 }
 
 /** When an experiment last changed: its landing's declaration, or an admin's override. */

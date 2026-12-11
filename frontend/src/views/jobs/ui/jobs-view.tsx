@@ -1,5 +1,5 @@
 import { useResource } from "@evinvest/api/react";
-import { Badge, Button, Settled, Skeleton, cn, toast } from "@evinvest/uikit";
+import { Badge, Button, Count, Settled, Skeleton, cn, toast } from "@evinvest/uikit";
 import { ArrowLeft, Check, ChevronRight, Map as MapIcon, MapPin, Phone } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
@@ -114,7 +114,7 @@ export function JobsView() {
           <section className="flex flex-col gap-2 rounded-xl bg-muted p-4">
             <h2 className="flex justify-between text-sm font-semibold text-ink">
               {t("jobs.tomorrow", { day: dayTitle(addDays(today, 1), locale) })}
-              <span className="font-normal text-ink-soft">{t("jobs.count.short", { n: tomorrows.length })}</span>
+              <Count count={tomorrows.length} label={(n) => t("jobs.count.short", { n })} />
             </h2>
             {tomorrows.map((j) => {
               const c = contactOf(j.customer ?? undefined);

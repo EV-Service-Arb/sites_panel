@@ -1,5 +1,5 @@
 import { useResource } from "@evinvest/api/react";
-import { Badge, Button, ToggleGroup, ToggleGroupItem, cn, toast } from "@evinvest/uikit";
+import { Badge, Button, Count, ToggleGroup, ToggleGroupItem, cn, toast } from "@evinvest/uikit";
 import { ChevronLeft, ChevronRight, Globe, Settings } from "lucide-react";
 import { useCallback, useState } from "react";
 
@@ -102,7 +102,7 @@ export function CalendarBoard({ calendar, calendars, onCreate }: { calendar: Cal
             head: (
               <span className="flex items-center justify-between gap-2">
                 <span className={cn(d === now.date && "font-semibold text-ink")}>{dayHead(d, locale)}</span>
-                <span className="text-xs text-ink-soft tabular-nums">{items.length || ""}</span>
+                <Count count={items.length} label={(n) => t("cal.jobs.count", { n })} />
               </span>
             ),
           };
@@ -124,7 +124,7 @@ export function CalendarBoard({ calendar, calendars, onCreate }: { calendar: Cal
                       <span aria-hidden className="size-2 rounded-full" style={{ background: workerColor(calendar.workers, w.worker_id) }} />
                       {w.name}
                     </span>
-                    <span className="text-xs text-ink-soft">{t("cal.jobs.count", { n: items.length })}</span>
+                    <Count count={items.length} label={(n) => t("cal.jobs.count", { n })} />
                   </span>
                   <span className="font-mono text-xs text-ink-soft">{off.length === 0 ? t("cal.lane.off") : off.map(([a, b]) => `${hhmm(a)}–${hhmm(b)}`).join(", ")}</span>
                 </span>
@@ -206,7 +206,7 @@ export function CalendarBoard({ calendar, calendars, onCreate }: { calendar: Cal
               <Button key={w.worker_id} variant={only === w.worker_id ? "secondary" : "outline"} size="sm" onClick={() => setOnly(only === w.worker_id ? null : w.worker_id)}>
                 <span aria-hidden className="size-2 rounded-full" style={{ background: workerColor(calendar.workers, w.worker_id) }} />
                 {w.name}
-                <span className="text-ink-soft tabular-nums">{counts.get(w.worker_id) ?? 0}</span>
+                <Count count={counts.get(w.worker_id) ?? 0} label={(n) => t("cal.jobs.count", { n })} />
               </Button>
             ))}
         </div>

@@ -1,5 +1,5 @@
 import { useResource } from "@evinvest/api/react";
-import { Badge, Button, Card, Collapsible, CollapsibleContent, CollapsibleTrigger, Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemTitle } from "@evinvest/uikit";
+import { Badge, Button, Card, Count, Collapsible, CollapsibleContent, CollapsibleTrigger, Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemTitle } from "@evinvest/uikit";
 import { ChevronDown } from "lucide-react";
 import { useState } from "react";
 
@@ -38,7 +38,7 @@ export function UnmatchedBookings({ brand, version, onAttached }: { brand: strin
       <Collapsible>
         <CollapsibleTrigger className="group flex w-full items-center gap-2 px-4 py-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring">
           <span className="font-medium text-ink">{t("unmatched.title")}</span>
-          <Badge tone="primary">{bookings.length}</Badge>
+          <Count tone="primary" count={bookings.length} />
           <ChevronDown aria-hidden className="ml-auto size-4 text-ink-soft transition-transform group-aria-expanded:rotate-180" />
         </CollapsibleTrigger>
         <CollapsibleContent className="border-t border-border">
