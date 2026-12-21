@@ -22,6 +22,13 @@ export function failureText(failure: Failure, t: T): string {
       return t("state.error", { detail: failure.code });
     case "routing_currency_in_use":
       return t("cal.routingCurrencyInUse");
+    case "photo_required":
+    case "not_arrived":
+    case "arrived":
+    case "photo_limit":
+    case "not_done":
+    case "commission_unsaid":
+      return t(`jobs.refused.${failure.code}`);
     case "already_attached":
     case "bad_request":
     case "booking_done":
