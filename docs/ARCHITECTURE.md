@@ -264,6 +264,7 @@ POST   /bookings/{id}/attach
 POST   /bookings/google_calendar/{brand}/consent
 GET    /bookings/google_calendar/callback
 GET    /funnel
+GET    /closers
 GET    /places
 POST   /places
 GET    /places/{brand}/{slug}/settings
@@ -314,6 +315,11 @@ The funnel counts the leads that came in (were created) within the window, and `
 `{currency, billed, commission, count}` in minor units, one per currency, never converted —
 sums the payments of those same leads, whenever they were paid; so a slice's money and its
 `paid` step are about the same leads.
+
+`/closers` reads the same leads by who contacted each first: the writer of its first registered
+`lead.contacted` (a `panel` source is the user's sub), whoever moved it on; one contacted outside
+the panel is nobody's. Per person: the time from creation to that contact (median, p90 by
+nearest rank, the share under 60 s) and of their leads the quoted and won.
 
 **Stages 3–4 (visits, intents) and the experiments' numbers are PostHog's**, looked at there:
 the panel does not count them again (owner, 2026-10-04). It sends PostHog the leads' life after
@@ -470,8 +476,10 @@ fan-out (2 s)    new leads (their counted creation ≤ 1 h old, still `created`;
                  `sa_alerts::LEAD_STEPS` (1, 3, 10, 30 min; until 6.5 h; suspect ones not; the
                  claim climbs the steps, a late pass tells the latest alone, its event derived of
                  the creation and the step), leads told new that no longer wait (`lead_taken`,
-                 ≤ 24 h, settling the creation's and each step's event), a slot given to a signed-in
-                 worker, moved or canceled (`job`, ≤ 6 h, `person` their sub), a booked job's worker
+                 ≤ 24 h, settling the creation's and each step's event, its first line naming who
+                 took it), a slot given to a signed-in worker, moved or canceled (`job`, ≤ 6 h,
+                 `person` their sub; a slot given to another tells the worker who had it too,
+                 one claim for both, theirs derived of the event), a booked job's worker
                  late (`job_late`, `BookingState::late`, started ≤ 12 h ago; event derived of
                  the lead and when they were due, so a new ETA may tell again), a no-show
                  (`no_show`, ≤ 6 h, its deposit to decide), payments (≤ 24 h), bookings made, moved or
@@ -502,7 +510,7 @@ GET /api/conductor/notifications?after=<seq>&limit=<1..500>
   rule's. **`link`**: the lead on our pages as the conductor mounts them, `/sites`; the invoices'
   page for the invoice rules, the brand's place for `calendar_lost`. **`gmbs`**:
   the one whose landing the lead's place is, read as the notes are.
-- **`skip_user`**: whoever typed the lead in, or set or closed the slot, knows of it already.
+- **`skip_user`**: whoever typed the lead in, set or closed the slot, or took the lead, knows of it already.
 - **Buttons** (lead notes): `{id, label, pressed, call: {operation, path, body}, leaves}`, the
   operation by its id in the table (`op_id`) and the path by its parameters (`{brand, lead}`).
   "Взял" is `move_lead {stage: contacted}`, "Не дозвонился" `no_answer`; the conductor resolves

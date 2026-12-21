@@ -102,8 +102,8 @@ pub async fn waiting_leads(conn: &mut SqliteConnection, since: Timestamp, steps:
 }
 
 /// Leads told of as new at or after `since` that no longer wait for their first contact, not yet
-/// told taken; with when they were contacted, if they were.
-pub async fn taken_leads(conn: &mut SqliteConnection, since: Timestamp, limit: i64) -> eyre::Result<Vec<(LeadCandidate, Option<Timestamp>)>> {
+/// told taken; with when they were contacted, if they were, and by whom when a person did.
+pub async fn taken_leads(conn: &mut SqliteConnection, since: Timestamp, limit: i64) -> eyre::Result<Vec<(LeadCandidate, Option<Timestamp>, Option<Uuid>)>> {
 	type Row = (
 		Uuid,
 		String,
@@ -115,10 +115,14 @@ pub async fn taken_leads(conn: &mut SqliteConnection, since: Timestamp, limit: i
 		Option<String>,
 		Option<String>,
 		Option<i64>,
+		Option<String>,
 	);
 	let rows: Vec<Row> = sqlx::query_as(
 		"SELECT c.id, l.brand_id, l.lead_id, l.location_id, l.created_at, c.pii_sealed, c.data_key_fp, \
-		 CASE WHEN c.source_kind = 'panel' THEN c.source_id END, l.suspect, l.contacted_at FROM fanout n \
+		 CASE WHEN c.source_kind = 'panel' THEN c.source_id END, l.suspect, l.contacted_at, \
+		 (SELECT CASE WHEN t.source_kind = 'panel' THEN t.source_id END FROM events t \
+		  WHERE t.brand_id = l.brand_id AND t.lead_id = l.lead_id AND t.type = 'lead.contacted' AND t.status = 'registered' \
+		  ORDER BY t.occurred_at, t.id LIMIT 1) FROM fanout n \
 		 JOIN events c ON c.id = n.event_id \
 		 JOIN leads l ON l.brand_id = c.brand_id AND l.lead_id = c.lead_id \
 		 WHERE n.rule = 'new_lead' AND n.fanned_at >= $1 AND (l.stage <> 'created' OR l.contacted_at IS NOT NULL) \
@@ -131,8 +135,15 @@ pub async fn taken_leads(conn: &mut SqliteConnection, since: Timestamp, limit: i
 	.await
 	.wrap_err("finding leads taken")?;
 	rows.into_iter()
-		.map(|(id, brand, lead, location, created, pii, fp, by, suspect, contacted)| {
-			Ok((lead_candidate((id, brand, lead, location, created, pii, fp, by, suspect))?, contacted.map(from_db).transpose()?))
+		.map(|(id, brand, lead, location, created, pii, fp, by, suspect, contacted, taker)| {
+			let taker = taker
+				.map(|t| Uuid::parse_str(&t).wrap_err_with(|| format!("a panel event's source {t:?} is no user")))
+				.transpose()?;
+			Ok((
+				lead_candidate((id, brand, lead, location, created, pii, fp, by, suspect))?,
+				contacted.map(from_db).transpose()?,
+				taker,
+			))
 		})
 		.collect()
 }

@@ -173,6 +173,7 @@ pub(crate) fn routes() -> Vec<ApiRoute> {
 		ApiRoute::new(M::POST, "/leads/{brand}/{lead}/calls/{attempt}/outcome", edit, call_outcome),
 		ApiRoute::new(M::POST, "/leads/{brand}/{lead}/payments", edit, record_payment),
 		ApiRoute::new(M::GET, "/funnel", Gate::USER.needs(Analysis::Read), funnel),
+		ApiRoute::new(M::GET, "/closers", Gate::USER.needs(Analysis::Read), closers),
 		ApiRoute::new(M::GET, "/places", work, list_places),
 	]
 }
@@ -1219,6 +1220,73 @@ async fn funnel(State(panel): State<Panel>, Params(q): Params<FunnelQuery>) -> A
 		brand: q.brand,
 		min_sample: MIN_SAMPLE,
 		slices,
+	}))
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct ClosersQuery {
+	/// A UTC day; 29 days before `to` when absent.
+	from: Option<Date>,
+	/// A UTC day, included; today when absent.
+	to: Option<Date>,
+	brand: Option<BrandId>,
+	gmb: Option<Gmbs>,
+}
+
+/// From a lead's creation to its first contact, in whole seconds.
+#[derive(JsonSchema, Serialize)]
+struct FirstContactDto {
+	median_s: i64,
+	p90_s: i64,
+}
+
+#[derive(JsonSchema, Serialize)]
+#[schemars(rename = "Closer")]
+struct CloserDto {
+	user: Uuid,
+	/// Their name, else the email they were seen under; null: never seen.
+	name: Option<String>,
+	leads: u64,
+	first_contact: FirstContactDto,
+	/// Of their leads: contacted within 60 s, quoted, won.
+	under_60s: ShareDto,
+	quoted: ShareDto,
+	won: ShareDto,
+}
+
+#[derive(JsonSchema, Serialize)]
+#[schemars(rename = "Closers")]
+struct ClosersDto {
+	from: Date,
+	to: Date,
+	closers: Vec<CloserDto>,
+}
+
+/// Who contacted the leads created within a window of UTC days first, and how fast: a lead is its first
+/// `lead.contacted`'s writer's, whoever moved it on; one contacted outside the panel is nobody's.
+async fn closers(State(panel): State<Panel>, Params(q): Params<ClosersQuery>) -> ApiResult<Json<ClosersDto>> {
+	let (from, to) = window(q.from, q.to)?;
+	let selected = q.gmb.map(|g| g.0);
+	let closers = panel.closers(from, to, q.brand.as_ref(), selected.as_deref()).await?;
+	Ok(Json(ClosersDto {
+		from,
+		to,
+		closers: closers
+			.into_iter()
+			.map(|c| CloserDto {
+				user: c.user,
+				name: c.name,
+				leads: c.leads,
+				first_contact: FirstContactDto {
+					median_s: c.median.as_secs(),
+					p90_s: c.p90.as_secs(),
+				},
+				under_60s: Share::new(c.under_60s, c.leads).into(),
+				quoted: Share::new(c.quoted, c.leads).into(),
+				won: Share::new(c.won, c.leads).into(),
+			})
+			.collect(),
 	}))
 }
 

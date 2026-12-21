@@ -13,6 +13,7 @@ import { openView, useViewParams } from "@/shared/lib/router";
 import { ErrorState } from "@/shared/ui/error-state";
 import { ScreenFrame } from "@/shared/ui/screen-frame";
 
+import { ClosersBlock } from "./closers-block";
 import { LeadsBlock } from "./leads-block";
 
 export function OverviewView() {
@@ -26,6 +27,7 @@ export function OverviewView() {
   const gmb = gmbParam(useGmbs());
   const places = usePlaces();
   const funnel = useResource(api(), "/funnel", { params: { query: { ...range, brand: brand ?? null, gmb } } });
+  const closers = useResource(api(), "/closers", { params: { query: { ...range, brand: brand ?? null, gmb } } });
 
   return (
     <ScreenFrame title={t("nav.overview")} actions={<FunnelFilters period={period} brand={brand} brands={brandsOf(places, brand ?? null)} onChange={update} />}>
@@ -34,6 +36,8 @@ export function OverviewView() {
         {funnel.status === "ok" && (
           <>
             <LeadsBlock funnel={wholeOf(funnel.data)} />
+            {closers.status === "error" && <ErrorState failure={closers.failure} onRetry={closers.reload} />}
+            {closers.status === "ok" && <ClosersBlock closers={closers.data.closers} />}
             <p className="px-1 text-sm text-ink-soft" role="note">
               {t("funnel.site.posthog")}{" "}
               {funnel.data.posthog_url !== null && (

@@ -320,6 +320,38 @@ async fn a_site_writes_none_of_a_workers_word() {
 	assert!(matches!(&v[0].outcome, Outcome::Rejected(r) if r.0.contains("may not write booking.progressed")));
 }
 
+/// A job moved to another worker is told to both: the one it went to, and the one it was taken from.
+#[tokio::test]
+async fn a_job_moved_away_is_told_to_the_worker_who_had_it() {
+	let db = TestDb::create().await;
+	let panel = panel(&db).await;
+	let (_, ana, bo) = calendar(&panel, None).await;
+	assert_eq!(send(&panel, &booking(1, tuesday("10:00")), now()).await, [ACCEPTED, ACCEPTED]);
+	assert_eq!(booking_of(&panel, 1).await.worker, Some(ana));
+	panel.bind_worker(ANA, "ana@example.com", true).await.unwrap();
+	panel.bind_worker(BO, "bo@example.com", true).await.unwrap();
+	panel.fan_out(now(), Locale::En).await.unwrap();
+	panel.assign_once(Actor(Uuid::now_v7()), &brand(), &lead(1), bo, None, now(), None).await.unwrap();
+	panel.fan_out(now(), Locale::En).await.unwrap();
+	let told: Vec<(Option<Uuid>, String)> = panel
+		.notifications(0, 100)
+		.await
+		.unwrap()
+		.into_iter()
+		.filter(|n| n.rule == Rule::Job)
+		.map(|n| (n.person, n.text.text.lines().next().unwrap().to_owned()))
+		.collect();
+	let slot = "2026-12-08 10:00 (Paris)";
+	assert_eq!(
+		told,
+		[
+			(Some(ANA), format!("New job: {slot}")),
+			(Some(BO), format!("New job: {slot}")),
+			(Some(ANA), format!("Job taken from you: {slot}")),
+		]
+	);
+}
+
 #[tokio::test]
 async fn the_operators_are_told_of_a_late_worker_and_of_a_no_show_once() {
 	let db = TestDb::create().await;

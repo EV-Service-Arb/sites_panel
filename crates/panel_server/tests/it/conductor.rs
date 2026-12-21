@@ -423,7 +423,9 @@ async fn a_waiting_lead_climbs_the_steps_and_its_taking_settles_them() {
 	}
 	let (brand, lead) = (BrandId::parse("aquafix").unwrap(), panel_core::ids::LeadId::parse("L-1").unwrap());
 	let take = panel::operator::StageMove::Contacted { channel: None };
-	panel.move_lead(Actor(uuid::Uuid::now_v7()), &brand, &lead, take, mins(12)).await.unwrap();
+	let taker = uuid::Uuid::now_v7();
+	panel.saw_user(taker, Some("Ana"), "ana@x.io", mins(12)).await.unwrap();
+	panel.move_lead(Actor(taker), &brand, &lead, take, mins(12)).await.unwrap();
 	assert_eq!(panel.fan_out(mins(13), Locale::En).await.unwrap(), 1, "taken");
 	assert_eq!(panel.fan_out(mins(31), Locale::En).await.unwrap(), 0, "nothing waits");
 
@@ -443,4 +445,9 @@ async fn a_waiting_lead_climbs_the_steps_and_its_taking_settles_them() {
 		assert!(settles.contains(&before["event_id"]), "{before}");
 	}
 	assert!(!settles.contains(&notes[3]["event_id"]));
+	assert_eq!(
+		(notes[3]["text"]["text"].as_str().unwrap().lines().next(), &notes[3]["skip_user"]),
+		(Some("Taken by Ana after 12 min"), &json!(taker)),
+		"who took it, told to everyone else"
+	);
 }

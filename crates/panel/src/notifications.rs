@@ -204,17 +204,22 @@ impl Panel {
 			let lead = Some((c.brand_id.as_str(), Some(c.lead_id.as_str())));
 			appended += self.append(&mut conn, Claim::Step(c.event_id, *step), lead, None, note, None, &[], None, now, locale).await?;
 		}
-		for (c, contacted) in db::taken_leads(&mut conn, now - TAKEN_WINDOW, BATCH).await? {
+		for (c, contacted, taker) in db::taken_leads(&mut conn, now - TAKEN_WINDOW, BATCH).await? {
 			let waited = contacted.zip(c.created_at).map(|(to, from)| to.duration_since(from));
+			let by = match taker {
+				Some(t) => store::users::name_of(&mut conn, t).await?,
+				None => None,
+			};
 			let note = |pii: bool| {
 				Ok(Note::LeadTaken {
 					lead: self.lead_note(&c, pii)?,
 					waited,
+					by: by.clone(),
 				})
 			};
 			let lead = Some((c.brand_id.as_str(), Some(c.lead_id.as_str())));
 			let settles: Vec<Uuid> = std::iter::once(c.event_id).chain((1..=LEAD_STEPS.len() as u8).map(|step| step_event(c.event_id, step))).collect();
-			appended += self.append(&mut conn, Claim::Taken(c.event_id), lead, None, note, None, &settles, None, now, locale).await?;
+			appended += self.append(&mut conn, Claim::Taken(c.event_id), lead, taker, note, None, &settles, None, now, locale).await?;
 		}
 		for p in payments {
 			let lead = Some((p.brand_id.as_str(), Some(p.lead_id.as_str())));
@@ -278,15 +283,35 @@ impl Panel {
 				(false, false) => BookingChange::Booked,
 			};
 			let slot = j.start_at.map(place_time);
-			let note = |pii: bool| {
+			let given = |pii: bool| {
 				Ok(Note::Job {
 					change,
 					lead: self.lead_note(&candidate, pii)?,
 					slot: slot.clone(),
 				})
 			};
+			let taken = |pii: bool| {
+				Ok(Note::JobTaken {
+					lead: self.lead_note(&candidate, pii)?,
+					slot: slot.clone(),
+				})
+			};
 			let lead = Some((candidate.brand_id.as_str(), Some(candidate.lead_id.as_str())));
-			appended += self.append(&mut conn, Claim::Once(j.event_id), lead, None, note, None, &[], Some(j.worker), now, locale).await?;
+			let mut tx = store::begin_write(&mut *conn).await?;
+			if !db::claim_fanout(&mut tx, Rule::Job, j.event_id, now).await? {
+				continue;
+			}
+			// one claim for every worker the event concerns
+			if let Some(worker) = j.worker {
+				self.write_note(&mut tx, j.event_id, None, lead, None, &given, None, &[], Some(worker), now, locale).await?;
+				appended += 1;
+			}
+			if let Some(from) = j.taken_from {
+				let event = crate::derived_id(b"sa-panel/job-taken/v1/", &[j.event_id.as_bytes()]);
+				self.write_note(&mut tx, event, None, lead, None, &taken, None, &[], Some(from), now, locale).await?;
+				appended += 1;
+			}
+			tx.commit().await.wrap_err("committing a job's notes")?;
 		}
 		for (brand, lead, worker) in store::bookings::booked_between(&mut conn, now - LATE_WINDOW, now - JOB_LATE_AFTER).await? {
 			let (brand, lead) = (BrandId::parse(&brand)?, LeadId::parse(&lead)?);
@@ -411,15 +436,14 @@ impl Panel {
 		claim: Claim,
 		lead: Option<(&str, Option<&str>)>,
 		skip_user: Option<Uuid>,
-		note: impl Fn(bool) -> eyre::Result<Note>,
+		note: impl Fn(bool) -> eyre::Result<Note> + Sync,
 		tier: Option<Tier>,
 		settles: &[Uuid],
 		person: Option<Uuid>,
 		now: Timestamp,
 		locale: Locale,
 	) -> eyre::Result<usize> {
-		let without = note(false)?;
-		let rule = without.rule();
+		let rule = note(false)?.rule();
 		let mut tx = store::begin_write(&mut *conn).await?;
 		let (claimed, event, step) = match claim {
 			Claim::Once(event) => (db::claim_fanout(&mut tx, rule, event, now).await?, event, None),
@@ -431,10 +455,33 @@ impl Panel {
 			),
 		};
 		assert_eq!(step.is_some(), rule == Rule::ContactOverdue, "a step is a waiting lead's");
-		assert_eq!(person.is_some(), rule == Rule::Job, "a job is its worker's");
 		if !claimed {
 			return Ok(0);
 		}
+		self.write_note(&mut tx, event, step, lead, skip_user, &note, tier, settles, person, now, locale).await?;
+		tx.commit().await.wrap_err("committing a note")?;
+		Ok(1)
+	}
+
+	/// One note, in the transaction that claimed what it tells.
+	#[expect(clippy::too_many_arguments, reason = "the note and the pass's context, each named at the call site")]
+	async fn write_note(
+		&self,
+		tx: &mut sqlx::SqliteConnection,
+		event: Uuid,
+		step: Option<u8>,
+		lead: Option<(&str, Option<&str>)>,
+		skip_user: Option<Uuid>,
+		note: &(dyn Fn(bool) -> eyre::Result<Note> + Sync),
+		tier: Option<Tier>,
+		settles: &[Uuid],
+		person: Option<Uuid>,
+		now: Timestamp,
+		locale: Locale,
+	) -> eyre::Result<()> {
+		let without = note(false)?;
+		let rule = without.rule();
+		assert_eq!(person.is_some(), rule == Rule::Job, "a job is its worker's");
 		let text = without.render(locale);
 		let with = note(true)?.render(locale);
 		let texts = SealedTexts {
@@ -445,7 +492,7 @@ impl Panel {
 		let plain = Zeroizing::new(serde_json::to_vec(&texts).wrap_err("serializing a note")?);
 		let sealed = self.key.seal(&note_aad(rule.as_ref(), event), &plain)?;
 		db::append(
-			&mut tx,
+			tx,
 			&NewNote {
 				rule,
 				event_id: event,
@@ -462,9 +509,8 @@ impl Panel {
 			now,
 		)
 		.await?;
-		tx.commit().await.wrap_err("committing a note")?;
 		tracing::info!(%rule, %event, "notification: appended");
-		Ok(1)
+		Ok(())
 	}
 
 	/// The notes after `after`, oldest first, at most `limit`, their texts opened.

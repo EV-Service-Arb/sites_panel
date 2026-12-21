@@ -402,6 +402,45 @@ pub async fn funnel_payments(conn: &mut SqliteConnection, from: Date, to: Date, 
 		.collect()
 }
 
+/// A lead of [`closer_leads`]: who contacted it first, how long after it came in, how far it went.
+pub struct CloserLead {
+	pub user: Uuid,
+	pub waited: jiff::SignedDuration,
+	pub quoted: bool,
+	pub won: bool,
+}
+
+/// The leads created from `from` to `to` (UTC days, both included) that a person contacted first; only
+/// the places linked to `selected` GMBs when some.
+pub async fn closer_leads(conn: &mut SqliteConnection, from: Date, to: Date, brand: Option<&BrandId>, selected: Option<&[i64]>) -> eyre::Result<Vec<CloserLead>> {
+	let rows: Vec<(String, i64, i64, bool, bool)> = sqlx::query_as(concat!(
+		"SELECT t.source_id, l.created_at, l.contacted_at, l.quoted_at IS NOT NULL, l.won_at IS NOT NULL \
+		 FROM leads l JOIN events t ON t.id = (SELECT f.id FROM events f \
+		  WHERE f.brand_id = l.brand_id AND f.lead_id = l.lead_id AND f.type = 'lead.contacted' AND f.status = 'registered' \
+		  ORDER BY f.occurred_at, f.id LIMIT 1) \
+		 WHERE t.source_kind = 'panel' AND l.contacted_at IS NOT NULL \
+		  AND date(l.created_at / 1000000, 'unixepoch') BETWEEN $1 AND $2 AND ($3 IS NULL OR l.brand_id = $3) AND ",
+		linked!("l.brand_id", "l.location_id", "$4")
+	))
+	.bind(day_to_db(from))
+	.bind(day_to_db(to))
+	.bind(brand.map(BrandId::as_str))
+	.bind(gmbs(selected))
+	.fetch_all(&mut *conn)
+	.await
+	.wrap_err("reading who contacted the leads")?;
+	rows.into_iter()
+		.map(|(user, created, contacted, quoted, won)| {
+			Ok(CloserLead {
+				user: Uuid::parse_str(&user).wrap_err("a panel event's source is a user's sub")?,
+				waited: from_db(contacted)?.duration_since(from_db(created)?),
+				quoted,
+				won,
+			})
+		})
+		.collect()
+}
+
 /// A place the panel knows, when its newest lead came in, and the state of its live settings.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct PlaceRow {

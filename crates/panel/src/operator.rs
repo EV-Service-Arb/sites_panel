@@ -255,6 +255,21 @@ pub enum FunnelBy {
 	Location,
 }
 
+/// A person who contacted leads first, over a window's leads: how fast, and how far those leads went.
+#[derive(Clone, Debug)]
+pub struct Closer {
+	pub user: Uuid,
+	/// As reads name a user; `None`: never seen.
+	pub name: Option<String>,
+	pub leads: u64,
+	/// From each lead's creation to its first contact, by nearest rank.
+	pub median: jiff::SignedDuration,
+	pub p90: jiff::SignedDuration,
+	pub under_60s: u64,
+	pub quoted: u64,
+	pub won: u64,
+}
+
 /// One slice of the funnel: its totals and what its leads were paid, by currency.
 #[derive(Clone, Debug)]
 pub struct FunnelSlice {
@@ -613,6 +628,35 @@ impl Panel {
 	pub async fn funnel(&self, from: Date, to: Date, brand: Option<&BrandId>) -> eyre::Result<Totals> {
 		let mut conn = self.store.pool().acquire().await.wrap_err("a connection")?;
 		reads::funnel(&mut conn, from, to, brand).await
+	}
+
+	/// Who contacted the leads that came in from `from` to `to` first, most leads first; over the places
+	/// linked to `gmbs` when some.
+	pub async fn closers(&self, from: Date, to: Date, brand: Option<&BrandId>, gmbs: Option<&[i64]>) -> eyre::Result<Vec<Closer>> {
+		let mut conn = self.store.pool().acquire().await.wrap_err("a connection")?;
+		let mut by: std::collections::BTreeMap<Uuid, Vec<reads::CloserLead>> = std::collections::BTreeMap::new();
+		for lead in reads::closer_leads(&mut conn, from, to, brand, gmbs).await? {
+			by.entry(lead.user).or_default().push(lead);
+		}
+		let mut closers = Vec::with_capacity(by.len());
+		for (user, leads) in by {
+			let mut waits: Vec<jiff::SignedDuration> = leads.iter().map(|l| l.waited).collect();
+			waits.sort();
+			let rank = |q: f64| waits[((q * waits.len() as f64).ceil() as usize).max(1) - 1];
+			let count = |f: fn(&reads::CloserLead) -> bool| leads.iter().filter(|l| f(l)).count() as u64;
+			closers.push(Closer {
+				user,
+				name: crate::store::users::name_of(&mut conn, user).await?,
+				leads: leads.len() as u64,
+				median: rank(0.5),
+				p90: rank(0.9),
+				under_60s: count(|l| l.waited < jiff::SignedDuration::from_secs(60)),
+				quoted: count(|l| l.quoted),
+				won: count(|l| l.won),
+			});
+		}
+		closers.sort_by(|a, b| b.leads.cmp(&a.leads).then(a.user.cmp(&b.user)));
+		Ok(closers)
 	}
 
 	/// [`Self::funnel`] cut `by`, each slice with the payments of its leads (whenever they were

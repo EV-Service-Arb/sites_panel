@@ -1,6 +1,7 @@
 mod booking;
 mod calendar;
 mod capture;
+mod closers;
 mod conductor;
 mod deposit;
 mod experiments;

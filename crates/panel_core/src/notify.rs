@@ -115,6 +115,8 @@ pub enum Note {
 	LeadTaken {
 		lead: LeadNote,
 		waited: Option<SignedDuration>,
+		/// Who contacted it, as the reads name them.
+		by: Option<String>,
 	},
 	PaymentReceived {
 		brand: String,
@@ -145,6 +147,11 @@ pub enum Note {
 	/// place's time.
 	Job {
 		change: BookingChange,
+		lead: LeadNote,
+		slot: Option<String>,
+	},
+	/// A slot given to another worker, as the worker who had it is told of it. `slot` in the place's time.
+	JobTaken {
 		lead: LeadNote,
 		slot: Option<String>,
 	},
@@ -184,7 +191,7 @@ impl Note {
 			Self::NewLead(_) | Self::SuspectLead { .. } => Rule::NewLead,
 			Self::ContactOverdue { .. } => Rule::ContactOverdue,
 			Self::LeadTaken { .. } => Rule::LeadTaken,
-			Self::Job { .. } => Rule::Job,
+			Self::Job { .. } | Self::JobTaken { .. } => Rule::Job,
 			Self::JobLate { .. } => Rule::JobLate,
 			Self::NoShow { .. } => Rule::NoShow,
 			Self::PaymentReceived { .. } => Rule::PaymentReceived,
@@ -201,6 +208,7 @@ impl Note {
 			Self::NewLead(_) | Self::SuspectLead { .. } | Self::ContactOverdue { .. } => &[Button::Take, Button::NoAnswer],
 			Self::LeadTaken { .. }
 			| Self::Job { .. }
+			| Self::JobTaken { .. }
 			| Self::JobLate { .. }
 			| Self::NoShow { .. }
 			| Self::PaymentReceived { .. }
@@ -243,12 +251,15 @@ impl Note {
 				};
 				lead_text(&mut out, &head, lead, locale);
 			}
-			Self::LeadTaken { lead, waited } => {
-				let head = match (waited.map(|w| w.as_mins().max(0)), ru) {
-					(Some(mins), true) => format!("Заявку взяли через {mins} мин"),
-					(Some(mins), false) => format!("Lead taken after {mins} min"),
-					(None, true) => "Заявку закрыли без звонка".to_owned(),
-					(None, false) => "Lead closed without a call".to_owned(),
+			Self::LeadTaken { lead, waited, by } => {
+				let by = by.as_deref().map(|by| one_line(by, 80));
+				let head = match (waited.map(|w| w.as_mins().max(0)), by, ru) {
+					(Some(mins), Some(by), true) => format!("Взял: {by}, через {mins} мин"),
+					(Some(mins), Some(by), false) => format!("Taken by {by} after {mins} min"),
+					(Some(mins), None, true) => format!("Заявку взяли через {mins} мин"),
+					(Some(mins), None, false) => format!("Lead taken after {mins} min"),
+					(None, _, true) => "Заявку закрыли без звонка".to_owned(),
+					(None, _, false) => "Lead closed without a call".to_owned(),
 				};
 				lead_text(&mut out, &head, lead, locale);
 			}
@@ -336,6 +347,11 @@ impl Note {
 					(BookingChange::Canceled, true) => "Работа отменена",
 					(BookingChange::Canceled, false) => "Job canceled",
 				};
+				let head = slot.as_ref().map_or_else(|| head.to_owned(), |slot| format!("{head}: {slot}"));
+				lead_text(&mut out, &head, lead, locale);
+			}
+			Self::JobTaken { lead, slot } => {
+				let head = if ru { "Работу передали другому" } else { "Job taken from you" };
 				let head = slot.as_ref().map_or_else(|| head.to_owned(), |slot| format!("{head}: {slot}"));
 				lead_text(&mut out, &head, lead, locale);
 			}

@@ -17,6 +17,8 @@
   /* A new invoice: amount, memo (the widest), days, submit. */
   --grid-invoice-form: 12rem minmax(0, 1fr) 8rem auto;
   --grid-funnel-row: 1fr auto auto;
+  /* A closer: name, leads, first contact (median over p90), then three shares. */
+  --grid-closer-row: minmax(0, 1fr) 3rem 6rem 4.5rem 4.5rem 4.5rem;
   --grid-place-step: 6rem 1fr auto;
   /* A place's live field read-only: its name, then its value. */
   --grid-place-field: 7rem 1fr;
