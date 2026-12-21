@@ -36,7 +36,7 @@ use panel::{
 	Panel,
 	booking::{BookingEvent, Change, Contact, GoogleConsent, Provider, PullError, PullSource, Pulled},
 };
-use panel_core::{notify::Locale, phone, place::Editor};
+use panel_core::{phone, place::Editor};
 use sa_wire::ids::BrandId;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -237,7 +237,7 @@ pub fn booking_of(item: &Value, now: Timestamp) -> Option<BookingEvent> {
 
 /// Pulls every consented brand's calendar until `shutdown`: each minute, the brands whose sync is
 /// due (`every`) and not held by another process, read from the consents as they stand then.
-pub async fn run(panel: Panel, google: GoogleCalendar, every: SignedDuration, locale: Locale, shutdown: watch::Receiver<bool>) {
+pub async fn run(panel: Panel, google: GoogleCalendar, every: SignedDuration, shutdown: watch::Receiver<bool>) {
 	let holder = Uuid::now_v7();
 	let failing = std::sync::Mutex::new(BTreeMap::<BrandId, Timestamp>::new());
 	crate::every(TICK, shutdown, "the google calendar sync", || async {
@@ -254,7 +254,7 @@ pub async fn run(panel: Panel, google: GoogleCalendar, every: SignedDuration, lo
 					crate::report(&e, "a google calendar sync");
 					let since = *failing.lock().expect("no panic while held").entry(brand.clone()).or_insert(now);
 					if now.duration_since(since) >= LOST_AFTER
-						&& let Err(e) = panel.alerts_calendar_lost(&brand, &format!("{e:#}"), now, locale).await
+						&& let Err(e) = panel.alerts_calendar_lost(&brand, &format!("{e:#}"), now).await
 					{
 						crate::report(&e, "telling of a calendar lost");
 					}

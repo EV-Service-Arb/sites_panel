@@ -22,9 +22,9 @@ use jiff::Timestamp;
 use panel::{Panel, notifications::Notification};
 use panel_core::{
 	ids::LeadId,
-	notify::{Button as SiteButton, Locale, Rendered},
+	notify::{Button as SiteButton, Rendered},
 };
-use sa_alerts::{Call, Note, NotePage, NoteText, Rule};
+use sa_alerts::{Call, Localized, Note, NotePage, NoteText, Rule};
 use sa_auth::{Conductor, Service, Verifier};
 use sa_wire::{
 	feeds::{self, BrandReads, Place, Places, Received},
@@ -51,9 +51,9 @@ const MAX_READ_BRANDS: usize = 256;
 const FAN_OUT_EVERY: Duration = Duration::from_secs(2);
 
 /// The fan-out, every `FAN_OUT_EVERY` until `shutdown` (`serve`'s).
-pub async fn fan_out(panel: Panel, locale: Locale, shutdown: tokio::sync::watch::Receiver<bool>) {
+pub async fn fan_out(panel: Panel, shutdown: tokio::sync::watch::Receiver<bool>) {
 	crate::every(FAN_OUT_EVERY, shutdown, "the notifications' fan-out", || async {
-		panel.fan_out(jiff::Timestamp::now(), locale).await?;
+		panel.fan_out(jiff::Timestamp::now()).await?;
 		Ok(())
 	})
 	.await;
@@ -101,7 +101,6 @@ impl InternalReads {
 #[derive(Clone)]
 struct Reads {
 	panel: Panel,
-	locale: Locale,
 	internal: Arc<InternalReads>,
 	verifier: Verifier,
 }
@@ -113,14 +112,14 @@ impl FromRef<Reads> for Verifier {
 }
 
 /// The notes, the receipts, the places and the internal reads.
-pub(crate) fn reads(panel: Panel, locale: Locale, internal: Arc<InternalReads>, verifier: Verifier) -> Router {
+pub(crate) fn reads(panel: Panel, internal: Arc<InternalReads>, verifier: Verifier) -> Router {
 	Router::new()
 		.route(feeds::NOTIFICATIONS, get(notifications))
 		.route(feeds::SOURCES_RECEIVED, get(received))
 		.route(feeds::PLACES, get(places))
 		.route(feeds::INTERNAL_READS, get(internal_reads))
 		.route(feeds::JOBS, get(jobs))
-		.with_state(Reads { panel, locale, internal, verifier })
+		.with_state(Reads { panel, internal, verifier })
 }
 
 #[derive(Clone)]
@@ -152,14 +151,16 @@ struct NotesQuery {
 	limit: i64,
 }
 
-fn text(r: &Rendered) -> NoteText {
-	let entities = r.code.iter().map(|e| json!({"type": "code", "offset": e.offset, "length": e.length})).collect();
-	NoteText { text: r.text.clone(), entities }
+fn text(r: &Localized<Rendered>) -> Localized<NoteText> {
+	Localized::of(|locale| NoteText {
+		text: r[locale].text.clone(),
+		entities: r[locale].code.iter().map(|e| json!({"type": "code", "offset": e.offset, "length": e.length})).collect(),
+	})
 }
 
 /// A button's action: the operation the conductor calls for the user who pressed, by its id
 /// in the table, the path's parameters by their names in it.
-fn button(b: SiteButton, lead: &LeadPath, locale: Locale) -> sa_alerts::Button {
+fn button(b: SiteButton, lead: &LeadPath) -> sa_alerts::Button {
 	let Value::Object(path) = serde_json::to_value(lead).expect("ids serialize") else {
 		unreachable!("a struct serializes as an object")
 	};
@@ -177,14 +178,14 @@ fn button(b: SiteButton, lead: &LeadPath, locale: Locale) -> sa_alerts::Button {
 	};
 	sa_alerts::Button {
 		id: b.as_str().into(),
-		label: b.label(locale).into(),
-		pressed: b.pressed(locale).into(),
+		label: Localized::of(|locale| b.label(locale).into()),
+		pressed: Localized::of(|locale| b.pressed(locale).into()),
 		call,
 		leaves: b.leaves().iter().map(|left| left.as_str().into()).collect(),
 	}
 }
 
-fn note(n: &Notification, locale: Locale) -> ApiResult<Note> {
+fn note(n: &Notification) -> ApiResult<Note> {
 	let lead = match &n.lead {
 		Some((brand, lead)) => {
 			let stored = |e: panel_core::Invalid| eyre::eyre!("note {}'s lead {brand}/{lead}: {e}", n.seq);
@@ -196,7 +197,7 @@ fn note(n: &Notification, locale: Locale) -> ApiResult<Note> {
 		None if n.buttons.is_empty() => None,
 		None => return Err(Refusal::from(eyre::eyre!("note {} has buttons and no lead", n.seq))),
 	};
-	let buttons = lead.iter().flat_map(|lead| n.buttons.iter().map(|b| button(*b, lead, locale))).collect();
+	let buttons = lead.iter().flat_map(|lead| n.buttons.iter().map(|b| button(*b, lead))).collect();
 	let view = match n.rule {
 		Rule::InvoicePaid | Rule::InvoiceLost => Some(View::Invoices),
 		Rule::Job => Some(View::Jobs),
@@ -238,7 +239,7 @@ async fn notifications(_: Conductor, State(r): State<Reads>, Params(q): Params<N
 	}
 	let notes = r.panel.notifications(q.after, q.limit).await?;
 	let next = notes.last().map_or(q.after, |note| note.seq);
-	let notes = notes.iter().map(|note| self::note(note, r.locale)).collect::<ApiResult<Vec<_>>>()?;
+	let notes = notes.iter().map(self::note).collect::<ApiResult<Vec<_>>>()?;
 	Ok(Json(NotePage { notes, next }))
 }
 

@@ -19,7 +19,6 @@ use panel_contracts::scope::v1::{
 	scope_auth_service_server::{ScopeAuthService, ScopeAuthServiceServer},
 	scope_ledger_service_server::{ScopeLedgerService, ScopeLedgerServiceServer},
 };
-use panel_core::notify::Locale;
 use panel_server::{
 	scope_ledger::ScopeLedger,
 	testing::{As, Client, alias, send},
@@ -429,11 +428,16 @@ async fn a_paid_invoice_and_a_lost_one_are_each_one_note_and_what_ended_before_i
 		.unwrap();
 
 	let now = jiff::Timestamp::from_second(PAID_AT + 3600).unwrap();
-	assert_eq!(panel.fan_out(now, Locale::En).await.unwrap(), 2, "inv-2 ended before settled_at was kept");
-	assert_eq!(panel.fan_out(now, Locale::En).await.unwrap(), 0, "told once");
+	assert_eq!(panel.fan_out(now).await.unwrap(), 2, "inv-2 ended before settled_at was kept");
+	assert_eq!(panel.fan_out(now).await.unwrap(), 0, "told once");
 	let (status, body) = send(&app, &conductor, &As::Conductor, Method::GET, "/api/conductor/notifications?after=0&limit=10", None, &[]).await;
 	assert_eq!(status, StatusCode::OK, "{body}");
-	let notes: Vec<_> = body["notes"].as_array().unwrap().iter().map(|n| (&n["rule"], &n["text"], &n["link"], &n["skip_user"])).collect();
+	let notes: Vec<_> = body["notes"]
+		.as_array()
+		.unwrap()
+		.iter()
+		.map(|n| (&n["rule"], &n["text"]["en"], &n["link"], &n["skip_user"]))
+		.collect();
 	let memo = |head: &str| json!({"text": format!("{head}: 12.5 USDT\nWindow cleaning, 3 rooms"), "entities": [{"type": "code", "offset": head.len() + 12, "length": 24}]});
 	assert_eq!(
 		notes,

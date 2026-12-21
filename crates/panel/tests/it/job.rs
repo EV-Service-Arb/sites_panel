@@ -16,9 +16,8 @@ use panel_core::{
 	booking::{BookingState, BookingStatus, Closed, NoShowDecision, PhotoRole, Step},
 	fact::PaymentMethod,
 	ids::LeadId,
-	notify::Locale,
 };
-use sa_alerts::Rule;
+use sa_alerts::{Locale, Rule};
 use sa_auth::SourceKind;
 use serde_json::json;
 use uuid::Uuid;
@@ -330,16 +329,16 @@ async fn a_job_moved_away_is_told_to_the_worker_who_had_it() {
 	assert_eq!(booking_of(&panel, 1).await.worker, Some(ana));
 	panel.bind_worker(ANA, "ana@example.com", true).await.unwrap();
 	panel.bind_worker(BO, "bo@example.com", true).await.unwrap();
-	panel.fan_out(now(), Locale::En).await.unwrap();
+	panel.fan_out(now()).await.unwrap();
 	panel.assign_once(Actor(Uuid::now_v7()), &brand(), &lead(1), bo, None, now(), None).await.unwrap();
-	panel.fan_out(now(), Locale::En).await.unwrap();
+	panel.fan_out(now()).await.unwrap();
 	let told: Vec<(Option<Uuid>, String)> = panel
 		.notifications(0, 100)
 		.await
 		.unwrap()
 		.into_iter()
 		.filter(|n| n.rule == Rule::Job)
-		.map(|n| (n.person, n.text.text.lines().next().unwrap().to_owned()))
+		.map(|n| (n.person, n.text[Locale::En].text.lines().next().unwrap().to_owned()))
 		.collect();
 	let slot = "2026-12-08 10:00 (Paris)";
 	assert_eq!(
@@ -377,12 +376,12 @@ async fn the_operators_are_told_of_a_late_worker_and_of_a_no_show_once() {
 		.unwrap();
 
 	let told = async |at| {
-		panel.fan_out(at, Locale::En).await.unwrap();
+		panel.fan_out(at).await.unwrap();
 		let notes = panel.notifications(0, 100).await.unwrap();
 		notes
 			.into_iter()
 			.filter(|n| matches!(n.rule, Rule::JobLate | Rule::NoShow))
-			.map(|n| (n.rule, n.text.text))
+			.map(|n| (n.rule, n.text[Locale::En].text.clone()))
 			.collect::<Vec<_>>()
 	};
 	let first = told(start + SignedDuration::from_mins(20)).await;

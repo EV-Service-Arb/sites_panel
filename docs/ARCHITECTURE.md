@@ -515,8 +515,9 @@ GET /api/conductor/notifications?after=<seq>&limit=<1..500>
   operation by its id in the table (`op_id`) and the path by its parameters (`{brand, lead}`).
   "Взял" is `move_lead {stage: contacted}`, "Не дозвонился" `no_answer`; the conductor resolves
   the operation in its catalog and calls it as the user who pressed, with `Idempotency-Key:
-  alert/<its note>/<user>/<button id>`, so a press repeated records nothing twice. Labels in
-  `TELEGRAM_LOCALE` (`ru`, `en`).
+  alert/<its note>/<user>/<button id>`, so a press repeated records nothing twice.
+- **Every locale.** Each text, label and pressed line is one per `sa_alerts::Locale` (`{en, ru}`):
+  the conductor reads each to its reader in theirs, so a note is rendered here once in each.
 
 ### Each key's last receipt
 

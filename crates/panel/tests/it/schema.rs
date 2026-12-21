@@ -12,7 +12,7 @@ use panel::{
 	store::Store,
 	testing::{TestDb, batch, event, grant},
 };
-use panel_core::{ids::LocationId, notify::Locale};
+use panel_core::ids::LocationId;
 use sa_auth::{PermissionSet, SourceKind};
 use sa_wire::ids::BrandId;
 use serde_json::json;
@@ -72,9 +72,9 @@ async fn the_runtime_does_its_work_on_a_fresh_database() {
 		for need in ["a tap", "a sink"] {
 			panel.create_lead(colleague, NewLead { need: need.into(), ..new_lead() }, now).await.unwrap();
 		}
-		let appended = panel.fan_out(now, Locale::Ru).await.unwrap();
+		let appended = panel.fan_out(now).await.unwrap();
 		assert!(appended > 0, "new leads and a payment to tell");
-		assert_eq!(panel.fan_out(now, Locale::Ru).await.unwrap(), 0, "what was told is not told again");
+		assert_eq!(panel.fan_out(now).await.unwrap(), 0, "what was told is not told again");
 		assert_eq!(panel.notifications(0, 10).await.unwrap().len(), appended);
 		assert_eq!(panel.received_by_key().await.unwrap().len(), 1);
 

@@ -196,7 +196,7 @@ async fn an_operator_runs_a_calendar_and_a_worker_sees_their_jobs() {
 		jobs["jobs"][0]["customer"],
 		json!({"name": "Jean Dupont", "phone": "+33612345678", "need": "fuite", "locality": "Royat"})
 	);
-	panel.fan_out(Timestamp::now(), panel_core::notify::Locale::En).await.unwrap();
+	panel.fan_out(Timestamp::now()).await.unwrap();
 	let hub = Client {
 		app: &app,
 		conductor: &conductor,
@@ -206,7 +206,7 @@ async fn an_operator_runs_a_calendar_and_a_worker_sees_their_jobs() {
 	let told: Vec<&Value> = notes["notes"].as_array().unwrap().iter().filter(|n| n["rule"] == "job").collect();
 	let [job] = told.as_slice() else { panic!("one job told: {notes}") };
 	assert_eq!((&job["person"], &job["link"]), (&json!(worker_sub), &json!("/sites/jobs")), "to ana, bound now; opening her jobs");
-	assert!(job["text"]["text"].as_str().unwrap().starts_with("New job"), "{job}");
+	assert!(job["text"]["en"]["text"].as_str().unwrap().starts_with("New job"), "{job}");
 	assert_eq!(
 		admin.get(&format!("/api/v1/workers/{w}")).await.1["signed_in"],
 		json!(true),

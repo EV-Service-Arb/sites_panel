@@ -193,7 +193,6 @@
           # conductor's origin): the calendars' deposits through Stripe Checkout, all three or none;
           # unset, a calendar asking a deposit is refused, and serve will not start while one does.
           optionalEnv = [
-            "TELEGRAM_LOCALE"
             "POSTHOG_PROJECT_API_KEY"
             "POSTHOG_HOST"
             "POSTHOG_PROJECT_ID"

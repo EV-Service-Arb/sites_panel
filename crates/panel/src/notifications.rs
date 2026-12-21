@@ -14,9 +14,9 @@ use panel_core::{
 	funnel::CONTACT_SLA,
 	ids::LeadId,
 	invoice::InvoiceState,
-	notify::{BookingChange, LeadNote, Locale, Note, Rendered},
+	notify::{BookingChange, LeadNote, Note, Rendered},
 };
-use sa_alerts::{LEAD_STEPS, Rule, Tier};
+use sa_alerts::{LEAD_STEPS, Localized, Rule, Tier};
 use sa_wire::ids::BrandId;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -75,9 +75,9 @@ pub struct Notification {
 	pub rule: Rule,
 	pub event_id: Uuid,
 	pub created_at: Timestamp,
-	pub text: Rendered,
+	pub text: Localized<Rendered>,
 	/// The text with the customer's PII, when it carries any.
-	pub text_pii: Option<Rendered>,
+	pub text_pii: Option<Localized<Rendered>>,
 	/// Who did what the note tells (typed the lead in, set the slot): they know of it already.
 	pub skip_user: Option<Uuid>,
 	/// A `contact_overdue`'s step of [`LEAD_STEPS`].
@@ -99,8 +99,8 @@ pub struct Notification {
 
 #[derive(Deserialize, Serialize)]
 struct SealedTexts {
-	text: Plain,
-	text_pii: Option<Plain>,
+	text: Localized<Plain>,
+	text_pii: Option<Localized<Plain>>,
 	tier: Option<Tier>,
 }
 
@@ -119,11 +119,11 @@ impl From<&Rendered> for Plain {
 	}
 }
 
-impl From<Plain> for Rendered {
-	fn from(p: Plain) -> Self {
+impl From<&Plain> for Rendered {
+	fn from(p: &Plain) -> Self {
 		Self {
-			text: p.text,
-			code: p.code.into_iter().map(|[offset, length]| panel_core::notify::Entity { offset, length }).collect(),
+			text: p.text.clone(),
+			code: p.code.iter().map(|&[offset, length]| panel_core::notify::Entity { offset, length }).collect(),
 		}
 	}
 }
@@ -170,7 +170,7 @@ impl Panel {
 	/// Appends a note for what the rules say is due at `now`: new leads, overdue leads,
 	/// payments and bookings, each once. Safe on several processes at once: each candidate is
 	/// claimed with its note. Prunes notes past `NOTE_KEEP`. How many notes were appended.
-	pub async fn fan_out(&self, now: Timestamp, locale: Locale) -> eyre::Result<usize> {
+	pub async fn fan_out(&self, now: Timestamp) -> eyre::Result<usize> {
 		let mut conn = self.store.pool().acquire().await.wrap_err("a connection for the fan-out")?;
 		db::prune(&mut conn, now - NOTE_KEEP, now - CLAIM_KEEP).await?;
 		let new = db::new_leads(&mut conn, now - NEW_LEAD_WINDOW, BATCH).await?;
@@ -191,7 +191,7 @@ impl Panel {
 				Some(_) => Some(Tier::Info),
 				None => self.lead_pii(c)?.as_ref().and_then(urgency),
 			};
-			appended += self.append(&mut conn, Claim::Once(c.event_id), lead, c.entered_by, note, tier, &[], None, now, locale).await?;
+			appended += self.append(&mut conn, Claim::Once(c.event_id), lead, c.entered_by, note, tier, &[], None, now).await?;
 		}
 		for (c, step) in &waiting {
 			let waiting = c.created_at.map_or(CONTACT_SLA, |at| now.duration_since(at));
@@ -202,7 +202,7 @@ impl Panel {
 				})
 			};
 			let lead = Some((c.brand_id.as_str(), Some(c.lead_id.as_str())));
-			appended += self.append(&mut conn, Claim::Step(c.event_id, *step), lead, None, note, None, &[], None, now, locale).await?;
+			appended += self.append(&mut conn, Claim::Step(c.event_id, *step), lead, None, note, None, &[], None, now).await?;
 		}
 		for (c, contacted, taker) in db::taken_leads(&mut conn, now - TAKEN_WINDOW, BATCH).await? {
 			let waited = contacted.zip(c.created_at).map(|(to, from)| to.duration_since(from));
@@ -219,7 +219,7 @@ impl Panel {
 			};
 			let lead = Some((c.brand_id.as_str(), Some(c.lead_id.as_str())));
 			let settles: Vec<Uuid> = std::iter::once(c.event_id).chain((1..=LEAD_STEPS.len() as u8).map(|step| step_event(c.event_id, step))).collect();
-			appended += self.append(&mut conn, Claim::Taken(c.event_id), lead, taker, note, None, &settles, None, now, locale).await?;
+			appended += self.append(&mut conn, Claim::Taken(c.event_id), lead, taker, note, None, &settles, None, now).await?;
 		}
 		for p in payments {
 			let lead = Some((p.brand_id.as_str(), Some(p.lead_id.as_str())));
@@ -230,9 +230,7 @@ impl Panel {
 				commission: p.commission,
 				currency: p.currency,
 			};
-			appended += self
-				.append(&mut conn, Claim::Once(p.event_id), lead, None, |_| Ok(note.clone()), None, &[], None, now, locale)
-				.await?;
+			appended += self.append(&mut conn, Claim::Once(p.event_id), lead, None, |_| Ok(note.clone()), None, &[], None, now).await?;
 		}
 		for t in store::bookings::to_tell(&mut conn, now - BOOKING_WINDOW, BATCH).await? {
 			let change = match (t.kind.as_str(), t.moved) {
@@ -269,7 +267,7 @@ impl Panel {
 				})
 			};
 			let lead = candidate.as_ref().map(|c| (c.brand_id.as_str(), Some(c.lead_id.as_str())));
-			appended += self.append(&mut conn, Claim::Once(t.event_id), lead, t.by, note, None, &[], None, now, locale).await?;
+			appended += self.append(&mut conn, Claim::Once(t.event_id), lead, t.by, note, None, &[], None, now).await?;
 		}
 		for j in store::bookings::jobs_to_tell(&mut conn, now - BOOKING_WINDOW, BATCH).await? {
 			let (brand, lead) = (BrandId::parse(&j.brand_id)?, LeadId::parse(&j.lead_id)?);
@@ -303,12 +301,12 @@ impl Panel {
 			}
 			// one claim for every worker the event concerns
 			if let Some(worker) = j.worker {
-				self.write_note(&mut tx, j.event_id, None, lead, None, &given, None, &[], Some(worker), now, locale).await?;
+				self.write_note(&mut tx, j.event_id, None, lead, None, &given, None, &[], Some(worker), now).await?;
 				appended += 1;
 			}
 			if let Some(from) = j.taken_from {
 				let event = crate::derived_id(b"sa-panel/job-taken/v1/", &[j.event_id.as_bytes()]);
-				self.write_note(&mut tx, event, None, lead, None, &taken, None, &[], Some(from), now, locale).await?;
+				self.write_note(&mut tx, event, None, lead, None, &taken, None, &[], Some(from), now).await?;
 				appended += 1;
 			}
 			tx.commit().await.wrap_err("committing a job's notes")?;
@@ -338,7 +336,7 @@ impl Panel {
 				})
 			};
 			let lead = Some((candidate.brand_id.as_str(), Some(candidate.lead_id.as_str())));
-			appended += self.append(&mut conn, Claim::Once(event), lead, None, note, None, &[], None, now, locale).await?;
+			appended += self.append(&mut conn, Claim::Once(event), lead, None, note, None, &[], None, now).await?;
 		}
 		for (event, brand, lead, worker) in store::bookings::no_shows_to_tell(&mut conn, now - BOOKING_WINDOW, BATCH).await? {
 			let (brand, lead) = (BrandId::parse(&brand)?, LeadId::parse(&lead)?);
@@ -357,7 +355,7 @@ impl Panel {
 				})
 			};
 			let lead = Some((candidate.brand_id.as_str(), Some(candidate.lead_id.as_str())));
-			appended += self.append(&mut conn, Claim::Once(event), lead, None, note, None, &[], None, now, locale).await?;
+			appended += self.append(&mut conn, Claim::Once(event), lead, None, note, None, &[], None, now).await?;
 		}
 		for r in db::refunds_to_tell(&mut conn, now - BOOKING_WINDOW, BATCH).await? {
 			let (brand, lead) = (BrandId::parse(&r.brand_id)?, LeadId::parse(&r.lead_id)?);
@@ -375,7 +373,7 @@ impl Panel {
 				})
 			};
 			let lead = Some((candidate.brand_id.as_str(), Some(candidate.lead_id.as_str())));
-			appended += self.append(&mut conn, Claim::Once(r.event_id), lead, None, note, None, &[], None, now, locale).await?;
+			appended += self.append(&mut conn, Claim::Once(r.event_id), lead, None, note, None, &[], None, now).await?;
 		}
 		for i in db::settled_invoices(&mut conn, now - INVOICE_WINDOW, BATCH).await? {
 			let note = match i.state {
@@ -386,14 +384,14 @@ impl Panel {
 					expired: state == InvoiceState::Expired,
 				},
 			};
-			appended += self.append(&mut conn, Claim::Once(i.id), None, None, |_| Ok(note.clone()), None, &[], None, now, locale).await?;
+			appended += self.append(&mut conn, Claim::Once(i.id), None, None, |_| Ok(note.clone()), None, &[], None, now).await?;
 		}
 		Ok(appended)
 	}
 
 	/// `brand`'s Google Calendar has failed to be read for a while, with `why`: told at most
 	/// once in `CALENDAR_AGAIN`, under an event named by the brand and the UTC day.
-	pub async fn alerts_calendar_lost(&self, brand: &BrandId, why: &str, now: Timestamp, locale: Locale) -> eyre::Result<()> {
+	pub async fn alerts_calendar_lost(&self, brand: &BrandId, why: &str, now: Timestamp) -> eyre::Result<()> {
 		let mut conn = self.store.pool().acquire().await.wrap_err("a connection for a calendar lost")?;
 		let of = |days_ago: i64| {
 			let day = (now - SignedDuration::from_hours(24 * days_ago)).to_zoned(TimeZone::UTC).date().to_string();
@@ -411,19 +409,8 @@ impl Panel {
 			brand: brand.as_str().to_owned(),
 			error: why.to_owned(),
 		};
-		self.append(
-			&mut conn,
-			Claim::Once(of(0)),
-			Some((brand.as_str(), None)),
-			None,
-			|_| Ok(note.clone()),
-			None,
-			&[],
-			None,
-			now,
-			locale,
-		)
-		.await?;
+		self.append(&mut conn, Claim::Once(of(0)), Some((brand.as_str(), None)), None, |_| Ok(note.clone()), None, &[], None, now)
+			.await?;
 		Ok(())
 	}
 
@@ -441,7 +428,6 @@ impl Panel {
 		settles: &[Uuid],
 		person: Option<Uuid>,
 		now: Timestamp,
-		locale: Locale,
 	) -> eyre::Result<usize> {
 		let rule = note(false)?.rule();
 		let mut tx = store::begin_write(&mut *conn).await?;
@@ -458,7 +444,7 @@ impl Panel {
 		if !claimed {
 			return Ok(0);
 		}
-		self.write_note(&mut tx, event, step, lead, skip_user, &note, tier, settles, person, now, locale).await?;
+		self.write_note(&mut tx, event, step, lead, skip_user, &note, tier, settles, person, now).await?;
 		tx.commit().await.wrap_err("committing a note")?;
 		Ok(1)
 	}
@@ -477,16 +463,15 @@ impl Panel {
 		settles: &[Uuid],
 		person: Option<Uuid>,
 		now: Timestamp,
-		locale: Locale,
 	) -> eyre::Result<()> {
 		let without = note(false)?;
 		let rule = without.rule();
 		assert_eq!(person.is_some(), rule == Rule::Job, "a job is its worker's");
-		let text = without.render(locale);
-		let with = note(true)?.render(locale);
+		let with = note(true)?;
+		let (text, pii) = (Localized::of(|locale| without.render(locale)), Localized::of(|locale| with.render(locale)));
 		let texts = SealedTexts {
-			text: Plain::from(&text),
-			text_pii: (with != text).then(|| Plain::from(&with)),
+			text: Localized::of(|locale| Plain::from(&text[locale])),
+			text_pii: (pii != text).then(|| Localized::of(|locale| Plain::from(&pii[locale]))),
 			tier,
 		};
 		let plain = Zeroizing::new(serde_json::to_vec(&texts).wrap_err("serializing a note")?);
@@ -536,8 +521,8 @@ impl Panel {
 					rule: n.rule.parse().wrap_err_with(|| format!("note {} has an unknown rule", n.seq))?,
 					event_id: n.event_id,
 					created_at: n.created_at,
-					text: texts.text.into(),
-					text_pii: texts.text_pii.map(Into::into),
+					text: Localized::of(|locale| Rendered::from(&texts.text[locale])),
+					text_pii: texts.text_pii.map(|pii| Localized::of(|locale| Rendered::from(&pii[locale]))),
 					skip_user: n.skip_user,
 					step: n.step,
 					settles: n.settles,

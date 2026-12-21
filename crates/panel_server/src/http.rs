@@ -39,7 +39,7 @@ use axum::{
 use ev_lib::api::{Refusal, Route, serve};
 use panel::{IngestError, Outcome, Panel, booking::PushSources};
 use panel_contracts::v1::{EventResult, IngestResponse};
-use panel_core::{event::KeyGrant, notify::Locale};
+use panel_core::event::KeyGrant;
 use sa_auth::{Denied, Gate, Keys, Service, Verifier};
 use sa_wire::ids::BrandId;
 use serde_json::{Value, json};
@@ -91,8 +91,6 @@ pub struct Sites {
 	pub panel: Panel,
 	/// The conductor's public keys (`PANEL_ASSERTION_KEYS`).
 	pub keys: Keys,
-	/// The notes' buttons' language (`TELEGRAM_LOCALE`).
-	pub locale: Locale,
 	/// The booking webhooks answered (`POST /api/hooks/booking/…`); a provider not among them
 	/// is a 404.
 	pub hooks: PushSources,
@@ -129,7 +127,7 @@ pub fn router(sites: Sites, limits: Limits) -> Router {
 	let v1 = bounded(v1.with_state(app).layer(Extension(sites.photos)), limits.api_concurrent, limits.api_timeout);
 	let internal_reads = conductor::InternalReads::new();
 	let reads = bounded(
-		conductor::reads(sites.panel.clone(), sites.locale, internal_reads.clone(), verifier.clone()),
+		conductor::reads(sites.panel.clone(), internal_reads.clone(), verifier.clone()),
 		limits.api_concurrent,
 		limits.api_timeout,
 	);

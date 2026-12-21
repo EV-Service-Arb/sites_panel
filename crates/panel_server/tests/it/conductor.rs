@@ -12,7 +12,7 @@ use panel::{
 	operator::{Actor, NewLead},
 	testing::{Conductor, TestDb, batch, event, grant, panel},
 };
-use panel_core::{fact::ManualChannel, ids::LocationId, notify::Locale};
+use panel_core::{fact::ManualChannel, ids::LocationId};
 use panel_server::testing::{As, alias, app, send};
 use sa_auth::SourceKind;
 use sa_wire::ids::BrandId;
@@ -58,15 +58,23 @@ async fn a_new_lead_is_one_note_with_and_without_its_pii_and_its_buttons_call_ba
 		.await
 		.unwrap();
 
-	assert_eq!(panel.fan_out(now, Locale::Ru).await.unwrap(), 1);
-	assert_eq!(panel.fan_out(now, Locale::Ru).await.unwrap(), 0, "told once");
+	assert_eq!(panel.fan_out(now).await.unwrap(), 1);
+	assert_eq!(panel.fan_out(now).await.unwrap(), 0, "told once");
 	let body = notes(&app, &conductor, 0).await;
 	let note = &body["notes"][0];
 	assert_eq!(body["notes"].as_array().unwrap().len(), 1);
 	assert_eq!(body["next"], note["seq"]);
 	assert_eq!((note["rule"].as_str(), note["skip_user"].as_null()), (Some("new_lead"), Some(())));
-	assert_eq!(note["text"], json!({"text": "Новая заявка\naquafix · royat", "entities": []}), "no PII");
-	let pii = &note["text_pii"];
+	assert_eq!(
+		note["text"],
+		json!({"en": {"text": "New lead\naquafix · royat", "entities": []}, "ru": {"text": "Новая заявка\naquafix · royat", "entities": []}}),
+		"no PII, in every locale"
+	);
+	assert_eq!(
+		note["text_pii"]["en"]["text"],
+		"New lead\naquafix · royat\nName: Jean Dupont\nNeeds: fuite https://evil.example\nPhone: +33612345678"
+	);
+	let pii = &note["text_pii"]["ru"];
 	let text = pii["text"].as_str().unwrap();
 	assert_eq!(text, "Новая заявка\naquafix · royat\nИмя: Jean Dupont\nНужно: fuite https://evil.example\nТелефон: +33612345678");
 	let units: Vec<u16> = text.encode_utf16().collect();
@@ -84,9 +92,9 @@ async fn a_new_lead_is_one_note_with_and_without_its_pii_and_its_buttons_call_ba
 	assert_eq!(
 		note["buttons"],
 		json!([
-			{"id": "take", "label": "Взял", "pressed": "Взял",
+			{"id": "take", "label": {"en": "Taken", "ru": "Взял"}, "pressed": {"en": "Taken by", "ru": "Взял"},
 			 "call": {"operation": "move_lead", "path": {"brand": "aquafix", "lead": "L-1"}, "body": {"stage": "contacted"}}, "leaves": []},
-			{"id": "no_answer", "label": "Не дозвонился", "pressed": "Не дозвонился",
+			{"id": "no_answer", "label": {"en": "No answer", "ru": "Не дозвонился"}, "pressed": {"en": "No answer", "ru": "Не дозвонился"},
 			 "call": {"operation": "no_answer", "path": {"brand": "aquafix", "lead": "L-1"}, "body": null}, "leaves": ["take"]},
 		])
 	);
@@ -165,10 +173,10 @@ async fn a_new_lead_is_one_note_with_and_without_its_pii_and_its_buttons_call_ba
 		postal_code: None,
 	};
 	panel.create_lead(Actor(by), lead, now).await.unwrap();
-	assert_eq!(panel.fan_out(now, Locale::Ru).await.unwrap(), 2, "it, and L-1 taken");
+	assert_eq!(panel.fan_out(now).await.unwrap(), 2, "it, and L-1 taken");
 	let body = notes(&app, &conductor, body["next"].as_i64().unwrap()).await;
 	assert_eq!(body["notes"][0]["skip_user"], by.to_string());
-	assert!(body["notes"][0]["text_pii"]["text"].as_str().unwrap().ends_with("Нужно: a tap"));
+	assert!(body["notes"][0]["text_pii"]["ru"]["text"].as_str().unwrap().ends_with("Нужно: a tap"));
 
 	let (status, _) = send(&app, &conductor, &As::Conductor, Method::GET, "/api/conductor/notifications?after=0&limit=501", None, &[]).await;
 	assert_eq!(status, StatusCode::BAD_REQUEST);
@@ -208,7 +216,7 @@ async fn a_lead_matters_as_soon_as_its_customer_needs_it_and_names_its_place_s_g
 		.ingest(&grant("aquafix-site", SourceKind::Site, &["aquafix"]), &batch("aquafix-site", &leads), now)
 		.await
 		.unwrap();
-	assert_eq!(panel.fan_out(now, Locale::En).await.unwrap(), 5);
+	assert_eq!(panel.fan_out(now).await.unwrap(), 5);
 	let body = notes(&app, &conductor, 0).await;
 	let mut got: Vec<(&str, Option<&str>, &Value)> = body["notes"]
 		.as_array()
@@ -395,10 +403,10 @@ async fn a_lost_calendar_is_told_once_a_day_and_again_the_next_day() {
 	let brand = BrandId::parse("aquafix").unwrap();
 	let at = Timestamp::from_second(1_793_000_000).unwrap();
 	for (later, why) in [(0, "invalid_grant"), (3600, "invalid_grant"), (23 * 3600, "still"), (25 * 3600, "invalid_grant")] {
-		panel.alerts_calendar_lost(&brand, why, at + jiff::SignedDuration::from_secs(later), Locale::En).await.unwrap();
+		panel.alerts_calendar_lost(&brand, why, at + jiff::SignedDuration::from_secs(later)).await.unwrap();
 	}
 	let body = notes(&app, &conductor, 0).await;
-	let told: Vec<_> = body["notes"].as_array().unwrap().iter().map(|n| (&n["rule"], &n["text"]["text"], &n["link"])).collect();
+	let told: Vec<_> = body["notes"].as_array().unwrap().iter().map(|n| (&n["rule"], &n["text"]["en"]["text"], &n["link"])).collect();
 	let text = json!("Calendar not read: aquafix\nBookings made in it are missed until its owner connects it again.\ninvalid_grant");
 	assert_eq!(told.len(), 2, "within the day, once; after it, again");
 	assert_eq!(told[0], (&json!("calendar_lost"), &text, &json!("/sites/places?brand=aquafix")));
@@ -419,15 +427,15 @@ async fn a_waiting_lead_climbs_the_steps_and_its_taking_settles_them() {
 		.await
 		.unwrap();
 	for (m, told) in [(0, 1), (1, 1), (2, 0), (11, 1), (12, 0)] {
-		assert_eq!(panel.fan_out(mins(m), Locale::En).await.unwrap(), told, "at {m} min");
+		assert_eq!(panel.fan_out(mins(m)).await.unwrap(), told, "at {m} min");
 	}
 	let (brand, lead) = (BrandId::parse("aquafix").unwrap(), panel_core::ids::LeadId::parse("L-1").unwrap());
 	let take = panel::operator::StageMove::Contacted { channel: None };
 	let taker = uuid::Uuid::now_v7();
 	panel.saw_user(taker, Some("Ana"), "ana@x.io", mins(12)).await.unwrap();
 	panel.move_lead(Actor(taker), &brand, &lead, take, mins(12)).await.unwrap();
-	assert_eq!(panel.fan_out(mins(13), Locale::En).await.unwrap(), 1, "taken");
-	assert_eq!(panel.fan_out(mins(31), Locale::En).await.unwrap(), 0, "nothing waits");
+	assert_eq!(panel.fan_out(mins(13)).await.unwrap(), 1, "taken");
+	assert_eq!(panel.fan_out(mins(31)).await.unwrap(), 0, "nothing waits");
 
 	let notes = notes(&app, &conductor, 0).await["notes"].as_array().unwrap().clone();
 	let told: Vec<(&str, &Value)> = notes.iter().map(|n| (n["rule"].as_str().unwrap(), n.get("step").unwrap_or(&Value::Null))).collect();
@@ -446,7 +454,7 @@ async fn a_waiting_lead_climbs_the_steps_and_its_taking_settles_them() {
 	}
 	assert!(!settles.contains(&notes[3]["event_id"]));
 	assert_eq!(
-		(notes[3]["text"]["text"].as_str().unwrap().lines().next(), &notes[3]["skip_user"]),
+		(notes[3]["text"]["en"]["text"].as_str().unwrap().lines().next(), &notes[3]["skip_user"]),
 		(Some("Taken by Ana after 12 min"), &json!(taker)),
 		"who took it, told to everyone else"
 	);

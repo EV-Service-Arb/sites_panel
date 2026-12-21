@@ -9,7 +9,6 @@ use axum::{
 	http::{Method, Request, StatusCode, header},
 };
 use panel::{Panel, booking::PushSources, testing::Conductor};
-use panel_core::notify::Locale;
 use sa_auth::{PermissionSet, SourceKind};
 use serde_json::Value;
 use tower::ServiceExt;
@@ -26,7 +25,6 @@ pub fn app_with(panel: Panel, conductor: &Conductor, limits: Limits, hooks: Push
 	let sites = Sites {
 		panel,
 		keys: conductor.keys(),
-		locale: Locale::Ru,
 		hooks,
 		mfe: None,
 		photos: Arc::new(crate::photos::Photos::Local(

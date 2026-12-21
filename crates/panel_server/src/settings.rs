@@ -4,7 +4,6 @@ use std::path::{Path, PathBuf};
 
 use eyre::WrapErr;
 use panel::seal::DataKey;
-use panel_core::notify::Locale;
 
 ev_lib::settings! {
 	/// Each secret is needed only by what uses it; a missing one fails that, with an error
@@ -28,8 +27,6 @@ ev_lib::settings! {
 		/// comma-separated (several while a key rotates). `serve` refuses to start without them.
 		#[required_in("production")]
 		panel_assertion_keys: Option<String>,
-		/// The language of the notes the conductor's Telegram sends: `ru` or `en`.
-		telegram_locale: String = "ru",
 		/// The front end's bundle (`frontend/` built, its `dist/`), served at `/mfe/*`; the image
 		/// sets it. Unset: `serve` answers the API alone, and says so.
 		panel_mfe_dir: Option<String>,
@@ -141,10 +138,6 @@ impl Settings {
 			.as_deref()
 			.ok_or_else(|| eyre::eyre!("PANEL_ASSERTION_KEYS must be set: the conductor's public keys"))?;
 		raw.parse().map_err(|e| eyre::eyre!("PANEL_ASSERTION_KEYS: {e}"))
-	}
-
-	pub fn locale(&self) -> eyre::Result<Locale> {
-		Ok(self.telegram_locale.parse()?)
 	}
 
 	/// The front end's bundle, when `PANEL_MFE_DIR` names it: a directory with its entry in it.
@@ -351,7 +344,6 @@ mod tests {
 				"PANEL_DATA_KEY",
 				"SENTRY_DSN",
 				"PANEL_ASSERTION_KEYS",
-				"TELEGRAM_LOCALE",
 				"PANEL_MFE_DIR",
 				"POSTHOG_PROJECT_API_KEY",
 				"POSTHOG_HOST",

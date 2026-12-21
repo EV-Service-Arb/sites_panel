@@ -112,7 +112,6 @@ async fn run(cli: Cli, settings: Settings) -> eyre::Result<()> {
 		}
 		Cmd::Serve { bind } => {
 			let keys = settings.assertion_keys()?;
-			let locale = settings.locale()?;
 			let mfe = settings.mfe_dir()?;
 			let capture = settings.capture()?.map(|c| CaptureApi::try_new(&c.host, &c.key)).transpose()?;
 			let google = google(&settings)?;
@@ -144,7 +143,7 @@ async fn run(cli: Cli, settings: Settings) -> eyre::Result<()> {
 				stripe,
 				photos,
 			};
-			serve(panel, keys, locale, peers, mfe, bind).await
+			serve(panel, keys, peers, mfe, bind).await
 		}
 		Cmd::RebuildProjections => {
 			let r = connect().await?.rebuild_projections().await?;
@@ -194,7 +193,7 @@ struct Peers {
 
 /// The HTTP server and the work beside it, all in this one future: the work stops when the
 /// server has.
-async fn serve(panel: Panel, keys: sa_auth::Keys, locale: panel_core::notify::Locale, peers: Peers, mfe: Option<std::path::PathBuf>, bind: SocketAddr) -> eyre::Result<()> {
+async fn serve(panel: Panel, keys: sa_auth::Keys, peers: Peers, mfe: Option<std::path::PathBuf>, bind: SocketAddr) -> eyre::Result<()> {
 	let (stop, stopped) = tokio::sync::watch::channel(false);
 	let bus = panel.bus().clone();
 	let capture_work = async {
@@ -210,7 +209,7 @@ async fn serve(panel: Panel, keys: sa_auth::Keys, locale: panel_core::notify::Lo
 		match &peers.google {
 			Some(g) => {
 				tracing::info!(minutes = g.every.as_mins(), "google calendar booking pull on, for every brand whose owner consented");
-				google_calendar::run(panel.clone(), g.api.clone(), g.every, locale, stopped.clone()).await;
+				google_calendar::run(panel.clone(), g.api.clone(), g.every, stopped.clone()).await;
 			}
 			None => tracing::warn!("GOOGLE_OAUTH_* unset: no Google Calendar bookings pulled, no consent asked"),
 		}
@@ -224,7 +223,7 @@ async fn serve(panel: Panel, keys: sa_auth::Keys, locale: panel_core::notify::Lo
 			None => tracing::warn!("SCOPE_LEDGER_* unset: no invoices, /api/v1/invoices answers 503"),
 		}
 	};
-	let notify_work = conductor::fan_out(panel.clone(), locale, stopped.clone());
+	let notify_work = conductor::fan_out(panel.clone(), stopped.clone());
 	// A held slot's hold lapses within a minute of its time; the slots read treats it as free at once.
 	let hold_work = panel_server::calendars::release_holds(panel.clone(), stopped.clone());
 	tracing::info!(photos = ?peers.photos, "jobs' photos kept");
@@ -235,7 +234,6 @@ async fn serve(panel: Panel, keys: sa_auth::Keys, locale: panel_core::notify::Lo
 	let sites = http::Sites {
 		panel: panel.clone(),
 		keys,
-		locale,
 		hooks: panel::booking::PushSources::default(),
 		mfe,
 		photos: peers.photos.clone(),

@@ -19,7 +19,6 @@ use panel_core::{
 	booking::{BookingStatus, Closed, Rejection},
 	calendar::{Settings, Slots, start_at},
 	ids::{LeadId, LocationId},
-	notify::Locale,
 	place::{Editor, PlaceSettings},
 	routing::{Coverage, Everywhere},
 };
@@ -396,8 +395,14 @@ async fn a_deposit_paid_late_gets_its_slot_back_while_its_worker_is_free_else_it
 		.unwrap();
 	assert_eq!(refunded, 3);
 
-	panel.fan_out(paying, Locale::En).await.unwrap();
-	let told: Vec<String> = panel.notifications(0, 100).await.unwrap().into_iter().map(|n| n.text.text).collect();
+	panel.fan_out(paying).await.unwrap();
+	let told: Vec<String> = panel
+		.notifications(0, 100)
+		.await
+		.unwrap()
+		.into_iter()
+		.map(|n| n.text[sa_alerts::Locale::En].text.clone())
+		.collect();
 	assert_eq!(told.iter().filter(|t| t.starts_with("Deposit of 20 EUR refunded")).count(), 3, "{told:#?}");
 }
 
