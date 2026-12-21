@@ -38,6 +38,7 @@ pub const LIMITS: Limits = Limits {
 	max_url: 2048,
 	max_hours: 14,
 	max_area: 200,
+	max_postal_codes: 32,
 	max_locales: 8,
 	time: "^([01][0-9]|2[0-3]):[0-5][0-9]$",
 	telegram_bot: "^[A-Za-z][A-Za-z0-9_]{1,28}[Bb][Oo][Tt]$",
@@ -66,6 +67,8 @@ pub struct Limits {
 	/// Rows of opening hours: one per day twice over (a lunch break) is the most a week needs.
 	pub max_hours: usize,
 	pub max_area: usize,
+	/// A city's arrondissements are the most postal codes one commune has.
+	pub max_postal_codes: usize,
 	pub max_locales: usize,
 	/// `HH:MM`, 00:00 to 23:59.
 	pub time: &'static str,
@@ -86,6 +89,15 @@ pub struct OpeningHours {
 	pub opens: String,
 	/// After `opens`: a night across midnight is two rows.
 	pub closes: String,
+}
+
+/// A commune the van goes to, with its postal codes: several for a city that has several, none
+/// while not known (a lead from it then carries no postal code).
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, TS, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Commune {
+	pub name: String,
+	pub postal_codes: Vec<String>,
 }
 
 /// A storefront's address; its region and country are the site's.
@@ -137,9 +149,8 @@ pub struct PlaceLive {
 	pub messengers: Option<BTreeMap<Messenger, bool>>,
 	#[serde(skip_serializing_if = "Option::is_none")]
 	pub hours: Option<Vec<OpeningHours>>,
-	/// Commune names.
 	#[serde(skip_serializing_if = "Option::is_none")]
-	pub service_area: Option<Vec<String>>,
+	pub service_area: Option<Vec<Commune>>,
 	#[serde(skip_serializing_if = "Option::is_none")]
 	pub address: Option<Address>,
 	#[serde(skip_serializing_if = "Option::is_none")]
@@ -636,16 +647,42 @@ impl Check {
 		}
 	}
 
-	/// Commune names, at least one, each once (without regard to case).
-	fn service_area(&mut self, path: &str, v: &Value) -> Vec<String> {
-		let mut out: Vec<String> = Vec::new();
+	/// Communes, at least one, each once (without regard to case).
+	fn service_area(&mut self, path: &str, v: &Value) -> Vec<Commune> {
+		let mut out: Vec<Commune> = Vec::new();
 		for (i, n) in self.list(path, v, LIMITS.max_area).iter().enumerate() {
 			let at = format!("{path}[{i}]");
-			let Some(name) = self.clean(|c| c.text(&at, n, LIMITS.max_text)) else { continue };
-			if out.iter().any(|o| o.to_lowercase() == name.to_lowercase()) {
+			let Some(m) = self.object(&at, n, &["name", "postalCodes"]) else { continue };
+			let name = self.clean(|c| c.text(&format!("{at}.name"), &m["name"], LIMITS.max_text));
+			let postal_codes = self.clean(|c| c.postal_codes(&format!("{at}.postalCodes"), &m["postalCodes"]));
+			let (Some(name), Some(postal_codes)) = (name, postal_codes) else { continue };
+			if out.iter().any(|o| o.name.to_lowercase() == name.to_lowercase()) {
 				self.fail(at, Code::Duplicate);
 			} else {
-				out.push(name);
+				out.push(Commune { name, postal_codes });
+			}
+		}
+		out
+	}
+
+	/// A commune's postal codes, each once; none while they are not known.
+	fn postal_codes(&mut self, path: &str, v: &Value) -> Vec<String> {
+		let Value::Array(items) = v else {
+			self.fail(path, Code::Shape);
+			return Vec::new();
+		};
+		if items.len() > LIMITS.max_postal_codes {
+			self.fail(path, Code::TooMany);
+			return Vec::new();
+		}
+		let mut out: Vec<String> = Vec::new();
+		for (j, p) in items.iter().enumerate() {
+			let at = format!("{path}[{j}]");
+			let code = self.word(&at, p, 5, Code::PostalCode, |p| p.len() == 5 && p.bytes().all(|b| b.is_ascii_digit()));
+			if out.contains(&code) {
+				self.fail(at, Code::Duplicate);
+			} else {
+				out.push(code);
 			}
 		}
 		out
@@ -766,7 +803,7 @@ mod tests {
 
 	#[test]
 	fn the_clis_patch_and_hours() {
-		let current = PlaceSettings::parse(&json!({"phone": "+33423500640", "serviceArea": ["Royat"]})).unwrap();
+		let current = PlaceSettings::parse(&json!({"phone": "+33423500640", "serviceArea": [{"name": "Royat", "postalCodes": ["63130"]}]})).unwrap();
 		let hours = hours_from_spec("Mo-Fr 08:00-19:00, Sa 09:00-12:00").unwrap();
 		assert_eq!(
 			hours,

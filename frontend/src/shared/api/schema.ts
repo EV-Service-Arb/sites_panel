@@ -1261,6 +1261,14 @@ export interface components {
             code: components["schemas"]["ErrorCode"];
             /** @description For a person. */
             error: string;
+        /**
+         * @description A commune the van goes to, with its postal codes: several for a city that has several, none
+         *     while not known (a lead from it then carries no postal code).
+         */
+        Commune: {
+            name: string;
+            postalCodes: string[];
+        };
         };
         /**
          * @description Which refusal, for a client to act on: its status follows from it.
@@ -2032,8 +2040,7 @@ export interface components {
             rating?: components["schemas"]["Rating"];
             /** @description Where the place asks for a Google review. */
             reviewUrl?: string;
-            /** @description Commune names. */
-            serviceArea?: string[];
+            serviceArea?: components["schemas"]["Commune"][];
             storefrontPhoto?: string;
             /** @description The place's Telegram bot: its username, without the `@`. */
             telegram?: string;
@@ -2840,6 +2847,7 @@ export type JobsWorker = components['schemas']['JobsWorker'];
 export type Journaled = components['schemas']['Journaled'];
 export type Lead = components['schemas']['Lead'];
 export type LeadBooking = components['schemas']['LeadBooking'];
+export type Commune = components['schemas']['Commune'];
 export type LeadCard = components['schemas']['LeadCard'];
 export type LeadChannel = components['schemas']['LeadChannel'];
 export type LeadCounts = components['schemas']['LeadCounts'];

@@ -6,7 +6,7 @@ export { usePlaces, useSelectedBrands } from "./model/use-places";
 export { PLACE_TIME_ZONE } from "./config/time-zone";
 export { channelPreview, messengerOn } from "./lib/channels";
 export type { Channel, ChannelPlan, ChannelSlot } from "./lib/channels";
-export { diffLineText, diffSettings, fieldLabel, messengersText } from "./lib/diff";
+export { communeText, diffLineText, diffSettings, fieldLabel, messengersText } from "./lib/diff";
 export type { DiffLine } from "./lib/diff";
 export { formatDays, formatHours, isOpenAt, localTimeOf } from "./lib/hours";
 export type { LocalTime } from "./lib/hours";

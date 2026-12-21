@@ -4,7 +4,7 @@ import type { PlaceCode } from "./generated/place-codes.js";
 import { DAYS } from "./generated/days.js";
 import { MESSENGERS } from "./generated/messengers.js";
 import { PLACE_LIMITS as LIMIT } from "./generated/place-limits.js";
-import type { Address, DayOfWeek, Geo, Messenger, OpeningHours, PlaceLive, Rating } from "./generated/types.js";
+import type { Address, Commune, DayOfWeek, Geo, Messenger, OpeningHours, PlaceLive, Rating } from "./generated/types.js";
 import { at, charCount, hasControl, hasWhitespace, isDate, isObject, trim, type Json } from "./text.js";
 
 /** One thing wrong with a place's settings: its path (`phone`, `hours[0].opens`, `booking.providers.cal_com.url`) and why. */
@@ -122,13 +122,36 @@ function hours(c: Check, path: string, v: unknown): OpeningHours[] {
   return out;
 }
 
-function serviceArea(c: Check, path: string, v: unknown): string[] {
-  const out: string[] = [];
+function serviceArea(c: Check, path: string, v: unknown): Commune[] {
+  const out: Commune[] = [];
   for (const [i, n] of c.list(path, v, LIMIT.maxArea).entries()) {
-    const name = c.clean(() => c.text(at(path, i), n, LIMIT.maxText));
-    if (name === undefined) continue;
-    if (out.some(o => o.toLowerCase() === name.toLowerCase())) c.fail(at(path, i), "duplicate");
-    else out.push(name);
+    const there = at(path, i);
+    const m = c.object(there, n, ["name", "postalCodes"]);
+    if (!m) continue;
+    const name = c.clean(() => c.text(at(there, "name"), m.name, LIMIT.maxText));
+    const postalCodes = c.clean(() => communeCodes(c, at(there, "postalCodes"), m.postalCodes));
+    if (name === undefined || postalCodes === undefined) continue;
+    if (out.some(o => o.name.toLowerCase() === name.toLowerCase())) c.fail(there, "duplicate");
+    else out.push({ name, postalCodes });
+  }
+  return out;
+}
+
+/** A commune's postal codes, each once; none while they are not known. */
+function communeCodes(c: Check, path: string, v: unknown): string[] {
+  if (!Array.isArray(v)) {
+    c.fail(path, "shape");
+    return [];
+  }
+  if (v.length > LIMIT.maxPostalCodes) {
+    c.fail(path, "too_many");
+    return [];
+  }
+  const out: string[] = [];
+  for (const [j, p] of v.entries()) {
+    const code = c.word(at(path, j), p, 5, "postal_code", s => /^\d{5}$/.test(s));
+    if (out.includes(code)) c.fail(at(path, j), "duplicate");
+    else out.push(code);
   }
   return out;
 }

@@ -26,6 +26,11 @@ export type BookingPage = { url: string, };
  */
 export type BookingProvider = "manual" | "link" | "google_calendar" | "cal_com" | "native";
 /**
+ * A commune the van goes to, with its postal codes: several for a city that has several, none
+ * while not known (a lead from it then carries no postal code).
+ */
+export type Commune = { name: string, postalCodes: Array<string>, };
+/**
  * A day of the week, as the hours name it.
  */
 export type DayOfWeek = "Monday" | "Tuesday" | "Wednesday" | "Thursday" | "Friday" | "Saturday" | "Sunday";
@@ -91,11 +96,7 @@ telegram?: string,
 /**
  * The landing's messenger buttons switched off where `false`; a messenger left out is on.
  */
-messengers?: { [key in Messenger]?: boolean }, hours?: Array<OpeningHours>, 
-/**
- * Commune names.
- */
-serviceArea?: Array<string>, address?: Address, geo?: Geo, storefrontPhoto?: string, 
+messengers?: { [key in Messenger]?: boolean }, hours?: Array<OpeningHours>, serviceArea?: Array<Commune>, address?: Address, geo?: Geo, storefrontPhoto?: string, 
 /**
  * A text per locale; a site keeps it only when every locale it speaks is there.
  */

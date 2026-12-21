@@ -203,7 +203,7 @@
   "placeSettings.hours.empty": "No hours here: the site uses its own.",
   "placeSettings.hours.overlap": "Overlaps another row on {days}.",
   "placeSettings.area.add": "Add",
-  "placeSettings.area.placeholder": "Commune name",
+  "placeSettings.area.placeholder": "Commune and its postal codes: Royat 63130",
   "placeSettings.area.remove": "Remove {name}",
   "placeSettings.area.empty": "No communes here: the site uses its own area.",
   "placeSettings.save": "Save",

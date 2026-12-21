@@ -778,6 +778,25 @@
         },
         "required": [
           "expected_updated_at"
+      "Commune": {
+        "description": "A commune the van goes to, with its postal codes: several for a city that has several, none\nwhile not known (a lead from it then carries no postal code).",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "postalCodes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "postalCodes"
+        ],
+        "type": "object"
+      },
         ],
         "type": "object"
       },
@@ -3042,7 +3061,6 @@
             "type": "string"
           },
           "serviceArea": {
-            "description": "Commune names.",
             "items": {
               "type": "string"
             },
@@ -3163,7 +3181,7 @@
         "properties": {
           "inputs": {
             "additionalProperties": {
-              "type": "string"
+              "$ref": "#/components/schemas/Commune"
             },
             "default": {},
             "description": "Input id → option id.",

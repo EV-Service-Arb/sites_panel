@@ -19,11 +19,11 @@ const address = { street: "12 rue Paul Bert", postalCode: "69003", locality: "Ly
 const settings = (live: PlaceLive): PlaceSettings => splitLive(live);
 
 describe("the settings answer", () => {
-  const live: PlaceLive = { phone: "+33423500640", hours: [weekdays], serviceArea: ["Royat", "Chamalières"], address, rating: { value: 4.8, count: 31, fetchedAt: "2026-10-01T00:00:00Z" } };
+  const live: PlaceLive = { phone: "+33423500640", hours: [weekdays], serviceArea: [{ name: "Royat", postalCodes: ["63130"] }, { name: "Chamalières", postalCodes: ["63400"] }], address, rating: { value: 4.8, count: 31, fetchedAt: "2026-10-01T00:00:00Z" } };
 
   it("splits the fields the form edits from those it carries through", () => {
     const v = splitLive(live);
-    expect(v.edited).toEqual({ phone: "+33423500640", hours: [weekdays], serviceArea: ["Royat", "Chamalières"] });
+    expect(v.edited).toEqual({ phone: "+33423500640", hours: [weekdays], serviceArea: [{ name: "Royat", postalCodes: ["63130"] }, { name: "Chamalières", postalCodes: ["63400"] }] });
     expect(Object.keys(v.rest).sort()).toEqual(["address", "rating"]);
   });
 
@@ -98,7 +98,7 @@ describe("the form draft", () => {
   });
 
   it("drops an emptied field, so the site's own value comes back", () => {
-    const draft = draftOf({ phone: "+33612345678", serviceArea: ["Royat"] });
+    const draft = draftOf({ phone: "+33612345678", serviceArea: [{ name: "Royat", postalCodes: ["63130"] }] });
     expect(editedOf({ ...draft, phone: "  ", serviceArea: [] })).toEqual({});
   });
 
@@ -108,10 +108,17 @@ describe("the form draft", () => {
     expect(["0612345678", "+0612345678", "+33"].map(problems)).toEqual([[["phone", "e164"]], [["phone", "e164"]], [["phone", "e164"]]]);
   });
 
-  it("adds a commune once, whatever its case or spacing", () => {
-    expect(addArea(["Royat"], "  royat ")).toEqual(["Royat"]);
-    expect(addArea(["Royat"], " Chamalières  sur  Loire ")).toEqual(["Royat", "Chamalières sur Loire"]);
-    expect(addArea(["Royat"], "   ")).toEqual(["Royat"]);
+  it("adds a commune once, whatever its case or spacing, with the postal codes typed beside it", () => {
+    const list = [{ name: "Royat", postalCodes: ["63130"] }];
+    expect(addArea(list, "  royat ")).toEqual(list);
+    expect(addArea(list, " Chamalières  sur  Loire ")).toEqual([...list, { name: "Chamalières sur Loire", postalCodes: [] }]);
+    expect(addArea(list, "63000 Clermont-Ferrand 63100")).toEqual([...list, { name: "Clermont-Ferrand", postalCodes: ["63000", "63100"] }]);
+    expect(addArea(list, "   ")).toEqual(list);
+    expect(addArea(list, " 63400 ")).toEqual(list);
+  });
+
+  it("says a commune with its postal codes", () => {
+    expect(diffSettings(settings({}), settings({ serviceArea: [{ name: "Royat", postalCodes: ["63130"] }, { name: "Durtol", postalCodes: [] }] }), en)).toEqual([{ field: "serviceArea", before: null, after: "Royat 63130, Durtol" }]);
   });
 });
 
@@ -143,7 +150,7 @@ describe("the change history in plain words", () => {
   });
 
   it("finds no difference between equal settings", () => {
-    expect(diffSettings(settings({ serviceArea: ["Royat"] }), settings({ serviceArea: ["Royat"] }), en)).toEqual([]);
+    expect(diffSettings(settings({ serviceArea: [{ name: "Royat", postalCodes: ["63130"] }] }), settings({ serviceArea: [{ name: "Royat", postalCodes: ["63130"] }] }), en)).toEqual([]);
   });
 
   it("writes days as runs, short runs one by one", () => {

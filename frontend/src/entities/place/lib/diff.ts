@@ -1,10 +1,15 @@
-import { MESSENGERS } from "@evinvest/sites-contract";
+import { type Commune, MESSENGERS } from "@evinvest/sites-contract";
 
 import type { T } from "@/shared/i18n";
 
 import { EDITED_KEYS, type EditedFields, type PlaceSettings } from "../model/settings";
 import { bookingText } from "./booking";
 import { formatHours } from "./hours";
+
+/** "Royat 63130", or the name alone while its codes are not known. */
+export function communeText(c: Commune): string {
+  return [c.name, ...c.postalCodes].join(" ");
+}
 
 export interface DiffLine {
   /** One of the edited keys, or a carried-through one such as `address`. */
@@ -29,7 +34,7 @@ function editedText(key: EditedKey, fields: EditedFields, t: T): string | null {
     case "hours":
       return fields.hours ? formatHours(fields.hours, t) : null;
     case "serviceArea":
-      return fields.serviceArea ? fields.serviceArea.join(", ") : null;
+      return fields.serviceArea ? fields.serviceArea.map(communeText).join(", ") : null;
     case "booking":
       return fields.booking ? bookingText(fields.booking, t) : null;
   }

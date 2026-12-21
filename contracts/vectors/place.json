@@ -20,8 +20,18 @@
         }
       ],
       "serviceArea": [
-        "Royat",
-        "Chamalières"
+        {
+          "name": "Royat",
+          "postalCodes": [
+            "63130"
+          ]
+        },
+        {
+          "name": "Chamalières",
+          "postalCodes": [
+            "63400"
+          ]
+        }
       ],
       "address": {
         "street": "1 rue X",
@@ -71,8 +81,18 @@
         }
       ],
       "serviceArea": [
-        "Royat",
-        "Chamalières"
+        {
+          "name": "Royat",
+          "postalCodes": [
+            "63130"
+          ]
+        },
+        {
+          "name": "Chamalières",
+          "postalCodes": [
+            "63400"
+          ]
+        }
       ],
       "address": {
         "street": "1 rue X",
@@ -134,7 +154,12 @@
     "name": "text is trimmed, days put in week order",
     "settings": {
       "serviceArea": [
-        " Royat "
+        {
+          "name": " Royat ",
+          "postalCodes": [
+            "63130"
+          ]
+        }
       ],
       "hours": [
         {
@@ -149,7 +174,12 @@
     },
     "live": {
       "serviceArea": [
-        "Royat"
+        {
+          "name": "Royat",
+          "postalCodes": [
+            "63130"
+          ]
+        }
       ],
       "hours": [
         {
@@ -679,9 +709,22 @@
         }
       ],
       "serviceArea": [
-        "Royat",
-        "",
-        "royat"
+        {
+          "name": "Royat",
+          "postalCodes": [
+            "63130"
+          ]
+        },
+        {
+          "name": "",
+          "postalCodes": []
+        },
+        {
+          "name": "royat",
+          "postalCodes": [
+            "63130"
+          ]
+        }
       ]
     },
     "live": {},
@@ -699,7 +742,7 @@
         "code": "closes_before_opens"
       },
       {
-        "path": "serviceArea[1]",
+        "path": "serviceArea[1].name",
         "code": "blank"
       },
       {
@@ -725,8 +768,18 @@
     "name": "serviceArea: a commune twice, whatever its case",
     "settings": {
       "serviceArea": [
-        "Royat",
-        "royat"
+        {
+          "name": "Royat",
+          "postalCodes": [
+            "63130"
+          ]
+        },
+        {
+          "name": "royat",
+          "postalCodes": [
+            "63130"
+          ]
+        }
       ]
     },
     "live": {},
@@ -741,19 +794,22 @@
     "name": "serviceArea: blank",
     "settings": {
       "serviceArea": [
-        ""
+        {
+          "name": "",
+          "postalCodes": []
+        }
       ]
     },
     "live": {},
     "problems": [
       {
-        "path": "serviceArea[0]",
+        "path": "serviceArea[0].name",
         "code": "blank"
       }
     ]
   },
   {
-    "name": "serviceArea: not text",
+    "name": "serviceArea: not a commune",
     "settings": {
       "serviceArea": [
         63130
@@ -763,7 +819,7 @@
     "problems": [
       {
         "path": "serviceArea[0]",
-        "code": "type"
+        "code": "shape"
       }
     ]
   },
@@ -771,13 +827,16 @@
     "name": "serviceArea: a line break",
     "settings": {
       "serviceArea": [
-        "Roy\nat"
+        {
+          "name": "Roy\nat",
+          "postalCodes": []
+        }
       ]
     },
     "live": {},
     "problems": [
       {
-        "path": "serviceArea[0]",
+        "path": "serviceArea[0].name",
         "code": "control"
       }
     ]
@@ -786,13 +845,16 @@
     "name": "serviceArea: past 200 characters",
     "settings": {
       "serviceArea": [
-        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        {
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "postalCodes": []
+        }
       ]
     },
     "live": {},
     "problems": [
       {
-        "path": "serviceArea[0]",
+        "path": "serviceArea[0].name",
         "code": "too_long"
       }
     ]
@@ -834,7 +896,7 @@
     "name": "geo: no lng",
     "settings": {
       "geo": {
-        "lat": 45.0
+        "lat": 45
       }
     },
     "live": {},
@@ -1758,6 +1820,97 @@
       {
         "path": "storefrontPhoto",
         "code": "https_url"
+      }
+    ]
+  },
+  {
+    "name": "serviceArea: a commune with several postal codes, and one whose are not known yet",
+    "settings": {
+      "serviceArea": [
+        {
+          "name": "Clermont-Ferrand",
+          "postalCodes": [
+            "63000",
+            "63100"
+          ]
+        },
+        {
+          "name": "Durtol",
+          "postalCodes": []
+        }
+      ]
+    },
+    "live": {
+      "serviceArea": [
+        {
+          "name": "Clermont-Ferrand",
+          "postalCodes": [
+            "63000",
+            "63100"
+          ]
+        },
+        {
+          "name": "Durtol",
+          "postalCodes": []
+        }
+      ]
+    },
+    "problems": []
+  },
+  {
+    "name": "serviceArea: a postal code that is not one, or one twice",
+    "settings": {
+      "serviceArea": [
+        {
+          "name": "Ceyrat",
+          "postalCodes": [
+            "6312"
+          ]
+        },
+        {
+          "name": "Orcines",
+          "postalCodes": [
+            "63870",
+            "63870"
+          ]
+        }
+      ]
+    },
+    "live": {},
+    "problems": [
+      {
+        "path": "serviceArea[0].postalCodes[0]",
+        "code": "postal_code"
+      },
+      {
+        "path": "serviceArea[1].postalCodes[1]",
+        "code": "duplicate"
+      }
+    ]
+  },
+  {
+    "name": "serviceArea: a commune without its postal codes, or with a field it does not know",
+    "settings": {
+      "serviceArea": [
+        {
+          "name": "Royat"
+        },
+        {
+          "name": "Ceyrat",
+          "postalCodes": [],
+          "zone": "1"
+        }
+      ]
+    },
+    "live": {},
+    "problems": [
+      {
+        "path": "serviceArea[0].postalCodes",
+        "code": "required"
+      },
+      {
+        "path": "serviceArea[1].zone",
+        "code": "unknown_field"
       }
     ]
   }

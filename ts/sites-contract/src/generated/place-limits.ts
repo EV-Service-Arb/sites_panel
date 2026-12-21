@@ -5,6 +5,7 @@ export const PLACE_LIMITS = {
   "maxArea": 200,
   "maxHours": 14,
   "maxLocales": 8,
+  "maxPostalCodes": 32,
   "maxText": 200,
   "maxUrl": 2048,
   "reviewHosts": ["g.page", "search.google.com"],

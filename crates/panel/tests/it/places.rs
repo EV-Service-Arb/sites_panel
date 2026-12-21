@@ -51,7 +51,7 @@ async fn edits_are_journaled_and_checked_against_what_was_read() {
 		"unknown: {{}}, never withdrawn"
 	);
 
-	let first = settings(json!({"phone": "+33423500640", "serviceArea": ["Royat"]}));
+	let first = settings(json!({"phone": "+33423500640", "serviceArea": [{"name": "Royat", "postalCodes": ["63130"]}]}));
 	let v1 = panel.set_place(&by, &brand, &slug, first.clone(), Expected::At(None), now()).await.unwrap();
 	assert_eq!(v1.settings, first);
 	assert_eq!((v1.updated_at, v1.updated_by.as_deref()), (Some(now()), Some("admin@evinvest.ltd")));
@@ -247,4 +247,33 @@ async fn a_places_messengers_reach_the_sites() {
 		.await
 		.unwrap();
 	assert_eq!(panel.live_place(&brand, &slug).await.unwrap(), Live::Settings(settings(json!({"whatsapp": "+33612345678"}))));
+}
+
+/// Communes stored as names take their postal codes as not known yet, and go back to names
+/// only while none is known.
+#[tokio::test]
+async fn the_communes_postal_codes_migration_goes_both_ways() {
+	const COMMUNES: i64 = 20261221130000;
+	let db = TestDb::create().await;
+	let panel = panel(&db).await;
+	let (brand, slug) = ids();
+	let unknown = settings(json!({"serviceArea": [{"name": "Royat", "postalCodes": []}, {"name": "Chamalières", "postalCodes": []}]}));
+	panel.set_place(&admin(), &brand, &slug, unknown.clone(), Expected::At(None), now()).await.unwrap();
+	let pool = db.pool().await;
+	let migrator = sqlx::migrate!("./migrations");
+	migrator.undo(&pool, COMMUNES - 1).await.unwrap();
+	let names: Vec<String> =
+		sqlx::query_scalar("SELECT json_extract(settings, '$.serviceArea') FROM place_settings UNION ALL SELECT json_extract(after, '$.serviceArea') FROM place_changes")
+			.fetch_all(&pool)
+			.await
+			.unwrap();
+	assert_eq!(names, [r#"["Royat","Chamalières"]"#; 2], "names again, settings and history");
+	migrator.run(&pool).await.unwrap();
+	assert_eq!(panel.place(&brand, &slug).await.unwrap().settings, unknown);
+	assert_eq!(panel.place_history(&brand, &slug).await.unwrap()[0].after, unknown);
+
+	let known = settings(json!({"serviceArea": [{"name": "Royat", "postalCodes": ["63130"]}]}));
+	let at = panel.place(&brand, &slug).await.unwrap().updated_at;
+	panel.set_place(&admin(), &brand, &slug, known, Expected::At(at), now()).await.unwrap();
+	assert!(migrator.undo(&pool, COMMUNES - 1).await.is_err(), "a known postal code does not go back to a name");
 }

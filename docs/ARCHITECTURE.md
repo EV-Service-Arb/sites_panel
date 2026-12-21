@@ -533,7 +533,7 @@ panel answers for it (sites-tools' `createPlaceSource`, `PlaceLive`): `phone`, `
 (E.164), `telegram` (the place's bot, its username without the `@`:
 `^[A-Za-z][A-Za-z0-9_]{1,28}[Bb][Oo][Tt]$`, 5–32 characters ending in bot), `messengers` (`{whatsapp?: bool, telegram?: bool}`, the
 landing's messenger buttons switched off; absent is on, another key refused as
-`messengers.<key>`), `hours` (`[{days, opens, closes}]`), `serviceArea` (commune names), and for
+`messengers.<key>`), `hours` (`[{days, opens, closes}]`), `serviceArea` (`[{name, postalCodes}]`: a commune and its codes, none while not known), and for
 storefronts `address`, `geo`, `storefrontPhoto` (https), `landmark` (a text per locale),
 `rating`, `reviewUrl` (an https link on `g.page` or `search.google.com`). Hours are the place's local time, Europe/Paris for every place in v1 (no
 time zone per place). A site fetches every 10 minutes at most, times out after 3 s, and keeps its baked

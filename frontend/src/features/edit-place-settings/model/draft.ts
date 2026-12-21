@@ -1,4 +1,4 @@
-import { MESSENGERS, type Messenger, type PlaceProblem, checkPlaceLive } from "@evinvest/sites-contract";
+import { type Commune, MESSENGERS, type Messenger, type PlaceProblem, checkPlaceLive } from "@evinvest/sites-contract";
 
 import { type EditedFields, type PlaceSettings, messengerOn } from "@/entities/place";
 
@@ -14,7 +14,7 @@ export interface SettingsDraft {
   /** Every switch spelled out: on unless the place turned it off. */
   messengers: Record<Messenger, boolean>;
   hours: HoursDraftRow[];
-  serviceArea: string[];
+  serviceArea: Commune[];
   booking: BookingDraft;
 }
 
@@ -47,17 +47,18 @@ function messengersOf(draft: Record<Messenger, boolean>): EditedFields["messenge
   return Object.keys(off).length > 0 ? off : null;
 }
 
-/** A commune joins the list once, compared without case or surrounding space. */
-export function addArea(list: readonly string[], raw: string): string[] {
-  const name = raw.trim().replace(/\s+/g, " ");
-  if (!name || list.some((n) => n.toLocaleLowerCase() === name.toLocaleLowerCase())) return [...list];
-  return [...list, name];
+/** A commune joins the list once, compared without case or surrounding space; the five-digit words typed with it are its postal codes. */
+export function addArea(list: readonly Commune[], raw: string): Commune[] {
+  const words = raw.trim().split(/\s+/);
+  const postalCodes = [...new Set(words.filter((w) => /^\d{5}$/.test(w)))];
+  const name = words.filter((w) => !/^\d{5}$/.test(w)).join(" ");
+  if (!name || list.some((c) => c.name.toLocaleLowerCase() === name.toLocaleLowerCase())) return [...list];
+  return [...list, { name, postalCodes }];
 }
 
-export function removeArea(list: readonly string[], name: string): string[] {
-  return list.filter((n) => n !== name);
+export function removeArea(list: readonly Commune[], name: string): Commune[] {
+  return list.filter((c) => c.name !== name);
 }
-
 export function editedOf(draft: SettingsDraft): EditedFields {
   const out: EditedFields = {};
   const phone = normalisePhone(draft.phone);

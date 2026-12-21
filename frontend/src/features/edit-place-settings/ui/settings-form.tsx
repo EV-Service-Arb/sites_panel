@@ -71,7 +71,7 @@ export function SettingsForm({ place, onSaved, onReload, fresher, onTakeFresh }:
       <TelegramField value={draft.telegram} onChange={(telegram) => set({ telegram })} errors={errors.byField.telegram} />
       <MessengerSwitches value={draft.messengers} onChange={(messengers) => set({ messengers })} errors={errors.byField.messengers} />
       <HoursEditor rows={draft.hours} onChange={(hours) => set({ hours })} errors={errors.byField.hours} />
-      <AreaChips names={draft.serviceArea} onChange={(serviceArea) => set({ serviceArea })} errors={errors.byField.serviceArea} />
+      <AreaChips communes={draft.serviceArea} onChange={(serviceArea) => set({ serviceArea })} errors={errors.byField.serviceArea} />
       <BookingFields draft={draft.booking} onChange={(booking) => set({ booking })} errors={errors.byKey} />
       <KeptFields rest={base.rest} />
       <ChannelPreview fields={editedOf(draft)} />
