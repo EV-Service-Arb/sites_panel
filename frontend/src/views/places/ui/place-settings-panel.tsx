@@ -68,7 +68,7 @@ interface PanesProps {
   version: number;
   saved: boolean;
   onWritten: (view?: PlaceSettingsView) => void;
-  /** A change that needs no "saved" note (a withdrawal), or a 409's re-read. */
+  /** A change that needs no "saved" note (a withdrawal, a revert: its own toast), or a 409's re-read. */
   onReload: (view?: PlaceSettingsView) => void;
   onTakeFresh: () => void;
 }
@@ -103,7 +103,7 @@ function PlacePanes({ base, latest, version, saved, onWritten, onReload, onTakeF
           {offersGoogle && api().mayCall("post", "/bookings/google_calendar/{brand}/consent", me.permissions) && <ConnectCalendarButton brand={latest.brand} />}
         </TabsContent>
         <TabsContent value="history" className="pt-3">
-          <PlaceHistory view={base} version={version} onChanged={onWritten} onReload={() => onReload()} />
+          <PlaceHistory view={base} version={version} onChanged={onReload} onReload={() => onReload()} />
         </TabsContent>
       </Tabs>
       {api().mayCall("post", "/places/{brand}/{slug}/withdraw", me.permissions) && (

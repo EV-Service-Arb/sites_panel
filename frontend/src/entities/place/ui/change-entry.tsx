@@ -15,8 +15,8 @@ export function ChangeEntry({ change, action }: { change: SettingsChange; action
   const lines = diffSettings(splitLive(change.before), splitLive(change.after), t);
   return (
     <li className="flex flex-col gap-2 border-b border-border py-3 last:border-b-0">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-sm text-ink-mid">{t("placeSettings.history.by", { at: formatDateTime(change.at, locale), by: change.by })}</span>
+      <div className="flex items-center justify-between gap-2">
+        <span className="min-w-0 text-sm text-ink-mid">{t("placeSettings.history.by", { at: formatDateTime(change.at, locale), by: change.by })}</span>
         {action}
       </div>
       {lines.length === 0 ? (
