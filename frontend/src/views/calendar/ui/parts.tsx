@@ -30,7 +30,7 @@ export function Countdown({ until, className }: { until: string; className?: str
   return (
     <span className={cn("inline-flex flex-none items-center gap-1 rounded-sm border border-chart-6/50 bg-chart-6/15 px-1 font-mono text-caption text-chart-6", className)}>
       <Hourglass aria-hidden className="size-3" />
-      {Math.floor(left / 60)}:{String(left % 60).padStart(2, "0")}
+      {left < 3600 ? `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}` : waitText(left * 1000)}
     </span>
   );
 }

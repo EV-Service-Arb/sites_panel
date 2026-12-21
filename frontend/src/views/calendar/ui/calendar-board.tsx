@@ -166,7 +166,7 @@ export function CalendarBoard({ calendar, calendars, onCreate }: { calendar: Cal
           onOpen={openAppt}
           onPick={setPicking}
           onSettings={calendar.can_edit ? () => go({ settings: true }) : null}
-          onPlace={onPlace === null ? null : (l, at, v) => place({ kind: "lead", lead: l }, at, v)}
+          onPlace={onPlace}
         />
         <PanelOverlay open={lead !== null} onOpenChange={(o) => !o && go({ lead: null })} title={t("cal.appointment")} desktop="sheet">
           {sheet("sheet")}
@@ -204,7 +204,7 @@ export function CalendarBoard({ calendar, calendars, onCreate }: { calendar: Cal
 
   return (
     <div ref={top} className="flex overflow-hidden" style={{ height: `calc(100dvh - ${offset}px)` }}>
-      <Rails calendar={calendar} needs={needs} waiting={waiting} held={held} now={now} dragged={dragged} onDrag={mayBook ? setDragged : null} onOpen={openAppt} onPick={setPicking} onUnschedule={unschedule} />
+      <Rails calendar={calendar} needs={needs} waiting={waiting} held={held} appointments={all} now={now} dragged={dragged} onDrag={mayBook ? setDragged : null} onPlace={onPlace} onOpen={openAppt} onPick={setPicking} onUnschedule={unschedule} />
       <main className="flex min-w-0 flex-1 flex-col">
         <header className="flex flex-col gap-2 px-4 pt-3 pb-2">
           <div className="flex flex-wrap items-start justify-between gap-3">

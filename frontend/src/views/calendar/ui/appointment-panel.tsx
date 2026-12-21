@@ -1,6 +1,6 @@
 import { useResource } from "@evinvest/api/react";
-import { Button, Dialog, DialogContent, DialogHeader, DialogTitle, Popover, PopoverContent, PopoverTrigger, Settled, Skeleton, cn, toast } from "@evinvest/uikit";
-import { ArrowLeft, ArrowRightLeft, CalendarClock, Copy, Euro, Link2, MapPin, Maximize2, MessageSquare, Minimize2, Phone, User, X } from "lucide-react";
+import { Button, Dialog, DialogContent, DialogHeader, DialogTitle, Settled, Skeleton, cn, toast } from "@evinvest/uikit";
+import { ArrowLeft, CalendarClock, Copy, Euro, Link2, MapPin, Maximize2, MessageSquare, Minimize2, Phone, User, X } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
 import { type Appointment, type Calendar, dayTitle, hhmm, wallOf } from "@/entities/calendar";
@@ -19,11 +19,12 @@ import { useNow } from "@/shared/lib/use-now";
 import { useRereadOn } from "@/shared/lib/use-reread-on";
 import { ErrorState } from "@/shared/ui/error-state";
 
-import { type Target, type Verdict, verdictOf } from "../model/rules";
+import { type Target, type Verdict } from "../model/rules";
 import { type Step, callsOf, photosOf, timelineOf } from "../model/timeline";
 import type { Dragged } from "../model/use-place";
 import { unclosed } from "./appointment-block";
-import { Countdown, Tag, type Tone, WorkerAvatar } from "./parts";
+import { Countdown, Tag, type Tone } from "./parts";
+import { Reassign } from "./reassign";
 import { StartsPicker } from "./starts-picker";
 
 export interface AppointmentPanelProps {
@@ -94,14 +95,14 @@ function Body({ calendar, leadRef, appointment, appointments, layout, onLayout, 
   ].filter(Boolean);
 
   const header = (
-    <div className="flex items-center gap-2">
+    <div className="flex flex-wrap items-center gap-2">
       {layout === "page" && (
         <Button variant="ghost" size="sm" icon aria-label={t("cal.back")} onClick={onLayout}>
           <ArrowLeft aria-hidden />
         </Button>
       )}
       <Tag tone={STATUS_TONE[isUnclosed ? "unclosed" : b.status] ?? "neutral"}>{isUnclosed ? t("cal.sheet.unclosed") : t(`booking.status.${b.status}`)}</Tag>
-      {slot && <span className="font-mono text-xs text-ink-mid">{slot}</span>}
+      {slot && <span className="font-mono text-xs whitespace-nowrap text-ink-mid">{slot}</span>}
       {b.status === "held" && b.hold_until !== null && <Countdown until={b.hold_until} />}
       {mayAct && b.status === "held" && b.hold_until !== null && b.start_at !== null && (
         <ExtendHold brand={lead.brand} lead={lead.lead_id} holdUntil={b.hold_until} startAt={b.start_at} now={now} onMoved={onChanged} />
@@ -261,51 +262,6 @@ function WorkerFact({ calendar, worker }: { calendar: Calendar; worker: number }
   const phone = w.status === "ok" ? w.data.phone : null;
   const tel = dialable(phone);
   return <Fact icon={<User />} label={t("cal.worker")} value={[name, phone].filter(Boolean).join(" · ")} action={tel && <a href={`tel:${tel}`}>{t("call.call")}</a>} />;
-}
-
-/** The same start with another worker, each judged as a drop on their lane would be. */
-function Reassign({ calendar, appointments, appt, now, onPick }: { calendar: Calendar; appointments: readonly Appointment[]; appt: Appointment; now: number; onPick: (at: Target, v: Verdict) => void }) {
-  const t = useT();
-  const [open, setOpen] = useState(false);
-  const b = appt.booking;
-  if (b.start_at === null) throw new Error(`${appt.lead_id}: a slot to reassign has a start`);
-  const at = wallOf(b.start_at, calendar.time_zone);
-  const others = calendar.workers.filter((w) => w.active && w.worker_id !== b.worker_id);
-  return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
-        <Button variant="outline" size="sm">
-          <ArrowRightLeft aria-hidden />
-          {t("cal.sheet.reassign")}
-        </Button>
-      </PopoverTrigger>
-      <PopoverContent align="start" className="flex w-72 flex-col gap-1 p-2">
-        {others.length === 0 && <p className="p-2 text-sm text-ink-soft">{t("cal.free.noOther")}</p>}
-        {others.map((w) => {
-          const target = { worker: w.worker_id, date: at.date, minutes: at.minutes };
-          const v = verdictOf(calendar, appointments, appt, target, now);
-          return (
-            <button
-              key={w.worker_id}
-              type="button"
-              disabled={v.kind === "busy" || v.kind === "skipped"}
-              onClick={() => {
-                setOpen(false);
-                onPick(target, v);
-              }}
-              className="flex items-center gap-2 rounded-md p-2 text-left text-sm hover:bg-hover disabled:opacity-50"
-            >
-              <WorkerAvatar calendar={calendar} worker={w.worker_id} />
-              <span className="flex-1 text-ink">{w.name}</span>
-              <span className={cn("text-xs", v.kind === "fits" ? "text-positive-ink" : v.kind === "ask" ? "text-accent-warn" : "text-accent-error")}>
-                {v.kind === "fits" ? t("cal.ghost.fits") : v.kind === "ask" ? t(`cal.ghost.${v.asks[0]?.kind ?? "hours"}`) : t("cal.sheet.busy")}
-              </span>
-            </button>
-          );
-        })}
-      </PopoverContent>
-    </Popover>
-  );
 }
 
 /** A `booking.paid`'s money, as the panel journals it. */

@@ -747,6 +747,7 @@
   "cal.need.unpaidAmount": "Done · {amount} to collect",
   "cal.need.record": "Record",
   "cal.need.decide": "Open",
+  "cal.need.callWorker": "Call {name}",
   "cal.need.close": "Close",
   "cal.waiting.line": "oldest first · {late} past the {notice} notice · drag onto a lane",
   "cal.unschedule.drop": "Drop here to unschedule",

@@ -1,33 +1,39 @@
+import { useResource } from "@evinvest/api/react";
 import { Button, Count, Input, cn } from "@evinvest/uikit";
-import { Ban, Clock, Euro, GripVertical, Hourglass, TriangleAlert } from "lucide-react";
+import { Ban, Clock, Euro, GripVertical, Hourglass, Phone, TriangleAlert } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
 import { type Appointment, type Calendar, hhmm, wallOf } from "@/entities/calendar";
-import { type Lead, contactOf } from "@/entities/lead";
+import { type Lead, contactOf, dialable } from "@/entities/lead";
+import { api } from "@/shared/api";
 import { useLocale, useT } from "@/shared/i18n";
 import { formatCents, formatMoney } from "@/shared/lib/format";
 import { useNow } from "@/shared/lib/use-now";
 
 import { type Need, lateBy } from "../model/needs";
+import type { Target, Verdict } from "../model/rules";
 import type { Dragged } from "../model/use-place";
 import { matches } from "../model/use-waiting";
 import { Countdown, useWish, waitText } from "./parts";
+import { Reassign } from "./reassign";
 
 export interface RailsProps {
   calendar: Calendar;
   needs: Need[];
   waiting: Lead[];
   held: Appointment[];
+  appointments: readonly Appointment[];
   now: number;
   dragged: Dragged | null;
   onDrag: ((d: Dragged | null) => void) | null;
+  onPlace: ((d: Dragged, at: Target, v: Verdict) => void) | null;
   onOpen: (a: Appointment) => void;
   onPick: (lead: Lead) => void;
   onUnschedule: (a: Appointment) => void;
 }
 
 /** The board's left rail (Figma D1): what needs the operator, the leads waiting for a slot, the slots held for a deposit. */
-export function Rails({ calendar, needs, waiting, held, now, dragged, onDrag, onOpen, onPick, onUnschedule }: RailsProps) {
+export function Rails({ calendar, needs, waiting, held, appointments, now, dragged, onDrag, onPlace, onOpen, onPick, onUnschedule }: RailsProps) {
   const t = useT();
   const notice = calendar.settings.notice_minutes * 60_000;
   const late = waiting.filter((l) => l.created_at !== null && now - Date.parse(l.created_at) > notice).length;
@@ -38,7 +44,7 @@ export function Rails({ calendar, needs, waiting, held, now, dragged, onDrag, on
       <Section title={t("cal.needs")} count={needs.length}>
         {needs.length === 0 && <p className="text-xs text-ink-soft">{t("cal.needs.none")}</p>}
         {needs.map((n) => (
-          <NeedCard key={`${n.kind}/${n.appt.brand}/${n.appt.lead_id}`} need={n} calendar={calendar} onOpen={() => onOpen(n.appt)} />
+          <NeedCard key={`${n.kind}/${n.appt.brand}/${n.appt.lead_id}`} need={n} calendar={calendar} appointments={appointments} onPlace={onPlace} onOpen={() => onOpen(n.appt)} />
         ))}
       </Section>
       <Section title={t("cal.waiting")} count={waiting.length}>
@@ -95,8 +101,8 @@ const NEED_LOOK = {
   unpaid: { icon: Euro, frame: "border-tint-warn-edge bg-tint-warn-wash", ink: "text-accent-warn" },
 } as const;
 
-/** "Sophie Garnier · Marc 09:00 — no-show · decide the deposit — Open". */
-export function NeedCard({ need, calendar, onOpen }: { need: Need; calendar: Calendar; onOpen: () => void }) {
+/** "Sophie Garnier · Marc 09:00 — no-show · decide the deposit — Open"; a late job is acted on from the card (Figma D1). */
+export function NeedCard({ need, calendar, appointments, onPlace, onOpen }: { need: Need; calendar: Calendar; appointments: readonly Appointment[]; onPlace: ((d: Dragged, at: Target, v: Verdict) => void) | null; onOpen: () => void }) {
   const t = useT();
   const locale = useLocale();
   const { appt } = need;
@@ -118,16 +124,39 @@ export function NeedCard({ need, calendar, onOpen }: { need: Need; calendar: Cal
           : t("cal.need.unpaidAmount", { amount: formatCents(appt.quoted_cents, "EUR", locale) });
   const Icon = look.icon;
   return (
-    <div className={cn("flex items-center gap-2.5 rounded-md border px-3 py-2.5", look.frame)}>
+    <div className={cn("flex flex-wrap items-center gap-2.5 rounded-md border px-3 py-2.5", look.frame)}>
       <Icon aria-hidden className={cn("size-4 flex-none", look.ink)} />
-      <div className="flex min-w-0 flex-1 flex-col">
+      <button type="button" onClick={onOpen} className="flex min-w-0 flex-1 flex-col text-left">
         <span className="truncate text-sm font-medium text-ink">{[c.name ?? c.phone ?? appt.lead_id, [worker, start].filter(Boolean).join(" ")].filter(Boolean).join(" · ")}</span>
         <span className={cn("truncate text-xs", look.ink)}>{line}</span>
-      </div>
-      <Button variant="outline" size="sm" onClick={onOpen}>
-        {t(need.kind === "unpaid" ? "cal.need.record" : need.kind === "unclosed" ? "cal.need.close" : "cal.need.decide")}
-      </Button>
+      </button>
+      {need.kind === "late" ? (
+        <div className="flex basis-full justify-end gap-1.5">
+          {b.worker_id !== null && <CallWorker worker={b.worker_id} name={worker ?? String(b.worker_id)} />}
+          {onPlace !== null && <Reassign calendar={calendar} appointments={appointments} appt={appt} now={now} onPick={(at, v) => onPlace({ kind: "appt", appt }, at, v)} />}
+        </div>
+      ) : (
+        <Button variant="outline" size="sm" onClick={onOpen}>
+          {t(need.kind === "unpaid" ? "cal.need.record" : need.kind === "unclosed" ? "cal.need.close" : "cal.need.decide")}
+        </Button>
+      )}
     </div>
+  );
+}
+
+/** "Call Marc": the worker's own phone, from their record; nothing while it is read or when they have none. */
+function CallWorker({ worker, name }: { worker: number; name: string }) {
+  const t = useT();
+  const w = useResource(api(), "/workers/{id}", { params: { path: { id: worker } } });
+  const tel = dialable(w.status === "ok" ? w.data.phone : null);
+  if (tel === null) return null;
+  return (
+    <Button asChild variant="outline" size="sm">
+      <a href={`tel:${tel}`}>
+        <Phone aria-hidden />
+        {t("cal.need.callWorker", { name })}
+      </a>
+    </Button>
   );
 }
 

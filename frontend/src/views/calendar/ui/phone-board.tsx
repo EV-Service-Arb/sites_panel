@@ -11,6 +11,7 @@ import type { Need } from "../model/needs";
 import type { Target, Verdict } from "../model/rules";
 import { unclosed, useSubLine } from "./appointment-block";
 import { CalendarPicker } from "./calendar-picker";
+import type { Dragged } from "../model/use-place";
 import { Countdown, useWish, waitText } from "./parts";
 import { NeedCard, WaitingCard } from "./rails";
 import { SplitMap } from "./split-map";
@@ -31,7 +32,7 @@ export interface PhoneBoardProps {
   onOpen: (a: Appointment) => void;
   onPick: (lead: Lead) => void;
   onSettings: (() => void) | null;
-  onPlace: ((lead: Lead, at: Target, verdict: Verdict) => void) | null;
+  onPlace: ((d: Dragged, at: Target, verdict: Verdict) => void) | null;
 }
 
 /** The board on a phone (Figma P1): what needs you, the day's jobs by worker, the leads waiting, the map. */
@@ -76,7 +77,7 @@ export function PhoneBoard({ calendar, calendars, onCreate, onCalendar, day, app
               <span>{needs.length + expiring.length + (firstWaiting === undefined ? 0 : 1)}</span>
             </h2>
             {needs.map((n) => (
-              <NeedCard key={`${n.kind}/${n.appt.lead_id}`} need={n} calendar={calendar} onOpen={() => onOpen(n.appt)} />
+              <NeedCard key={`${n.kind}/${n.appt.lead_id}`} need={n} calendar={calendar} appointments={appointments} onPlace={onPlace} onOpen={() => onOpen(n.appt)} />
             ))}
             {expiring.map((a) => (
               <button key={a.lead_id} type="button" onClick={() => onOpen(a)} className="flex items-center gap-2.5 rounded-md border border-tint-warn-edge bg-tint-warn-wash px-3 py-2.5 text-left">
@@ -133,7 +134,7 @@ export function PhoneBoard({ calendar, calendars, onCreate, onCalendar, day, app
       )}
       {tab === "map" && (
         <div className="-mx-4 flex h-[70dvh]">
-          <SplitMap calendar={calendar} date={day} appointments={appointments} waiting={waiting} now={now} onPlace={onPlace} />
+          <SplitMap calendar={calendar} date={day} appointments={appointments} waiting={waiting} now={now} onPlace={onPlace === null ? null : (l, at, v) => onPlace({ kind: "lead", lead: l }, at, v)} />
         </div>
       )}
 
