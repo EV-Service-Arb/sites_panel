@@ -143,7 +143,7 @@ function JobRow({ job, isNext, onOpen }: { job: Slotted; isNext: boolean; onOpen
         <span className={cn("font-mono text-sm font-semibold", done ? "text-ink-soft" : "text-ink")}>{clock(job, job.start)}</span>
         <span className="flex min-w-0 flex-1 flex-col text-sm">
           <span className={cn("flex min-w-0 items-center gap-2", done ? "text-ink-soft" : "text-ink")}>
-            <span className="truncate">{c.name ?? job.lead_id}</span>
+            <span className="truncate">{c.name ?? c.phone ?? job.lead_id}</span>
             {isNext ? <Badge tone="warn">{t("jobs.next")}</Badge> : <BookingBadge booking={job.booking} />}
           </span>
           {c.need && <span className="text-ink-soft">{c.need}</span>}
@@ -166,7 +166,7 @@ function Customer({ job, big = false }: { job: Job; big?: boolean }) {
   const price = quotedPrice(job);
   return (
     <div className="flex flex-col gap-1.5">
-      <h3 className={cn("font-semibold text-ink", big ? "text-2xl" : "text-lg")}>{c.name ?? job.lead_id}</h3>
+      <h3 className={cn("font-semibold text-ink", big ? "text-2xl" : "text-lg")}>{c.name ?? c.phone ?? job.lead_id}</h3>
       {c.need && <p className="text-ink">{c.need}</p>}
       {address && (
         <p className="flex items-start gap-2 text-sm text-ink">
@@ -238,7 +238,7 @@ function JobDetail({ job, startsIn, onBack, actions }: { job: Slotted; startsIn:
   const price = quotedPrice(job);
   const start = job.start;
   return (
-    <ScreenFrame title={c.name ?? job.lead_id}>
+    <ScreenFrame title={c.name ?? c.phone ?? job.lead_id}>
       <div className="mx-auto flex w-full max-w-md flex-col gap-4">
         <div className="flex items-center gap-2">
           <Button variant="ghost" size="sm" icon aria-label={t("cal.back")} onClick={onBack}>

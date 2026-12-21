@@ -1,15 +1,25 @@
-import { MESSENGERS } from "@evinvest/sites-contract";
+import { MESSENGERS, PRICING_CURRENCY } from "@evinvest/sites-contract";
 import { Badge } from "@evinvest/uikit";
 
 import { ChannelIcon, type LeadEvent, fieldsOf } from "@/entities/lead";
 import { useLocale, useT } from "@/shared/i18n";
-import { formatDateTime } from "@/shared/lib/format";
+import { formatCents, formatDateTime } from "@/shared/lib/format";
 
-/** The properties worth a glance, as `key: value`; ids and nested objects stay out. */
-function summary(properties: Readonly<Record<string, unknown>>): string {
+/** The protos' amounts in minor units of the event's `currency` (`quoted_cents` has none: the price list's). */
+const MINOR = new Set(["amount", "billed", "commission", "amount_cents", "quoted_cents"]);
+
+const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
+
+/** The properties worth a glance, as `key: value`, amounts as money and instants in the reader's clock; ids, who entered it and nested objects stay out. */
+function summary(properties: Readonly<Record<string, unknown>>, locale: string): string {
+  const currency = typeof properties.currency === "string" ? properties.currency : PRICING_CURRENCY;
   return Object.entries(properties)
-    .filter(([k, v]) => !k.endsWith("Id") && (typeof v === "string" || typeof v === "number" || typeof v === "boolean"))
-    .map(([k, v]) => `${k}: ${String(v)}`)
+    .filter(([k, v]) => !/(Id|By)$/.test(k) && k !== "currency" && (typeof v === "string" || typeof v === "number" || typeof v === "boolean"))
+    .map(([k, v]) => {
+      if (MINOR.has(k) && typeof v === "number") return `${k}: ${formatCents(v, currency, locale)}`;
+      if (typeof v === "string" && INSTANT.test(v)) return `${k}: ${formatDateTime(v, locale)}`;
+      return `${k}: ${String(v)}`;
+    })
     .join(" · ");
 }
 
@@ -43,7 +53,7 @@ export function EventList({ events }: { events: LeadEvent[] }) {
             <span className="text-xs tabular-nums text-ink-soft">{formatDateTime(e.occurred_at, locale)}</span>
           </span>
           {e.type === "lead.messaged" && <MessagedLine properties={fieldsOf(e.properties)} />}
-          {summary(fieldsOf(e.properties)) && <span className="wrap-anywhere text-xs text-ink-mid">{summary(fieldsOf(e.properties))}</span>}
+          {summary(fieldsOf(e.properties), locale) && <span className="wrap-anywhere text-xs text-ink-mid">{summary(fieldsOf(e.properties), locale)}</span>}
         </li>
       ))}
     </ol>

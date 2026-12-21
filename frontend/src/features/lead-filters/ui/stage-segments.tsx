@@ -23,9 +23,9 @@ export function StageSegments({ stage, counts, onChange }: { stage: Stage | null
       onValueChange={(v) => onChange(typeof v === "string" ? (SEGMENTS.find((s) => s.stage === v)?.stage ?? null) : null)}
     >
       {SEGMENTS.map((s) => (
-        <ToggleGroupItem key={s.stage} value={s.stage} className="min-w-0 flex-1 truncate">
-          {t(s.key)}
-          {counts && <Count count={counts.stages[s.stage]} />}
+        <ToggleGroupItem key={s.stage} value={s.stage} className="min-w-0 flex-auto gap-1.5 px-2">
+          <span className="min-w-0 truncate">{t(s.key)}</span>
+          {counts && <Count count={counts.stages[s.stage]} className="shrink-0" />}
         </ToggleGroupItem>
       ))}
     </ToggleGroup>

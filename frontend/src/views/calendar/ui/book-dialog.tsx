@@ -8,6 +8,7 @@ import { api } from "@/shared/api";
 import { useT } from "@/shared/i18n";
 import { minutesOf, normaliseTime } from "@/shared/lib/clock";
 import { DayPicker } from "@/shared/ui/day-picker";
+import { ErrorState } from "@/shared/ui/error-state";
 import { TimeInput } from "@/shared/ui/time-input";
 
 import { useAssign } from "../model/use-assign";
@@ -22,7 +23,7 @@ export function BookDialog({ calendar, target, today, onClose, onBooked }: { cal
   const t = useT();
   const id = useId();
   const tz = calendar.time_zone;
-  const waiting = useWaiting(calendar, 0);
+  const { read, waiting } = useWaiting(calendar, 0);
   const { busy, assign } = useAssign(onBooked);
   const [state, setState] = useState(() => initial(target, tz, today));
   const set = (patch: Partial<typeof state>) => setState((s) => ({ ...s, ...patch }));
@@ -50,8 +51,10 @@ export function BookDialog({ calendar, target, today, onClose, onBooked }: { cal
           {"cell" in target && (
             <Field className="flex flex-col gap-1">
               <FieldLabel htmlFor={`${id}-lead`}>{t("cal.book.lead")}</FieldLabel>
-              {waiting.length === 0 ? (
-                <p className="text-sm text-ink-soft">{t("cal.waiting.none")}</p>
+              {read.status === "error" ? (
+                <ErrorState failure={read.failure} onRetry={read.reload} />
+              ) : waiting.length === 0 ? (
+                read.status === "ok" && <p className="text-sm text-ink-soft">{t("cal.waiting.none")}</p>
               ) : (
                 <Select value={state.lead === null ? "" : `${state.lead.brand}/${state.lead.lead}`} onValueChange={(v) => set({ lead: refOf(v) })}>
                   <SelectTrigger id={`${id}-lead`} className="w-full">
@@ -60,7 +63,7 @@ export function BookDialog({ calendar, target, today, onClose, onBooked }: { cal
                   <SelectContent>
                     {waiting.map((l) => (
                       <SelectItem key={`${l.brand}/${l.lead_id}`} value={`${l.brand}/${l.lead_id}`}>
-                        {[contactOf(l.pii).name ?? l.lead_id, l.location].join(" · ")}
+                        {[contactOf(l.pii).name ?? contactOf(l.pii).phone ?? l.lead_id, l.location].join(" · ")}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -68,7 +71,7 @@ export function BookDialog({ calendar, target, today, onClose, onBooked }: { cal
               )}
             </Field>
           )}
-          {"lead" in target && <p className="text-sm text-ink">{[contactOf(target.lead.pii).name ?? target.lead.lead_id, target.lead.location].join(" · ")}</p>}
+          {"lead" in target && <p className="text-sm text-ink">{[contactOf(target.lead.pii).name ?? contactOf(target.lead.pii).phone ?? target.lead.lead_id, target.lead.location].join(" · ")}</p>}
           <div className="flex flex-wrap items-end gap-3">
             <Field className="flex flex-1 flex-col gap-1">
               <FieldLabel htmlFor={`${id}-day`}>{t("slot.day")}</FieldLabel>

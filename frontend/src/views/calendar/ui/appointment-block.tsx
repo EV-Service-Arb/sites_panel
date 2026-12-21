@@ -38,7 +38,7 @@ export function AppointmentBlock({ placed, calendar, style, selected, onOpen, on
     >
       {b.worker_id !== null && <span aria-hidden className="absolute inset-y-0 left-0 w-1" style={{ background: workerColor(calendar.workers, b.worker_id) }} />}
       <span className="block truncate font-medium">
-        {hhmm(placed.from)} {c.name === null ? appt.lead_id : shortName(c.name)}
+        {hhmm(placed.from)} {c.name === null ? (c.phone ?? appt.lead_id) : shortName(c.name)}
       </span>
       {holdLeft !== null ? (
         <span className="block truncate text-chart-6">{t("cal.held.left", { n: holdLeft })}</span>

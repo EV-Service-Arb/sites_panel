@@ -96,7 +96,7 @@ function Body({ calendar, leadRef, layout, payUrl, onLayout, onClose, onChanged,
             <ArrowLeft aria-hidden />
           </Button>
         )}
-        <h2 className="text-xl font-semibold text-ink">{c.name ?? lead.lead_id}</h2>
+        <h2 className="text-xl font-semibold text-ink">{c.name ?? c.phone ?? lead.lead_id}</h2>
         <BookingBadge booking={b} />
         <span className="ml-auto flex gap-1">
           <Button variant="ghost" size="sm" icon aria-label={t(layout === "sheet" ? "cal.expand" : "cal.collapse")} onClick={onLayout}>
@@ -110,9 +110,9 @@ function Body({ calendar, leadRef, layout, payUrl, onLayout, onClose, onChanged,
         </span>
       </div>
       {slot && (
-        <p className="flex items-center gap-1.5 text-sm text-ink">
+        <p className="flex flex-wrap items-center gap-x-1.5 text-sm text-ink">
           <Clock aria-hidden className="size-4 text-ink-soft" />
-          {slot}
+          <span className="whitespace-nowrap">{slot}</span>
           <span className="text-ink-soft">
             · {calendar.name} · {t("time.min", { n: calendar.settings.duration_minutes })}
           </span>
@@ -203,7 +203,7 @@ function Body({ calendar, leadRef, layout, payUrl, onLayout, onClose, onChanged,
   const workerSection = (b.status === "booked" || b.status === "held") && b.start_at !== null && (
     <Section title={t("cal.worker")}>
       <Select value={b.worker_id === null ? "" : String(b.worker_id)} onValueChange={(v) => void assign(leadRef, { worker_id: Number(v) })}>
-        <SelectTrigger className="w-full" disabled={!mayAct || busy}>
+        <SelectTrigger className="w-full" aria-label={t("cal.worker")} disabled={!mayAct || busy}>
           <SelectValue placeholder={t("cal.worker.none")} />
         </SelectTrigger>
         <SelectContent>
@@ -319,6 +319,7 @@ function moneyOf(e: LeadEvent): { cents: number; currency: string; ref: string }
 function FreeAlso({ calendar, leadRef, mayGive, onGive }: { calendar: Calendar; leadRef: LeadRef; mayGive: boolean; onGive: (worker: number) => void }) {
   const t = useT();
   const free = useResource(api(), "/calendars/{id}/appointments/{brand}/{lead}/free", { params: { path: { id: calendar.id, ...leadRef }, query: {} } });
+  if (free.status === "error") return <ErrorState failure={free.failure} onRetry={free.reload} />;
   if (free.status !== "ok") return null;
   if (free.data.workers.length === 0) return <p className="text-xs text-ink-soft">{t("cal.free.noOther")}</p>;
   return (
@@ -331,7 +332,7 @@ function FreeAlso({ calendar, leadRef, mayGive, onGive }: { calendar: Calendar; 
               {w.name} <span className={cn("text-xs", w.fits ? "text-positive-ink" : "text-accent-warn")}>{t(w.fits ? "cal.free.fits" : "cal.free.past")}</span>
             </span>
             {mayGive && (
-              <Button variant="ghost" size="sm" onClick={() => onGive(w.worker_id)}>
+              <Button variant="ghost" size="sm" aria-label={t("cal.give.to", { name: w.name })} onClick={() => onGive(w.worker_id)}>
                 {t("cal.give")}
               </Button>
             )}

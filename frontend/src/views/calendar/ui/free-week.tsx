@@ -1,4 +1,4 @@
-import { Count } from "@evinvest/uikit";
+import { Count, cn } from "@evinvest/uikit";
 
 import { type Calendar, dayHead } from "@/entities/calendar";
 import { useLocale, useT } from "@/shared/i18n";
@@ -43,7 +43,7 @@ export function FreeWeek({
           return (
             <li key={d}>
               <button type="button" className="grid w-full grid-cols-(--grid-free-week) items-center gap-2 rounded-sm text-left text-sm hover:bg-hover" onClick={() => onDay(d)}>
-                <span className={d === today ? "font-semibold text-ink" : "text-ink-soft"}>{dayHead(d, locale)}</span>
+                <span className={cn("whitespace-nowrap", d === today ? "font-semibold text-ink" : "text-ink-soft")}>{dayHead(d, locale)}</span>
                 <span aria-hidden className="flex h-4 items-end gap-px">
                   {steps.map((m) => {
                     const n = starts?.get(m)?.length ?? 0;
