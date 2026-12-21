@@ -96,9 +96,8 @@ export function PricingEditorForm({ editor, fresher, onTakeFresh, onReload, extr
           <NeedCard key={need.key} editor={editor} need={need} />
         ))}
       </ListSection>
-      {/* Sticky on every width: a phone's form runs to thousands of pixels. There it
-          stops above the kit's fixed tab bar, which itself clears the home indicator. */}
-      <div className="sticky bottom-[calc(var(--shell-tab-bar-h)+env(safe-area-inset-bottom,0px))] z-10 flex flex-wrap items-center gap-2 border-t border-border bg-background py-3 md:bottom-0">
+      {/* Sticky on every width: a phone's form runs to thousands of pixels. */}
+      <div className="sticky bottom-0 z-10 flex flex-wrap items-center gap-2 border-t border-border bg-background py-3">
         <Button type="submit" size={button()} disabled={!changed || state.kind === "saving" || state.kind === "conflict"}>
           {state.kind === "saving" ? t("pricing.saving") : t("pricing.save")}
         </Button>

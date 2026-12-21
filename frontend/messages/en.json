@@ -371,7 +371,7 @@
   "pricing.save": "Save pricing",
   "pricing.saving": "Saving…",
   "pricing.saved": "Pricing saved: the sites price from it now",
-  "pricing.reset": "Discard changes",
+  "pricing.reset": "Discard",
   "pricing.unsaved": "Unsaved changes",
   "pricing.upToDate": "No changes",
   "pricing.conflict.title": "Someone saved the pricing before you",
