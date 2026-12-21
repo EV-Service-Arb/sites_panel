@@ -30,6 +30,11 @@ export function failureText(failure: Failure, t: T): string {
     case "commission_unsaid":
       return t(`jobs.refused.${failure.code}`);
     case "already_attached":
+    case "already_decided":
+    case "gone":
+    case "no_deposit":
+    case "not_held":
+    case "not_no_show":
     case "bad_request":
     case "booking_done":
     case "consent_expired":
