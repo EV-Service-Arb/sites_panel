@@ -82,8 +82,8 @@ export function Standing({ calendar, standing, request, onSaved }: { calendar: C
           <Legend swatch="h-3 w-px bg-ink-faint" label={t("routing.legend.mean")} />
         </span>
       </header>
-      <div role="table" className="text-sm">
-        <div role="row" className="grid grid-cols-(--grid-routing-standing) items-center gap-3 border-y border-border-subtle px-4 py-2 font-mono text-caption tracking-wide text-ink-faint uppercase">
+      <div role="table" className="overflow-x-auto text-sm">
+        <div role="row" className="grid grid-cols-(--grid-routing-standing) items-center gap-2 border-y border-border-subtle px-4 py-2 font-mono text-caption tracking-wide text-ink-faint uppercase">
           <span role="columnheader">{t("routing.col.rank")}</span>
           <span role="columnheader">{t("routing.col.worker")}</span>
           <span role="columnheader">{t("routing.col.covers")}</span>
@@ -95,12 +95,12 @@ export function Standing({ calendar, standing, request, onSaved }: { calendar: C
         </div>
         {ws.map((w) => (
           <Fragment key={w.worker_id}>
-            <div role="row" className={cn("grid grid-cols-(--grid-routing-standing) items-center gap-3 border-b border-border-subtle px-4 py-3", open === w.worker_id && "bg-active", !w.active && "opacity-50")}>
+            <div role="row" className={cn("grid grid-cols-(--grid-routing-standing) items-center gap-2 border-b border-border-subtle px-4 py-3", open === w.worker_id && "bg-active", !w.active && "opacity-50")}>
               <span role="cell" className="font-mono text-ink-soft">{w.active ? w.rank : "–"}</span>
               <span role="cell" className="flex min-w-0 flex-col">
-                <a href={hrefOf({ view: "worker", params: { calendar: calendar.id, worker: w.worker_id } })} className="flex items-center gap-2 truncate text-ink hover:underline">
+                <a href={hrefOf({ view: "worker", params: { calendar: calendar.id, worker: w.worker_id } })} className="flex min-w-0 items-center gap-2 text-ink hover:underline">
                   <Dot calendar={calendar} id={w.worker_id} />
-                  {w.name}
+                  <span className="truncate">{w.name}</span>
                 </a>
                 <button type="button" aria-expanded={open === w.worker_id} aria-label={t("routing.expand", { name: w.name })} onClick={() => setOpen(open === w.worker_id ? null : w.worker_id)} className="text-left text-xs text-ink-soft hover:text-ink">
                   {w.active ? t("routing.worker.line", { n: w.assignments, e: w.explored_assignments }) : t("routing.worker.inactive")}

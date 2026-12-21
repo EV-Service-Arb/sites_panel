@@ -22,7 +22,7 @@ export function PicksTable({ calendar, picks, standing, compact }: { calendar: C
     return `${dayTitle(w.date, locale)} ${hhmm(w.minutes)}`;
   };
   const chip = (p: Pick) =>
-    p.mode === "exploit" ? <WhyChip kind="exploit" label={t("routing.why.exploit", { p: pct(p.p_ppm, locale) })} /> : <WhyChip kind="explore" label={t("worker.why.random", { p: pct(p.p_ppm, locale) })} />;
+    p.p_ppm === 1_000_000 ? <WhyChip kind="only" label={t("routing.why.only")} /> : p.mode === "exploit" ? <WhyChip kind="exploit" label={t("routing.why.exploit", { p: pct(p.p_ppm, locale) })} /> : <WhyChip kind="explore" label={t("worker.why.random", { p: pct(p.p_ppm, locale) })} />;
   const outcome = (p: Pick) => (p.still_theirs ? t(`booking.status.${p.status}`) : t("worker.movedAway"));
   const counts = (p: Pick) => (p.matures_at === null ? "—" : Date.parse(p.matures_at) <= now ? t("worker.counts") : t("worker.matures", { at: dayTitle(wallOf(p.matures_at, tz).date, locale) }));
   const matured = picks.picks.filter((p) => p.matures_at !== null && Date.parse(p.matures_at) <= now).length;

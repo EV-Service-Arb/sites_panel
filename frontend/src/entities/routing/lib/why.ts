@@ -28,7 +28,7 @@ export function chosenOf(pick: RoutingPick): RoutingCandidate {
 }
 
 /** Thousandths of a minor unit, to the cent. */
-export const cents = (millicents: number) => Math.round(millicents / 10);
+export const cents = (millicents: number) => Math.round(millicents / 1000);
 
 /** Millionths as a percentage ("92.5%"). */
 export const pct = (ppm: number, locale: string) => new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 1 }).format(ppm / 1_000_000);

@@ -24,12 +24,12 @@ export function NextRequest({ calendar, standing, onRequest, compact }: { calend
   const id = useId();
   const tz = calendar.time_zone;
   const today = wallOf(useNow(60_000), tz).date;
-  const slots = useResource(api(), "/calendars/{id}/slots", { params: { path: { id: calendar.id }, query: { from: today, days: 14 } } });
-  const starts = slots.status === "ok" ? slots.data.days.flatMap((d) => d.starts.map((s) => s.start_at)) : [];
   const [code, setCode] = useState("");
-  const [picked, setPicked] = useState<string | null>(null);
-  const start = picked ?? starts[0] ?? null;
   const postal = POSTAL.test(code) ? code : null;
+  const slots = useResource(api(), "/calendars/{id}/slots", { params: { path: { id: calendar.id }, query: { from: today, days: 14, ...(postal === null ? {} : { postal_code: postal }) } } });
+  const starts = slots.status === "ok" ? slots.data.days.flatMap((d) => d.starts.map((s) => s.start_at)) : [];
+  const [picked, setPicked] = useState<string | null>(null);
+  const start = (picked !== null && starts.includes(picked) ? picked : null) ?? starts[0] ?? null;
   useEffect(() => onRequest(start === null ? null : { start_at: start, postal_code: postal }), [start, postal, onRequest]);
   const at = (iso: string) => {
     const w = wallOf(iso, tz);
@@ -142,11 +142,11 @@ function Ranked({ calendar, p, currency, compact }: { calendar: Calendar; p: Rou
       <ul className="flex flex-col gap-2">
         {p.candidates.map((c, i) => (
           <li key={c.worker_id} className="flex items-center gap-2 text-sm">
-            <span aria-hidden className="size-2 rounded-full" style={{ background: workerColor(calendar.workers, c.worker_id) }} />
-            <span className="text-ink">{name(c.worker_id)}</span>
+            <span aria-hidden className="size-2 flex-none rounded-full" style={{ background: workerColor(calendar.workers, c.worker_id) }} />
+            <span className="min-w-0 truncate text-ink">{name(c.worker_id)}</span>
             {p.candidates.length === 1 ? <WhyChip kind="only" label={t("routing.why.only")} /> : i === 0 ? <WhyChip kind="exploit" label={t("routing.next.top")} /> : <WhyChip kind="explore" label={t("routing.next.randomOnly")} />}
-            <span className="ml-auto font-mono text-xs text-ink-soft">{formatCents(cents(c.ev_millicents), currency, locale)}</span>
-            <span className="w-14 text-right font-mono font-semibold text-ink">{pct(c.p_ppm, locale)}</span>
+            <span className="ml-auto flex-none font-mono text-xs text-ink-soft">{formatCents(cents(c.ev_millicents), currency, locale)}</span>
+            <span className="w-12 flex-none text-right font-mono font-semibold text-ink">{pct(c.p_ppm, locale)}</span>
           </li>
         ))}
       </ul>

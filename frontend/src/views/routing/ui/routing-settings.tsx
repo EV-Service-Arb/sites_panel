@@ -59,7 +59,7 @@ export function RoutingSettings({ calendar, standing }: { calendar: Calendar; st
               <dt className="text-sm text-ink">{row.label}</dt>
               <span className="text-xs text-ink-faint">{row.hint}</span>
             </span>
-            <dd className="font-mono text-sm text-ink">{row.value}</dd>
+            <dd className="font-mono text-sm whitespace-nowrap text-ink">{row.value}</dd>
           </div>
         ))}
       </dl>

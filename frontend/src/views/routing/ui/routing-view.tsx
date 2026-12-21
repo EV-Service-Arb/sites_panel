@@ -78,15 +78,17 @@ function Routing({ calendar, standing, reload }: { calendar: Calendar; standing:
       }
     >
       <p className="text-sm text-ink-mid">{t("routing.rule", { exploit, explore })}</p>
-      <div className="flex flex-col gap-4 xl:flex-row xl:items-start">
+      <div className="@container">
+      <div className="flex flex-col gap-4 @4xl:flex-row @4xl:items-start">
         <div className="flex min-w-0 flex-1 flex-col gap-4">
           {table}
           <WeeklyShares calendar={calendar} standing={standing} />
         </div>
-        <div className="flex flex-col gap-4 xl:w-96 xl:flex-none">
+        <div className="flex flex-col gap-4 @4xl:w-80 @4xl:flex-none">
           {next}
           <RoutingSettings calendar={calendar} standing={standing} />
         </div>
+      </div>
       </div>
     </ScreenFrame>
   );

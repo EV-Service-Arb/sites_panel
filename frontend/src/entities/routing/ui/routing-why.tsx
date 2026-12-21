@@ -210,11 +210,10 @@ function Excluded({ calendar, pick }: { calendar: Calendar; pick: RoutingPick })
 function PanelPick({ calendar, pick }: { calendar: Calendar; pick: RoutingPick }) {
   const t = useT();
   const { kind, label } = useWhyLabel({ assigned: null, pick });
-  const first = nameOf(calendar, chosenOf(pick).worker_id).split(/\s+/).at(-1);
   return (
     <div className="flex items-center justify-between gap-2 text-sm text-ink-mid">
       {t("routing.why.panelPick")}
-      <WhyChip kind={kind} label={`${first} · ${label}`} />
+      <WhyChip kind={kind} label={`${nameOf(calendar, chosenOf(pick).worker_id)} · ${label}`} />
     </div>
   );
 }

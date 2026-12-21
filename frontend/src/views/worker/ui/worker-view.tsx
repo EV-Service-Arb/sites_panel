@@ -69,7 +69,8 @@ function Worker({ calendar, calendars, member, standing, w, picks, reload }: Pro
   const people = useResource(api(), "/workers");
   const who = people.status === "ok" ? people.data.workers.find((p) => p.id === w.worker_id) : undefined;
   const today = wallOf(useNow(60_000), calendar.time_zone).date;
-  const slots = useResource(api(), "/calendars/{id}/slots", { params: { path: { id: calendar.id }, query: { from: today, days: 14 } } });
+  const area = member.coverage === "all" ? null : (member.coverage[0] ?? null); // a request this worker could take: one of their codes
+  const slots = useResource(api(), "/calendars/{id}/slots", { params: { path: { id: calendar.id }, query: { from: today, days: 14, ...(area === null ? {} : { postal_code: area }) } } });
   const free = slots.status === "ok" ? slots.data.days.flatMap((d) => d.starts).find((s) => s.worker_ids.includes(w.worker_id)) : undefined;
   const { busy, save } = useSaveMember(calendar, reload);
   const cur = standing.routing.currency;
@@ -78,7 +79,7 @@ function Worker({ calendar, calendars, member, standing, w, picks, reload }: Pro
   const x = (w.priority_bp / 10_000).toFixed(2);
   const rank = w.active ? t("worker.rankOf", { rank: w.rank, n: routed }) : t("worker.inactive");
   const prio = (
-    <PriorityPopover calendar={calendar} member={member} request={free === undefined ? null : { start_at: free.start_at, postal_code: null }} currency={cur} onSaved={reload}>
+    <PriorityPopover calendar={calendar} member={member} request={free === undefined ? null : { start_at: free.start_at, postal_code: area }} currency={cur} onSaved={reload}>
       <Button variant="outline" size="sm" disabled={!calendar.can_edit} className="border-accent-info-ink font-mono text-accent-info-ink">
         <span className="font-sans text-ink-soft">{t("routing.prio.title")}</span> ×{x}
       </Button>
@@ -108,7 +109,7 @@ function Worker({ calendar, calendars, member, standing, w, picks, reload }: Pro
           {metrics
             .filter((_, i) => i !== 1 && i !== 5)
             .map((m) => (
-              <Metric key={m.label} {...m} large />
+              <Metric key={m.label} {...m} />
             ))}
         </div>
         {built}
@@ -197,11 +198,11 @@ function Membership({ calendar, worker, current, rank }: { calendar: Calendar; w
   );
 }
 
-function Metric({ label, value, hint, warn, large }: { label: string; value: ReactNode; hint: string; warn?: boolean; large?: boolean }) {
+function Metric({ label, value, hint, warn }: { label: string; value: ReactNode; hint: string; warn?: boolean }) {
   return (
     <div className="flex flex-col gap-1 rounded-lg border border-border bg-card p-4">
       <span className="text-sm text-ink-soft">{label}</span>
-      <span className={cn("font-mono", large ? "text-figure-l" : "text-figure-m", warn ? "text-accent-warn" : "text-ink")}>{value}</span>
+      <span className={cn("font-mono text-figure-m", warn ? "text-accent-warn" : "text-ink")}>{value}</span>
       <span className="text-xs text-ink-faint">{hint}</span>
     </div>
   );
