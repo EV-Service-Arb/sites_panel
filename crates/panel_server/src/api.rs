@@ -76,6 +76,8 @@ pub enum Code {
 	PlaceTaken,
 	/// Another worker has that email.
 	EmailTaken,
+	/// A calendar's routing currency changed while picks are in its routing window.
+	RoutingCurrencyInUse,
 	/// The lead's place is in no calendar: it has no workers.
 	NoCalendar,
 	/// The worker is not active in the place's calendar.
@@ -166,6 +168,7 @@ impl ErrorCode for Code {
 			| Self::GmbTaken
 			| Self::PlaceTaken
 			| Self::EmailTaken
+			| Self::RoutingCurrencyInUse
 			| Self::NoCalendar
 			| Self::WorkerUnavailable
 			| Self::WorkerBusy

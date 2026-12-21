@@ -231,6 +231,9 @@ pub enum CalendarError {
 	NativeWithoutCalendar(LocationId),
 	#[error("another worker has that email")]
 	EmailTaken,
+	/// Picks still in the routing window count commissions in the routing currency.
+	#[error("the routing currency cannot change while picks are in the routing window")]
+	RoutingCurrencyInUse,
 	#[error(transparent)]
 	Internal(#[from] eyre::Report),
 }
@@ -323,9 +326,17 @@ impl Panel {
 	/// does not leave it.
 	pub async fn set_calendar(&self, editor: &Editor, id: i64, new: NewCalendar, expected: Timestamp, now: Timestamp) -> Result<CalendarView, CalendarError> {
 		let (new, _) = new.checked()?;
+		let at = now;
 		let now = micros(now)?;
 		let mut tx = self.store.begin_write().await?;
 		let current = live_calendar(&mut tx, id, expected).await?;
+		let routing = &current.settings.routing;
+		if new.settings.routing.currency != routing.currency {
+			let since = at - SignedDuration::from_hours(24 * i64::from(routing.window_days));
+			if !crate::store::routing::picks(&mut tx, id, since).await?.is_empty() {
+				return Err(CalendarError::RoutingCurrencyInUse);
+			}
+		}
 		if let Some(slug) = calendars::taken_place(&mut tx, Some(id), &current.brand, &new.places).await? {
 			return Err(CalendarError::PlaceTaken(slug));
 		}

@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use jiff::{Timestamp, tz::TimeZone};
 use panel::{
 	Outcome, Panel,
-	calendar::{LiveSlots, NewCalendar, NewMember, NewWorker},
+	calendar::{CalendarError, LiveSlots, NewCalendar, NewMember, NewWorker},
 	operator::{ActionError, Actor, Payment, Pii},
 	place::Expected,
 	testing::{TestDb, batch, event, grant, panel},
@@ -370,4 +370,34 @@ async fn the_migration_takes_each_calendars_currency_from_what_its_brand_says() 
 	assert_eq!(request(&panel, 1, Some("63000"), tuesday(now(), "10:00"), now()).await, ACCEPTED);
 	let pool = SqlitePoolOptions::new().max_connections(1).connect_with(panel::store::options(db.path())).await.unwrap();
 	assert!(migrator.undo(&pool, ROUTING - 1).await.is_err(), "a postal code journaled does not go back");
+}
+
+/// A calendar's records count commissions in its routing currency: it does not change under picks
+/// still in the window, and it does once they have left it.
+#[tokio::test]
+async fn the_routing_currency_does_not_change_under_picks_in_its_window() {
+	let db = TestDb::create().await;
+	let panel = panel(&db).await;
+	let (cal, _) = calendar(&panel, 0, &[json!("all")]).await;
+	assert_eq!(request(&panel, 1, Some("63000"), tuesday(then(), "10:00"), then()).await, ACCEPTED);
+	let set = async |currency: &str, now: Timestamp| {
+		let c = panel.calendar(cal).await.unwrap().unwrap();
+		let mut settings = serde_json::to_value(&c.calendar.settings).unwrap();
+		settings["routing"]["currency"] = json!(currency);
+		settings["routing"]["window_days"] = json!(90);
+		let new = NewCalendar {
+			name: c.calendar.name.clone(),
+			time_zone: c.calendar.time_zone.clone(),
+			settings: serde_json::from_value(settings).unwrap(),
+			places: c.calendar.places.clone(),
+		};
+		panel.set_calendar(&editor(), cal, new, c.calendar.updated_at, now).await
+	};
+	assert!(
+		matches!(set("USD", now()).await, Err(CalendarError::RoutingCurrencyInUse)),
+		"lead 1's pick, 5 weeks old, is in the 90 days"
+	);
+	assert!(set("EUR", now()).await.is_ok(), "the same currency");
+	let past = then() + jiff::SignedDuration::from_hours(24 * 91);
+	assert_eq!(set("USD", past).await.unwrap().calendar.settings.routing.currency.as_str(), "USD", "the pick has left the window");
 }

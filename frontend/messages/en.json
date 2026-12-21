@@ -804,6 +804,7 @@
   "cal.field.routingCurrency.fromPricing": "the brand's pricing currency",
   "cal.field.routingCurrency.fromDeposit": "the deposit's currency; the brand has no pricing",
   "cal.field.routingCurrency.required": "neither the brand's pricing nor a deposit says one",
+  "cal.routingCurrencyInUse": "The routing currency stays while workers' records in the window count in it: it can change once the window holds no pick",
   "cal.unit.min": "min",
   "cal.unit.days": "days",
   "cal.workers.title": "Workers · {n} active",

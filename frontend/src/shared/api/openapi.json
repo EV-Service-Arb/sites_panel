@@ -855,6 +855,7 @@
           "payments_unavailable",
           "place_exists",
           "place_taken",
+          "routing_currency_in_use",
           "scope_frozen",
           "stale",
           "too_large",
@@ -4947,7 +4948,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `routing_currency_in_use`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
           },
           "422": {
             "content": {
@@ -5015,6 +5016,7 @@
           "payments_unavailable": 503,
           "place_exists": 409,
           "place_taken": 409,
+          "routing_currency_in_use": 409,
           "scope_frozen": 409,
           "stale": 409,
           "unauthenticated": 401,
@@ -5107,7 +5109,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `routing_currency_in_use`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
           },
           "413": {
             "content": {
@@ -5185,6 +5187,7 @@
           "payments_unavailable": 503,
           "place_exists": 409,
           "place_taken": 409,
+          "routing_currency_in_use": 409,
           "scope_frozen": 409,
           "stale": 409,
           "too_large": 413,
@@ -5289,7 +5292,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `routing_currency_in_use`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
           },
           "422": {
             "content": {
@@ -5357,6 +5360,7 @@
           "payments_unavailable": 503,
           "place_exists": 409,
           "place_taken": 409,
+          "routing_currency_in_use": 409,
           "scope_frozen": 409,
           "stale": 409,
           "unauthenticated": 401,
@@ -5451,7 +5455,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `routing_currency_in_use`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
           },
           "413": {
             "content": {
@@ -5529,6 +5533,7 @@
           "payments_unavailable": 503,
           "place_exists": 409,
           "place_taken": 409,
+          "routing_currency_in_use": 409,
           "scope_frozen": 409,
           "stale": 409,
           "too_large": 413,
@@ -5618,7 +5623,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `routing_currency_in_use`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
           },
           "422": {
             "content": {
@@ -5686,6 +5691,7 @@
           "payments_unavailable": 503,
           "place_exists": 409,
           "place_taken": 409,
+          "routing_currency_in_use": 409,
           "scope_frozen": 409,
           "stale": 409,
           "unauthenticated": 401,
@@ -5766,7 +5772,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `routing_currency_in_use`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
           },
           "413": {
             "content": {
@@ -5844,6 +5850,7 @@
           "payments_unavailable": 503,
           "place_exists": 409,
           "place_taken": 409,
+          "routing_currency_in_use": 409,
           "scope_frozen": 409,
           "stale": 409,
           "too_large": 413,
@@ -5939,7 +5946,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `routing_currency_in_use`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
           },
           "413": {
             "content": {
@@ -6017,6 +6024,7 @@
           "payments_unavailable": 503,
           "place_exists": 409,
           "place_taken": 409,
+          "routing_currency_in_use": 409,
           "scope_frozen": 409,
           "stale": 409,
           "too_large": 413,
@@ -6099,7 +6107,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `routing_currency_in_use`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
           },
           "422": {
             "content": {
@@ -6167,6 +6175,7 @@
           "payments_unavailable": 503,
           "place_exists": 409,
           "place_taken": 409,
+          "routing_currency_in_use": 409,
           "scope_frozen": 409,
           "stale": 409,
           "unauthenticated": 401,
@@ -6176,7 +6185,7 @@
         "x-permission": "sa:sites:work:read"
       },
       "put": {
-        "description": "409 `stale` when `expected_updated_at` is not what it stands at; 409 `place_taken`; 422\n`invalid_calendar`; 422 `native_without_calendar` when a place leaving it books natively; 503\n`payments_unavailable` for a deposit without Stripe.",
+        "description": "409 `stale` when `expected_updated_at` is not what it stands at; 409 `place_taken`; 409\n`routing_currency_in_use` when the routing currency changes under picks in the window; 422\n`invalid_calendar`; 422 `native_without_calendar` when a place leaving it books natively; 503\n`payments_unavailable` for a deposit without Stripe.",
         "operationId": "set_calendar",
         "parameters": [
           {
@@ -6259,7 +6268,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `routing_currency_in_use`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
           },
           "413": {
             "content": {
@@ -6337,6 +6346,7 @@
           "payments_unavailable": 503,
           "place_exists": 409,
           "place_taken": 409,
+          "routing_currency_in_use": 409,
           "scope_frozen": 409,
           "stale": 409,
           "too_large": 413,
@@ -6456,7 +6466,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `routing_currency_in_use`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
           },
           "422": {
             "content": {
@@ -6524,6 +6534,7 @@
           "payments_unavailable": 503,
           "place_exists": 409,
           "place_taken": 409,
+          "routing_currency_in_use": 409,
           "scope_frozen": 409,
           "stale": 409,
           "unauthenticated": 401,
@@ -6640,7 +6651,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `routing_currency_in_use`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
           },
           "422": {
             "content": {
@@ -6708,6 +6719,7 @@
           "payments_unavailable": 503,
           "place_exists": 409,
           "place_taken": 409,
+          "routing_currency_in_use": 409,
           "scope_frozen": 409,
           "stale": 409,
           "unauthenticated": 401,
@@ -6791,7 +6803,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `routing_currency_in_use`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
           },
           "422": {
             "content": {
@@ -6859,6 +6871,7 @@
           "payments_unavailable": 503,
           "place_exists": 409,
           "place_taken": 409,
+          "routing_currency_in_use": 409,
           "scope_frozen": 409,
           "stale": 409,
           "unauthenticated": 401,
@@ -6943,7 +6956,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `routing_currency_in_use`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
           },
           "422": {
             "content": {
@@ -7011,6 +7024,7 @@
           "payments_unavailable": 503,
           "place_exists": 409,
           "place_taken": 409,
+          "routing_currency_in_use": 409,
           "scope_frozen": 409,
           "stale": 409,
           "unauthenticated": 401,
@@ -7149,7 +7163,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `routing_currency_in_use`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
           },
           "422": {
             "content": {
@@ -7217,6 +7231,7 @@
           "payments_unavailable": 503,
           "place_exists": 409,
           "place_taken": 409,
+          "routing_currency_in_use": 409,
           "scope_frozen": 409,
           "stale": 409,
           "unauthenticated": 401,
@@ -7311,7 +7326,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `routing_currency_in_use`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
           },
           "422": {
             "content": {
@@ -7379,6 +7394,7 @@
           "payments_unavailable": 503,
           "place_exists": 409,
           "place_taken": 409,
+          "routing_currency_in_use": 409,
           "scope_frozen": 409,
           "stale": 409,
           "unauthenticated": 401,
@@ -7505,7 +7521,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `routing_currency_in_use`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
           },
           "422": {
             "content": {
@@ -7573,6 +7589,7 @@
           "payments_unavailable": 503,
           "place_exists": 409,
           "place_taken": 409,
+          "routing_currency_in_use": 409,
           "scope_frozen": 409,
           "stale": 409,
           "unauthenticated": 401,
@@ -7677,7 +7694,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `routing_currency_in_use`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
           },
           "413": {
             "content": {
@@ -7755,6 +7772,7 @@
           "payments_unavailable": 503,
           "place_exists": 409,
           "place_taken": 409,
+          "routing_currency_in_use": 409,
           "scope_frozen": 409,
           "stale": 409,
           "too_large": 413,
@@ -7846,7 +7864,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `routing_currency_in_use`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
           },
           "422": {
             "content": {
@@ -7914,6 +7932,7 @@
           "payments_unavailable": 503,
           "place_exists": 409,
           "place_taken": 409,
+          "routing_currency_in_use": 409,
           "scope_frozen": 409,
           "stale": 409,
           "unauthenticated": 401,
@@ -8017,7 +8036,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `routing_currency_in_use`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
           },
           "413": {
             "content": {
@@ -8095,6 +8114,7 @@
           "payments_unavailable": 503,
           "place_exists": 409,
           "place_taken": 409,
+          "routing_currency_in_use": 409,
           "scope_frozen": 409,
           "stale": 409,
           "too_large": 413,
@@ -8245,7 +8265,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `routing_currency_in_use`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
           },
           "422": {
             "content": {
@@ -8313,6 +8333,7 @@
           "payments_unavailable": 503,
           "place_exists": 409,
           "place_taken": 409,
+          "routing_currency_in_use": 409,
           "scope_frozen": 409,
           "stale": 409,
           "unauthenticated": 401,
@@ -8390,7 +8411,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `routing_currency_in_use`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
           },
           "422": {
             "content": {
@@ -8458,6 +8479,7 @@
           "payments_unavailable": 503,
           "place_exists": 409,
           "place_taken": 409,
+          "routing_currency_in_use": 409,
           "scope_frozen": 409,
           "stale": 409,
           "unauthenticated": 401,
@@ -8529,7 +8551,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `routing_currency_in_use`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
           },
           "422": {
             "content": {
@@ -8597,6 +8619,7 @@
           "payments_unavailable": 503,
           "place_exists": 409,
           "place_taken": 409,
+          "routing_currency_in_use": 409,
           "scope_frozen": 409,
           "stale": 409,
           "unauthenticated": 401,
@@ -8699,7 +8722,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `routing_currency_in_use`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
           },
           "413": {
             "content": {
@@ -8777,6 +8800,7 @@
           "payments_unavailable": 503,
           "place_exists": 409,
           "place_taken": 409,
+          "routing_currency_in_use": 409,
           "scope_frozen": 409,
           "stale": 409,
           "too_large": 413,
@@ -8861,7 +8885,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `routing_currency_in_use`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
           },
           "422": {
             "content": {
@@ -8929,6 +8953,7 @@
           "payments_unavailable": 503,
           "place_exists": 409,
           "place_taken": 409,
+          "routing_currency_in_use": 409,
           "scope_frozen": 409,
           "stale": 409,
           "unauthenticated": 401,
@@ -9022,7 +9047,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `routing_currency_in_use`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
           },
           "422": {
             "content": {
@@ -9090,6 +9115,7 @@
           "payments_unavailable": 503,
           "place_exists": 409,
           "place_taken": 409,
+          "routing_currency_in_use": 409,
           "scope_frozen": 409,
           "stale": 409,
           "unauthenticated": 401,
@@ -9192,7 +9218,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `routing_currency_in_use`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
           },
           "413": {
             "content": {
@@ -9270,6 +9296,7 @@
           "payments_unavailable": 503,
           "place_exists": 409,
           "place_taken": 409,
+          "routing_currency_in_use": 409,
           "scope_frozen": 409,
           "stale": 409,
           "too_large": 413,
@@ -9534,7 +9561,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `routing_currency_in_use`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
           },
           "422": {
             "content": {
@@ -9602,6 +9629,7 @@
           "payments_unavailable": 503,
           "place_exists": 409,
           "place_taken": 409,
+          "routing_currency_in_use": 409,
           "scope_frozen": 409,
           "stale": 409,
           "unauthenticated": 401,
@@ -9702,7 +9730,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `routing_currency_in_use`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
           },
           "413": {
             "content": {
@@ -9780,6 +9808,7 @@
           "payments_unavailable": 503,
           "place_exists": 409,
           "place_taken": 409,
+          "routing_currency_in_use": 409,
           "scope_frozen": 409,
           "stale": 409,
           "too_large": 413,
@@ -9884,7 +9913,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `routing_currency_in_use`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
           },
           "422": {
             "content": {
@@ -9952,6 +9981,7 @@
           "payments_unavailable": 503,
           "place_exists": 409,
           "place_taken": 409,
+          "routing_currency_in_use": 409,
           "scope_frozen": 409,
           "stale": 409,
           "unauthenticated": 401,
@@ -10043,7 +10073,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `routing_currency_in_use`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
           },
           "422": {
             "content": {
@@ -10111,6 +10141,7 @@
           "payments_unavailable": 503,
           "place_exists": 409,
           "place_taken": 409,
+          "routing_currency_in_use": 409,
           "scope_frozen": 409,
           "stale": 409,
           "unauthenticated": 401,
@@ -10233,7 +10264,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `routing_currency_in_use`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
           },
           "413": {
             "content": {
@@ -10311,6 +10342,7 @@
           "payments_unavailable": 503,
           "place_exists": 409,
           "place_taken": 409,
+          "routing_currency_in_use": 409,
           "scope_frozen": 409,
           "stale": 409,
           "too_large": 413,
@@ -10433,7 +10465,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `routing_currency_in_use`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
           },
           "413": {
             "content": {
@@ -10511,6 +10543,7 @@
           "payments_unavailable": 503,
           "place_exists": 409,
           "place_taken": 409,
+          "routing_currency_in_use": 409,
           "scope_frozen": 409,
           "stale": 409,
           "too_large": 413,
@@ -10633,7 +10666,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `routing_currency_in_use`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
           },
           "413": {
             "content": {
@@ -10711,6 +10744,7 @@
           "payments_unavailable": 503,
           "place_exists": 409,
           "place_taken": 409,
+          "routing_currency_in_use": 409,
           "scope_frozen": 409,
           "stale": 409,
           "too_large": 413,
@@ -10803,7 +10837,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `routing_currency_in_use`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
           },
           "422": {
             "content": {
@@ -10871,6 +10905,7 @@
           "payments_unavailable": 503,
           "place_exists": 409,
           "place_taken": 409,
+          "routing_currency_in_use": 409,
           "scope_frozen": 409,
           "stale": 409,
           "unauthenticated": 401,
@@ -10982,7 +11017,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `routing_currency_in_use`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
           },
           "413": {
             "content": {
@@ -11060,6 +11095,7 @@
           "payments_unavailable": 503,
           "place_exists": 409,
           "place_taken": 409,
+          "routing_currency_in_use": 409,
           "scope_frozen": 409,
           "stale": 409,
           "too_large": 413,
@@ -11181,7 +11217,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `routing_currency_in_use`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
           },
           "413": {
             "content": {
@@ -11259,6 +11295,7 @@
           "payments_unavailable": 503,
           "place_exists": 409,
           "place_taken": 409,
+          "routing_currency_in_use": 409,
           "scope_frozen": 409,
           "stale": 409,
           "too_large": 413,
@@ -11372,7 +11409,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `routing_currency_in_use`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
           },
           "422": {
             "content": {
@@ -11440,6 +11477,7 @@
           "payments_unavailable": 503,
           "place_exists": 409,
           "place_taken": 409,
+          "routing_currency_in_use": 409,
           "scope_frozen": 409,
           "stale": 409,
           "unauthenticated": 401,
@@ -11560,7 +11598,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `routing_currency_in_use`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
           },
           "413": {
             "content": {
@@ -11638,6 +11676,7 @@
           "payments_unavailable": 503,
           "place_exists": 409,
           "place_taken": 409,
+          "routing_currency_in_use": 409,
           "scope_frozen": 409,
           "stale": 409,
           "too_large": 413,
@@ -11761,7 +11800,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `routing_currency_in_use`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
           },
           "413": {
             "content": {
@@ -11839,6 +11878,7 @@
           "payments_unavailable": 503,
           "place_exists": 409,
           "place_taken": 409,
+          "routing_currency_in_use": 409,
           "scope_frozen": 409,
           "stale": 409,
           "too_large": 413,
@@ -11962,7 +12002,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `routing_currency_in_use`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
           },
           "422": {
             "content": {
@@ -12030,6 +12070,7 @@
           "payments_unavailable": 503,
           "place_exists": 409,
           "place_taken": 409,
+          "routing_currency_in_use": 409,
           "scope_frozen": 409,
           "stale": 409,
           "unauthenticated": 401,
@@ -12110,7 +12151,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `routing_currency_in_use`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
           },
           "413": {
             "content": {
@@ -12188,6 +12229,7 @@
           "payments_unavailable": 503,
           "place_exists": 409,
           "place_taken": 409,
+          "routing_currency_in_use": 409,
           "scope_frozen": 409,
           "stale": 409,
           "too_large": 413,
@@ -12291,7 +12333,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `routing_currency_in_use`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
           },
           "413": {
             "content": {
@@ -12369,6 +12411,7 @@
           "payments_unavailable": 503,
           "place_exists": 409,
           "place_taken": 409,
+          "routing_currency_in_use": 409,
           "scope_frozen": 409,
           "stale": 409,
           "too_large": 413,
@@ -12461,7 +12504,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `routing_currency_in_use`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
           },
           "422": {
             "content": {
@@ -12529,6 +12572,7 @@
           "payments_unavailable": 503,
           "place_exists": 409,
           "place_taken": 409,
+          "routing_currency_in_use": 409,
           "scope_frozen": 409,
           "stale": 409,
           "unauthenticated": 401,
@@ -12620,7 +12664,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `routing_currency_in_use`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
           },
           "422": {
             "content": {
@@ -12688,6 +12732,7 @@
           "payments_unavailable": 503,
           "place_exists": 409,
           "place_taken": 409,
+          "routing_currency_in_use": 409,
           "scope_frozen": 409,
           "stale": 409,
           "unauthenticated": 401,
@@ -12788,7 +12833,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `routing_currency_in_use`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
           },
           "413": {
             "content": {
@@ -12866,6 +12911,7 @@
           "payments_unavailable": 503,
           "place_exists": 409,
           "place_taken": 409,
+          "routing_currency_in_use": 409,
           "scope_frozen": 409,
           "stale": 409,
           "too_large": 413,
@@ -12958,7 +13004,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `routing_currency_in_use`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
           },
           "422": {
             "content": {
@@ -13026,6 +13072,7 @@
           "payments_unavailable": 503,
           "place_exists": 409,
           "place_taken": 409,
+          "routing_currency_in_use": 409,
           "scope_frozen": 409,
           "stale": 409,
           "unauthenticated": 401,
@@ -13140,7 +13187,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `routing_currency_in_use`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
           },
           "413": {
             "content": {
@@ -13218,6 +13265,7 @@
           "payments_unavailable": 503,
           "place_exists": 409,
           "place_taken": 409,
+          "routing_currency_in_use": 409,
           "scope_frozen": 409,
           "stale": 409,
           "too_large": 413,
@@ -13310,7 +13358,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `routing_currency_in_use`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
           },
           "422": {
             "content": {
@@ -13378,6 +13426,7 @@
           "payments_unavailable": 503,
           "place_exists": 409,
           "place_taken": 409,
+          "routing_currency_in_use": 409,
           "scope_frozen": 409,
           "stale": 409,
           "unauthenticated": 401,
@@ -13449,7 +13498,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `routing_currency_in_use`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
           },
           "422": {
             "content": {
@@ -13517,6 +13566,7 @@
           "payments_unavailable": 503,
           "place_exists": 409,
           "place_taken": 409,
+          "routing_currency_in_use": 409,
           "scope_frozen": 409,
           "stale": 409,
           "unauthenticated": 401,
@@ -13610,7 +13660,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `routing_currency_in_use`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
           },
           "413": {
             "content": {
@@ -13688,6 +13738,7 @@
           "payments_unavailable": 503,
           "place_exists": 409,
           "place_taken": 409,
+          "routing_currency_in_use": 409,
           "scope_frozen": 409,
           "stale": 409,
           "too_large": 413,
@@ -13769,7 +13820,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `routing_currency_in_use`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
           },
           "422": {
             "content": {
@@ -13837,6 +13888,7 @@
           "payments_unavailable": 503,
           "place_exists": 409,
           "place_taken": 409,
+          "routing_currency_in_use": 409,
           "scope_frozen": 409,
           "stale": 409,
           "unauthenticated": 401,
@@ -13928,7 +13980,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `routing_currency_in_use`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
           },
           "413": {
             "content": {
@@ -14006,6 +14058,7 @@
           "payments_unavailable": 503,
           "place_exists": 409,
           "place_taken": 409,
+          "routing_currency_in_use": 409,
           "scope_frozen": 409,
           "stale": 409,
           "too_large": 413,
@@ -14089,7 +14142,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `routing_currency_in_use`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
           },
           "422": {
             "content": {
@@ -14157,6 +14210,7 @@
           "payments_unavailable": 503,
           "place_exists": 409,
           "place_taken": 409,
+          "routing_currency_in_use": 409,
           "scope_frozen": 409,
           "stale": 409,
           "unauthenticated": 401,
@@ -14249,7 +14303,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `routing_currency_in_use`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
           },
           "413": {
             "content": {
@@ -14327,6 +14381,7 @@
           "payments_unavailable": 503,
           "place_exists": 409,
           "place_taken": 409,
+          "routing_currency_in_use": 409,
           "scope_frozen": 409,
           "stale": 409,
           "too_large": 413,
@@ -14421,7 +14476,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `routing_currency_in_use`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
           },
           "413": {
             "content": {
@@ -14499,6 +14554,7 @@
           "payments_unavailable": 503,
           "place_exists": 409,
           "place_taken": 409,
+          "routing_currency_in_use": 409,
           "scope_frozen": 409,
           "stale": 409,
           "too_large": 413,
@@ -14571,7 +14627,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `routing_currency_in_use`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
           },
           "422": {
             "content": {
@@ -14639,6 +14695,7 @@
           "payments_unavailable": 503,
           "place_exists": 409,
           "place_taken": 409,
+          "routing_currency_in_use": 409,
           "scope_frozen": 409,
           "stale": 409,
           "unauthenticated": 401,
@@ -14719,7 +14776,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `routing_currency_in_use`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
           },
           "413": {
             "content": {
@@ -14797,6 +14854,7 @@
           "payments_unavailable": 503,
           "place_exists": 409,
           "place_taken": 409,
+          "routing_currency_in_use": 409,
           "scope_frozen": 409,
           "stale": 409,
           "too_large": 413,
@@ -14881,7 +14939,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `routing_currency_in_use`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
           },
           "422": {
             "content": {
@@ -14949,6 +15007,7 @@
           "payments_unavailable": 503,
           "place_exists": 409,
           "place_taken": 409,
+          "routing_currency_in_use": 409,
           "scope_frozen": 409,
           "stale": 409,
           "unauthenticated": 401,
@@ -15041,7 +15100,7 @@
                 }
               }
             },
-            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
+            "description": "`already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `routing_currency_in_use`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable`"
           },
           "413": {
             "content": {
@@ -15119,6 +15178,7 @@
           "payments_unavailable": 503,
           "place_exists": 409,
           "place_taken": 409,
+          "routing_currency_in_use": 409,
           "scope_frozen": 409,
           "stale": 409,
           "too_large": 413,
@@ -15536,6 +15596,28 @@
           "type": "object"
         }
       },
+      "routing": {
+        "description": "A calendar's routing: how its workers stand, who the next request would go to, its settings.",
+        "needs": "sa:sites:work:read",
+        "params": {
+          "properties": {
+            "calendar": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "calendar"
+          ],
+          "type": "object"
+        },
+        "path": "/calendar/{calendar}/routing",
+        "query": {
+          "properties": {},
+          "required": [],
+          "type": "object"
+        }
+      },
       "start": {
         "description": "Where the base leads: the leads for who works them, else the funnel, else one's own jobs.",
         "params": {
@@ -15544,6 +15626,33 @@
           "type": "object"
         },
         "path": "/",
+        "query": {
+          "properties": {},
+          "required": [],
+          "type": "object"
+        }
+      },
+      "worker": {
+        "description": "A worker as a calendar's routing sees them: their score built up, their picks.",
+        "needs": "sa:sites:work:read",
+        "params": {
+          "properties": {
+            "calendar": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "worker": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "calendar",
+            "worker"
+          ],
+          "type": "object"
+        },
+        "path": "/calendar/{calendar}/workers/{worker}",
         "query": {
           "properties": {},
           "required": [],

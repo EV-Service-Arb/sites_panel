@@ -960,7 +960,8 @@ Coverage is by postal code because a landing knows no point, only what the visit
 explore_bp, the calendar's record, every candidate with its record, ev, priority, score, load and
 p, every member left out and why), projected to `routing_picks`. A payment in another currency
 than the calendar routes by is refused when an operator records it (422) and fails a read that
-would count it (500): a record never silently leaves one out. The migration that brought routing
+would count it (500): a record never silently leaves one out. The routing currency changes only
+while the window holds no pick (409 `routing_currency_in_use`). The migration that brought routing
 took each calendar's currency from its brand's pricing, else its prepay, and refused a calendar
 with neither.
 

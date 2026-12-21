@@ -20,6 +20,8 @@ export function failureText(failure: Failure, t: T): string {
       return t("state.unavailable.body");
     case "internal":
       return t("state.error", { detail: failure.code });
+    case "routing_currency_in_use":
+      return t("cal.routingCurrencyInUse");
     case "already_attached":
     case "bad_request":
     case "booking_done":

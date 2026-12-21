@@ -103,6 +103,7 @@ impl Refuses<CalendarError> for Code {
 			CalendarError::PlaceTaken(_) => Refusal::new(Self::PlaceTaken, e.to_string()),
 			CalendarError::NativeWithoutCalendar(_) => Refusal::new(Self::NativeWithoutCalendar, e.to_string()),
 			CalendarError::EmailTaken => Refusal::new(Self::EmailTaken, e.to_string()),
+			CalendarError::RoutingCurrencyInUse => Refusal::new(Self::RoutingCurrencyInUse, e.to_string()),
 			CalendarError::Internal(e) => Self::refusal(e),
 		}
 	}
@@ -261,7 +262,8 @@ struct SetBody {
 
 /// Replaces a calendar whole: name, time zone, settings, places.
 ///
-/// 409 `stale` when `expected_updated_at` is not what it stands at; 409 `place_taken`; 422
+/// 409 `stale` when `expected_updated_at` is not what it stands at; 409 `place_taken`; 409
+/// `routing_currency_in_use` when the routing currency changes under picks in the window; 422
 /// `invalid_calendar`; 422 `native_without_calendar` when a place leaving it books natively; 503
 /// `payments_unavailable` for a deposit without Stripe.
 async fn set_calendar(State(panel): State<Panel>, caller: Caller, stripe: MaybeStripe, Ids(CalendarPath { id }): Ids<CalendarPath>, Body(b): Body<SetBody>) -> ApiResult<Json<CalendarDto>> {
