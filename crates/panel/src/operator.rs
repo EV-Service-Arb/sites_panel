@@ -7,6 +7,8 @@
 //!
 //! And what the operator screens read: leads, a lead's card, the funnel.
 
+use std::collections::BTreeMap;
+
 use eyre::WrapErr;
 use jiff::{Timestamp, civil::Date};
 use panel_contracts::SCHEMA;
@@ -634,7 +636,7 @@ impl Panel {
 	/// linked to `gmbs` when some.
 	pub async fn closers(&self, from: Date, to: Date, brand: Option<&BrandId>, gmbs: Option<&[i64]>) -> eyre::Result<Vec<Closer>> {
 		let mut conn = self.store.pool().acquire().await.wrap_err("a connection")?;
-		let mut by: std::collections::BTreeMap<Uuid, Vec<reads::CloserLead>> = std::collections::BTreeMap::new();
+		let mut by: BTreeMap<Uuid, Vec<reads::CloserLead>> = BTreeMap::new();
 		for lead in reads::closer_leads(&mut conn, from, to, brand, gmbs).await? {
 			by.entry(lead.user).or_default().push(lead);
 		}
