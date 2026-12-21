@@ -292,6 +292,7 @@ POST   /workers
 GET    /workers/{id}
 PUT    /workers/{id}
 GET    /jobs
+GET    /jobs/me
 POST   /jobs/{brand}/{lead}/{status,progress,called,photos,payment}
 GET    /jobs/{brand}/{lead}/photos/{photo}
 GET    /pricing
