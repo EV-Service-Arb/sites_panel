@@ -93,6 +93,8 @@
   "move.completed": "Выполнено",
   "move.saved": "Сохранено",
   "move.amount": "Сумма, необязательно",
+  "money.currency.said": "как указано у бренда или календаря",
+  "money.currency.required": "нигде не указана: выберите",
   "move.currency": "Валюта",
   "move.reason": "Причина",
   "move.note": "Комментарий, необязательно",

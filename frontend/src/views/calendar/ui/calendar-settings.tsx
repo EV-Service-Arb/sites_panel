@@ -8,12 +8,12 @@ import { api } from "@/shared/api";
 import type { Currency } from "@/shared/api/schema";
 import { useT } from "@/shared/i18n";
 import { openView } from "@/shared/lib/router";
-import { DEFAULT_CURRENCY } from "@/shared/config/money";
-import { CurrencyField } from "@/shared/ui/currency-field";
+import { currencyOf } from "@/shared/config/money";
+import { CurrencyField, SaidCurrencyField } from "@/shared/ui/currency-field";
 import { notifyFailure } from "@/shared/ui/notify";
 import { ScreenFrame } from "@/shared/ui/screen-frame";
 
-import { type CalendarDraft, EMPTY_DRAFT, bodyOf, currencyOf, draftOf, routingCurrencyOf } from "../model/draft";
+import { type CalendarDraft, EMPTY_DRAFT, bodyOf, draftOf, routingCurrencyOf } from "../model/draft";
 import { WorkersCard } from "./workers-card";
 
 const ZONES = Intl.supportedValuesOf("timeZone");
@@ -159,6 +159,9 @@ function CalendarFields({
     </span>
   );
 
+  // the brand's pricing, else what the calendar routes in; undefined while a new calendar's brand is unread
+  const depositSaid = brandOpen && brandCurrency === undefined ? undefined : (brandCurrency ?? d.routingCurrency);
+
   return (
     <div className="flex flex-col gap-4">
       {brandOpen ? (
@@ -244,11 +247,17 @@ function CalendarFields({
       </Row>
       <Row label={t("cal.field.deposit")} hint={t("cal.field.deposit.hint")} htmlFor={`${id}-deposit`}>
         <span className="flex items-center gap-2">
-          <Switch id={`${id}-deposit`} checked={d.deposit !== null} onCheckedChange={(on) => commit({ deposit: on ? { amount: "", currency: DEFAULT_CURRENCY } : null })} />
+          <Switch id={`${id}-deposit`} checked={d.deposit !== null} onCheckedChange={(on) => commit({ deposit: on ? { amount: "", currency: depositSaid ?? null } : null })} />
           {d.deposit !== null && (
             <>
               <Input className="w-20 text-right tabular-nums" inputMode="decimal" aria-label={t("cal.field.deposit.amount")} value={d.deposit.amount} onChange={(e) => d.deposit && type({ deposit: { ...d.deposit, amount: e.target.value } })} onBlur={() => commit()} />
-              <CurrencyField label={t("cal.field.deposit.currency")} value={d.deposit.currency} onChange={(currency) => d.deposit && commit({ deposit: { ...d.deposit, currency } })} className="w-24" />
+              <SaidCurrencyField
+                label={t("cal.field.deposit.currency")}
+                said={depositSaid === undefined || depositSaid === d.deposit.currency ? depositSaid : null}
+                value={d.deposit.currency}
+                onChange={(currency) => d.deposit && commit({ deposit: { ...d.deposit, currency } })}
+                className="w-24"
+              />
             </>
           )}
         </span>

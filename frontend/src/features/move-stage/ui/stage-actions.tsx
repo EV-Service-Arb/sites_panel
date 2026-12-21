@@ -38,7 +38,7 @@ export function StageActions({ lead, onMoved }: { lead: Lead; onMoved: () => voi
     else void save(kind === "contacted" ? { stage: "contacted", channel: "phone" } : { stage: kind });
   };
 
-  if (open === "quoted") return <QuoteForm busy={busy} onSubmit={save} onCancel={() => setOpen(null)} />;
+  if (open === "quoted") return <QuoteForm brand={refOf(lead).brand} busy={busy} onSubmit={save} onCancel={() => setOpen(null)} />;
   if (open === "lost") return <LostForm busy={busy} onSubmit={save} onCancel={() => setOpen(null)} />;
 
   return (

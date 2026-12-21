@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import { addDays, mondayOf, wallOf } from "@/entities/calendar";
 import { gaps, offOn, placeDay } from "@/views/calendar/model/board";
+import { brandCurrencyOf } from "@/entities/pricing";
+import { paymentFrom } from "@/features/record-payment/model/payment";
 import { EMPTY_DRAFT, NO_ROUTING, bodyOf, memberRoutingOf, routingCurrencyOf, routingDraftOf } from "@/views/calendar/model/draft";
 
 describe("a calendar's wall clock", () => {
@@ -64,5 +66,22 @@ describe("a calendar's routing, as the editor says it", () => {
     expect(EMPTY_DRAFT.routingCurrency).toBeNull();
     expect(bodyOf(d)).toBeNull();
     expect(bodyOf({ ...d, routingCurrency: "EUR" })?.settings.routing.currency).toBe("EUR");
+  });
+});
+
+describe("the currency a brand says", () => {
+  it("is its pricing's, else the one its calendars route in; none when nothing says one, or its calendars disagree", () => {
+    expect(brandCurrencyOf("GBP", ["EUR"])).toBe("GBP");
+    expect(brandCurrencyOf(null, ["EUR", "EUR"])).toBe("EUR");
+    expect(brandCurrencyOf(null, ["EUR", "GBP"])).toBeNull();
+    expect(brandCurrencyOf(null, [])).toBeNull();
+  });
+
+  it("is asked before money is saved", () => {
+    expect(paymentFrom("100", "10", null)).toBeNull();
+    expect(paymentFrom("100", "10", "EUR")).toEqual({ billed: 10_000, commission: 1_000, currency: "EUR" });
+    const deposit = { ...EMPTY_DRAFT, duration: "60", step: "30", buffer: "0", notice: "60", horizon: "30", explore: "10", window: "90", maturity: "14", prior: "3", routingCurrency: "EUR" as const };
+    expect(bodyOf({ ...deposit, deposit: { amount: "20", currency: null } })).toBeNull();
+    expect(bodyOf({ ...deposit, deposit: { amount: "20", currency: "EUR" } })?.settings.prepay).toEqual({ amount_cents: 2_000, currency: "EUR" });
   });
 });

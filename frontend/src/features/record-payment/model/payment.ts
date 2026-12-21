@@ -8,9 +8,9 @@ export function takesPayment(stage: Stage): boolean {
 }
 
 /** The form's text → the payment the API takes, or null while it would be refused (`0 ≤ commission ≤ billed`). */
-export function paymentFrom(billed: string, commission: string, currency: Currency): Payment | null {
+export function paymentFrom(billed: string, commission: string, currency: Currency | null): Payment | null {
   const b = parseMoney(billed);
   const c = parseMoney(commission);
-  if (b === null || c === null || c > b) return null;
+  if (b === null || c === null || c > b || currency === null) return null;
   return { billed: b, commission: c, currency };
 }

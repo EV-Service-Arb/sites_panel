@@ -2,21 +2,24 @@ import { Button, Field, FieldLabel, Input } from "@evinvest/uikit";
 import { useId, useState } from "react";
 
 import type { StageMove } from "@/entities/lead";
-import { DEFAULT_CURRENCY } from "@/shared/config/money";
+import { useBrandCurrency } from "@/entities/pricing";
+import type { Currency } from "@/shared/api/schema";
 import { useT } from "@/shared/i18n";
-import { CurrencyField } from "@/shared/ui/currency-field";
+import { SaidCurrencyField } from "@/shared/ui/currency-field";
 import { parseMoney } from "@/shared/lib/format";
 import { useButtonSize, useControlSize } from "@/shared/ui/touch";
 
 /** A quote with an optional amount: both amount and currency, or neither. */
-export function QuoteForm({ busy, onSubmit, onCancel }: { busy: boolean; onSubmit: (m: StageMove) => void; onCancel: () => void }) {
+export function QuoteForm({ brand, busy, onSubmit, onCancel }: { brand: string; busy: boolean; onSubmit: (m: StageMove) => void; onCancel: () => void }) {
   const t = useT();
   const id = useId();
   const [amount, setAmount] = useState("");
-  const [currency, setCurrency] = useState(DEFAULT_CURRENCY);
+  const said = useBrandCurrency(brand);
+  const [picked, setPicked] = useState<Currency | null>(null);
+  const currency = said === undefined ? null : (said ?? picked);
   const size = useControlSize();
   const minor = amount.trim() === "" ? null : parseMoney(amount);
-  const invalid = amount.trim() !== "" && minor === null;
+  const invalid = amount.trim() !== "" && (minor === null || currency === null);
 
   return (
     <form
@@ -24,7 +27,7 @@ export function QuoteForm({ busy, onSubmit, onCancel }: { busy: boolean; onSubmi
       onSubmit={(e) => {
         e.preventDefault();
         if (invalid) return;
-        onSubmit(minor === null ? { stage: "quoted" } : { stage: "quoted", amount: minor, currency });
+        onSubmit(minor === null || currency === null ? { stage: "quoted" } : { stage: "quoted", amount: minor, currency });
       }}
     >
       <div className="flex gap-2">
@@ -32,7 +35,7 @@ export function QuoteForm({ busy, onSubmit, onCancel }: { busy: boolean; onSubmi
           <FieldLabel htmlFor={`${id}-amount`}>{t("move.amount")}</FieldLabel>
           <Input id={`${id}-amount`} size={size} inputMode="decimal" value={amount} aria-invalid={invalid} onChange={(e) => setAmount(e.target.value)} />
         </Field>
-        <CurrencyField className="w-28" label={t("move.currency")} value={currency} onChange={setCurrency} />
+        <SaidCurrencyField className="w-28" label={t("move.currency")} said={said} value={picked} onChange={setPicked} />
       </div>
       <FormButtons busy={busy || invalid} onCancel={onCancel} />
     </form>

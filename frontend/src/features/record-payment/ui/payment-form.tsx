@@ -2,10 +2,11 @@ import { Button, Field, FieldError, FieldLabel, Input, toast } from "@evinvest/u
 import { useId, useState } from "react";
 
 import { type Lead, refOf } from "@/entities/lead";
+import { useBrandCurrency } from "@/entities/pricing";
 import { api } from "@/shared/api";
-import { DEFAULT_CURRENCY } from "@/shared/config/money";
+import type { Currency } from "@/shared/api/schema";
 import { useT } from "@/shared/i18n";
-import { CurrencyField } from "@/shared/ui/currency-field";
+import { SaidCurrencyField } from "@/shared/ui/currency-field";
 import { notifyFailure } from "@/shared/ui/notify";
 import { useButtonSize, useControlSize } from "@/shared/ui/touch";
 
@@ -18,7 +19,9 @@ export function PaymentForm({ lead, onSaved }: { lead: Lead; onSaved: () => void
   const id = useId();
   const [billed, setBilled] = useState("");
   const [commission, setCommission] = useState("");
-  const [currency, setCurrency] = useState(DEFAULT_CURRENCY);
+  const said = useBrandCurrency(refOf(lead).brand);
+  const [picked, setPicked] = useState<Currency | null>(null);
+  const currency = said === undefined ? null : (said ?? picked);
   const [busy, setBusy] = useState(false);
   const size = useControlSize();
   const payment = paymentFrom(billed, commission, currency);
@@ -54,7 +57,7 @@ export function PaymentForm({ lead, onSaved }: { lead: Lead; onSaved: () => void
           <FieldLabel htmlFor={`${id}-commission`}>{t("payment.commission")}</FieldLabel>
           <Input id={`${id}-commission`} size={size} inputMode="decimal" aria-invalid={touched && !payment} value={commission} onChange={(e) => setCommission(e.target.value)} />
         </Field>
-        <CurrencyField className="col-span-2 md:col-span-1" label={t("payment.currency")} value={currency} onChange={setCurrency} />
+        <SaidCurrencyField className="col-span-2 md:col-span-1" label={t("payment.currency")} said={said} value={picked} onChange={setPicked} />
       </div>
       {touched && !payment && <FieldError>{t("payment.invalid")}</FieldError>}
       <Button type="submit" size={button()} className="self-start" disabled={busy || !payment}>

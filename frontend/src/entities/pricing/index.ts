@@ -7,3 +7,4 @@ export { pricingStamp } from "./lib/stamp";
 export type { PricingStamp } from "./lib/stamp";
 export { ModelSummary } from "./ui/model-summary";
 export { PricingStatus } from "./ui/pricing-status";
+export { brandCurrencyOf, useBrandCurrency } from "./model/brand-currency";

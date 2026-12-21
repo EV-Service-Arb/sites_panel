@@ -1,5 +1,6 @@
 import type { Calendar, CalendarSettings, CalendarWorker } from "@/entities/calendar";
-import { type Currency, currencyValues } from "@/shared/api/schema";
+import type { Currency } from "@/shared/api/schema";
+import { currencyOf } from "@/shared/config/money";
 import { parseMoney } from "@/shared/lib/format";
 
 /** A calendar as typed: numbers stay text until they parse; every field is said, none has a default. */
@@ -13,7 +14,8 @@ export interface CalendarDraft {
   buffer: string;
   notice: string;
   horizon: string;
-  deposit: { amount: string; currency: Currency } | null;
+  /** Its currency null until the brand, the calendar or the operator says one. */
+  deposit: { amount: string; currency: Currency | null } | null;
   /** Routing: the random share in percent, the record's window and maturity in days, the prior's weight in assignments. */
   explore: string;
   window: string;
@@ -23,11 +25,6 @@ export interface CalendarDraft {
   routingCurrency: Currency | null;
 }
 
-export function currencyOf(code: string): Currency {
-  const c = currencyValues.find((x) => x === code);
-  if (c === undefined) throw new Error(`${code} is none of the panel's currencies`);
-  return c;
-}
 
 export function draftOf(c: Calendar): CalendarDraft {
   const s = c.settings;
@@ -108,7 +105,7 @@ export function bodyOf(d: CalendarDraft): { name: string; time_zone: string; pla
   const [explore, window, maturity, prior] = [percentBp(d.explore), whole(d.window), whole(d.maturity), whole(d.prior)];
   if (explore == null || window == null || maturity == null || prior == null) return null;
   const cents = d.deposit === null ? null : parseMoney(d.deposit.amount);
-  if ((d.deposit !== null && cents === null) || d.routingCurrency === null) return null;
+  if ((d.deposit !== null && (cents === null || d.deposit.currency === null)) || d.routingCurrency === null) return null;
   return {
     name: d.name,
     time_zone: d.time_zone,
@@ -119,7 +116,7 @@ export function bodyOf(d: CalendarDraft): { name: string; time_zone: string; pla
       buffer_minutes: buffer,
       notice_minutes: notice,
       horizon_days: horizon,
-      prepay: d.deposit === null || cents === null ? null : { amount_cents: cents, currency: d.deposit.currency },
+      prepay: d.deposit === null || cents === null || d.deposit.currency === null ? null : { amount_cents: cents, currency: d.deposit.currency },
       routing: { explore_bp: explore, window_days: window, maturity_days: maturity, prior_assignments: prior, currency: d.routingCurrency },
     },
   };

@@ -1,4 +1,8 @@
-import type { Currency } from "@/shared/api/schema";
+import { type Currency, currencyValues } from "@/shared/api/schema";
 
-/** Currencies the panel offers when money is typed in; the vertical bills in euros today. */
-export const DEFAULT_CURRENCY: Currency = "EUR";
+/** A currency code the API answered, as one of the panel's. */
+export function currencyOf(code: string): Currency {
+  const c = currencyValues.find((x) => x === code);
+  if (c === undefined) throw new Error(`${code} is none of the panel's currencies`);
+  return c;
+}

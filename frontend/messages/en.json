@@ -93,6 +93,8 @@
   "move.completed": "Job done",
   "move.saved": "Saved",
   "move.amount": "Amount, optional",
+  "money.currency.said": "as the brand or the calendar says",
+  "money.currency.required": "nothing says one yet: choose it",
   "move.currency": "Currency",
   "move.reason": "Reason",
   "move.note": "Note, optional",
