@@ -713,8 +713,8 @@ before the list arrives, or without a passkey) it offers the popup on evinvest.l
 Either result is a hint: the row is read again from banking, and the confirmation's `invoices`
 frame turns it paid. `wallet.js` is pinned (`WALLET_SCRIPT_INTEGRITY`, SRI on the script the
 loader injects): banking's registry carries no integrity, so a banking release that changes
-`wallet.js` needs a panel release with its new `mfe:pins` hash, or the wallet and Pay read
-"unavailable". The front end loads no Sentry Replay or PostHog; adding either must keep
+`wallet.js` needs its new `mfe:pins` hash here, or Pay reads "unavailable"; `.github/workflows/wallet-pin.yml`
+(the same file as the conductor's, whose page these elements run in) repins it hourly. The front end loads no Sentry Replay or PostHog; adding either must keep
 `/api/auth/stepup/*` and `/cabinet/api/wallet/intents*` out of their network-payload capture
 (the step-up proof and the CSRF token ride there).
 
