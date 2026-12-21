@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { addDays, mondayOf, wallOf } from "@/entities/calendar";
 import { gaps, offOn, placeDay } from "@/views/calendar/model/board";
+import { EMPTY_DRAFT, NO_ROUTING, bodyOf, memberRoutingOf, routingCurrencyOf, routingDraftOf } from "@/views/calendar/model/draft";
 
 describe("a calendar's wall clock", () => {
   it("reads instants on the calendar's zone, across the autumn change", () => {
@@ -39,5 +40,29 @@ describe("a day's appointments", () => {
       [600, 0, 1],
       [720, 0, 1],
     ]);
+  });
+});
+
+describe("a calendar's routing, as the editor says it", () => {
+  it("leaves a member's coverage and priority unsaid until the operator says both", () => {
+    expect(memberRoutingOf(NO_ROUTING)).toBeNull();
+    expect(memberRoutingOf({ coverage: "all", codes: "", priority: "" })).toBeNull();
+    expect(memberRoutingOf({ coverage: null, codes: "", priority: "100" })).toBeNull();
+    expect(memberRoutingOf({ coverage: "all", codes: "", priority: "100" })).toEqual({ coverage: "all", priority_bp: 10_000 });
+    expect(memberRoutingOf({ coverage: "codes", codes: "63000, 63130\n63400", priority: "150.5" })).toEqual({ coverage: ["63000", "63130", "63400"], priority_bp: 15_050 });
+    expect(memberRoutingOf({ coverage: "codes", codes: "", priority: "100" })).toBeNull();
+    expect(memberRoutingOf({ coverage: "codes", codes: "6300", priority: "100" })).toBeNull();
+    expect(memberRoutingOf({ coverage: "all", codes: "", priority: "1000.01" })).toBeNull();
+    expect(routingDraftOf({ coverage: ["63000", "63130"], priority_bp: 5_000 })).toEqual({ coverage: "codes", codes: "63000 63130", priority: "50" });
+  });
+
+  it("takes a new calendar's currency from what the brand says, and asks it only when nothing does", () => {
+    expect(routingCurrencyOf("EUR", { amount: "20", currency: "GBP" })).toBe("EUR");
+    expect(routingCurrencyOf(null, { amount: "20", currency: "GBP" })).toBe("GBP");
+    expect(routingCurrencyOf(null, null)).toBeNull();
+    const d = { ...EMPTY_DRAFT, name: "Royat", time_zone: "Europe/Paris", duration: "60", step: "30", buffer: "0", notice: "60", horizon: "14", explore: "10", window: "90", maturity: "14", prior: "5" };
+    expect(EMPTY_DRAFT.routingCurrency).toBeNull();
+    expect(bodyOf(d)).toBeNull();
+    expect(bodyOf({ ...d, routingCurrency: "EUR" })?.settings.routing.currency).toBe("EUR");
   });
 });

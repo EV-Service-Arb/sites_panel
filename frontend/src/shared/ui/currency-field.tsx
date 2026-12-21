@@ -5,8 +5,8 @@ import { type Currency, currencyValues } from "@/shared/api/schema";
 
 import { useControlSize } from "./touch";
 
-/** The currency beside an amount: one of the currencies the panel bills in. */
-export function CurrencyField({ label, value, onChange, className }: { label: string; value: Currency; onChange: (currency: Currency) => void; className?: string }) {
+/** The currency beside an amount: one of the currencies the panel bills in; `null` while none is chosen. */
+export function CurrencyField({ label, value, onChange, className }: { label: string; value: Currency | null; onChange: (currency: Currency) => void; className?: string }) {
   const id = useId();
   const size = useControlSize();
   const pick = (v: string) => {
@@ -17,7 +17,7 @@ export function CurrencyField({ label, value, onChange, className }: { label: st
   return (
     <Field className={cn("flex flex-col gap-1", className)}>
       <FieldLabel htmlFor={id}>{label}</FieldLabel>
-      <Select value={value} onValueChange={pick}>
+      <Select value={value ?? ""} onValueChange={pick}>
         <SelectTrigger id={id} size={size} className="w-full">
           <SelectValue />
         </SelectTrigger>

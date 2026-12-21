@@ -1,4 +1,4 @@
-import type { Calendar, CalendarSettings } from "@/entities/calendar";
+import type { Calendar, CalendarSettings, CalendarWorker } from "@/entities/calendar";
 import { type Currency, currencyValues } from "@/shared/api/schema";
 import { parseMoney } from "@/shared/lib/format";
 
@@ -19,7 +19,8 @@ export interface CalendarDraft {
   window: string;
   maturity: string;
   prior: string;
-  routingCurrency: Currency;
+  /** Null until the brand's pricing or the deposit says it, or the operator does. */
+  routingCurrency: Currency | null;
 }
 
 export function currencyOf(code: string): Currency {
@@ -49,7 +50,7 @@ export function draftOf(c: Calendar): CalendarDraft {
   };
 }
 
-export const EMPTY_DRAFT = (currency: Currency): CalendarDraft => ({
+export const EMPTY_DRAFT: CalendarDraft = {
   brand: "",
   name: "",
   time_zone: "",
@@ -64,8 +65,37 @@ export const EMPTY_DRAFT = (currency: Currency): CalendarDraft => ({
   window: "",
   maturity: "",
   prior: "",
-  routingCurrency: currency,
+  routingCurrency: null,
+};
+
+/** A new calendar's routing currency: the brand's pricing's, else the deposit's; null when neither says one. */
+export const routingCurrencyOf = (pricing: Currency | null, deposit: CalendarDraft["deposit"]): Currency | null => pricing ?? deposit?.currency ?? null;
+
+type MemberRouting = Pick<CalendarWorker, "coverage" | "priority_bp">;
+
+/** A member's coverage and priority as typed: `coverage` null until chosen, `codes` the postal codes, `priority` in percent. */
+export interface RoutingDraft {
+  coverage: "all" | "codes" | null;
+  codes: string;
+  priority: string;
+}
+
+export const NO_ROUTING: RoutingDraft = { coverage: null, codes: "", priority: "" };
+
+export const routingDraftOf = (m: MemberRouting): RoutingDraft => ({
+  coverage: m.coverage === "all" ? "all" : "codes",
+  codes: m.coverage === "all" ? "" : m.coverage.join(" "),
+  priority: String(m.priority_bp / 100),
 });
+
+/** The member's routing, or null until both are said and parse. */
+export function memberRoutingOf(d: RoutingDraft): MemberRouting | null {
+  const priority = percentBp(d.priority);
+  if (priority === null || priority > 100_000 || d.coverage === null) return null;
+  if (d.coverage === "all") return { coverage: "all", priority_bp: priority };
+  const codes = d.codes.split(/[\s,;]+/).filter((c) => c !== "");
+  return codes.length > 0 && codes.every((c) => /^\d{5}$/.test(c)) ? { coverage: codes, priority_bp: priority } : null;
+}
 
 const whole = (s: string) => (/^\d+$/.test(s.trim()) ? Number(s.trim()) : null);
 const percentBp = (s: string) => (/^\d+(\.\d{1,2})?$/.test(s.trim()) ? Math.round(Number(s.trim()) * 100) : null);
@@ -78,7 +108,7 @@ export function bodyOf(d: CalendarDraft): { name: string; time_zone: string; pla
   const [explore, window, maturity, prior] = [percentBp(d.explore), whole(d.window), whole(d.maturity), whole(d.prior)];
   if (explore == null || window == null || maturity == null || prior == null) return null;
   const cents = d.deposit === null ? null : parseMoney(d.deposit.amount);
-  if (d.deposit !== null && cents === null) return null;
+  if ((d.deposit !== null && cents === null) || d.routingCurrency === null) return null;
   return {
     name: d.name,
     time_zone: d.time_zone,

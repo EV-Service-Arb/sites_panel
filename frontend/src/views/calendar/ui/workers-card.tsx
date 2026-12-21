@@ -13,6 +13,8 @@ import { useNow } from "@/shared/lib/use-now";
 import { DayPicker } from "@/shared/ui/day-picker";
 import { notifyFailure } from "@/shared/ui/notify";
 
+import { NO_ROUTING, type RoutingDraft, memberRoutingOf, routingDraftOf } from "../model/draft";
+
 type Member = Omit<CalendarWorker, "worker_id" | "name" | "updated_at">;
 
 /** Who works the calendar (Figma 18d): each one's week at a glance, time off, standing; one opened to edit. */
@@ -121,6 +123,8 @@ function WorkerEditor({ calendar, worker, onSave, onClose }: { calendar: Calenda
   const tz = calendar.time_zone;
   const [rows, setRows] = useState<HoursDraftRow[]>(() => hoursDraftOf(worker.hours));
   const [off, setOff] = useState<TimeOff[]>(worker.time_off);
+  const [routing, setRouting] = useState(() => routingDraftOf(worker));
+  const said = memberRoutingOf(routing);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [busy, setBusy] = useState(false);
@@ -134,9 +138,10 @@ function WorkerEditor({ calendar, worker, onSave, onClose }: { calendar: Calenda
     setTo("");
   };
   const save = async () => {
+    if (said === null) return;
     setBusy(true);
     const hours = rows.map((r) => ({ days: DAYS.filter((d) => r.days.includes(d)), opens: r.opens, closes: r.closes }));
-    const ok = await onSave({ hours, time_off: off, active: worker.active, coverage: worker.coverage, priority_bp: worker.priority_bp });
+    const ok = await onSave({ hours, time_off: off, active: worker.active, ...said });
     setBusy(false);
     if (ok) onClose();
   };
@@ -182,8 +187,9 @@ function WorkerEditor({ calendar, worker, onSave, onClose }: { calendar: Calenda
           </Button>
         </div>
       </section>
+      <RoutingFields value={routing} onChange={setRouting} />
       <div className="flex gap-2">
-        <Button disabled={busy || !hoursValid(rows)} onClick={() => void save()}>
+        <Button disabled={busy || !hoursValid(rows) || said === null} onClick={() => void save()}>
           {t("cal.workers.save")}
         </Button>
         <Button variant="ghost" onClick={onClose}>
@@ -204,8 +210,11 @@ function AddWorker({ calendar, workers, onClose, onAdded }: { calendar: Calendar
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [busy, setBusy] = useState(false);
+  const [routing, setRouting] = useState<RoutingDraft>(NO_ROUTING);
+  const said = memberRoutingOf(routing);
   const join = async (worker: number) => {
-    const { error } = await api().PUT("/calendars/{id}/workers/{worker}", { params: { path: { id: calendar.id, worker } }, body: { hours: [], time_off: [], active: true, coverage: "all", priority_bp: 10_000, expected_updated_at: null } });
+    if (said === null) throw new Error("the add button waits for the routing");
+    const { error } = await api().PUT("/calendars/{id}/workers/{worker}", { params: { path: { id: calendar.id, worker } }, body: { hours: [], time_off: [], active: true, ...said, expected_updated_at: null } });
     if (error) return notifyFailure(error, t);
     toast.positive(t("cal.workers.added"));
     onAdded();
@@ -267,8 +276,9 @@ function AddWorker({ calendar, workers, onClose, onAdded }: { calendar: Calendar
               </Field>
             </>
           )}
+          <RoutingFields value={routing} onChange={setRouting} />
           <div className="flex gap-2">
-            <Button type="submit" disabled={busy || (existing === "" && (name.trim() === "" || email.trim() === ""))}>
+            <Button type="submit" disabled={busy || said === null || (existing === "" && (name.trim() === "" || email.trim() === ""))}>
               {t("cal.workers.add")}
             </Button>
             <Button type="button" variant="ghost" onClick={onClose}>
@@ -278,5 +288,42 @@ function AddWorker({ calendar, workers, onClose, onAdded }: { calendar: Calendar
         </form>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** Where the member works and how much they are preferred: neither said for them, both asked. */
+function RoutingFields({ value, onChange }: { value: RoutingDraft; onChange: (r: RoutingDraft) => void }) {
+  const t = useT();
+  const id = useId();
+  return (
+    <section className="flex flex-col gap-2">
+      <h3 className="text-sm font-medium text-ink">{t("cal.workers.routing")}</h3>
+      <Field className="flex flex-col gap-1">
+        <FieldLabel htmlFor={`${id}-coverage`}>{t("cal.workers.coverage")}</FieldLabel>
+        <Select value={value.coverage ?? ""} onValueChange={(v) => onChange({ ...value, coverage: v === "all" ? "all" : "codes" })}>
+          <SelectTrigger id={`${id}-coverage`} className="w-full">
+            <SelectValue placeholder={t("cal.workers.coverage.pick")} />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">{t("cal.workers.coverage.all")}</SelectItem>
+            <SelectItem value="codes">{t("cal.workers.coverage.codes")}</SelectItem>
+          </SelectContent>
+        </Select>
+      </Field>
+      {value.coverage === "codes" && (
+        <Field className="flex flex-col gap-1">
+          <FieldLabel htmlFor={`${id}-codes`}>{t("cal.workers.codes")}</FieldLabel>
+          <Input id={`${id}-codes`} className="font-mono" placeholder="63000 63130" value={value.codes} onChange={(e) => onChange({ ...value, codes: e.target.value })} />
+        </Field>
+      )}
+      <Field className="flex flex-col gap-1">
+        <FieldLabel htmlFor={`${id}-priority`}>{t("cal.workers.priority")}</FieldLabel>
+        <span className="flex items-center gap-1.5">
+          <Input id={`${id}-priority`} className="w-20 text-right tabular-nums" inputMode="decimal" value={value.priority} onChange={(e) => onChange({ ...value, priority: e.target.value })} />
+          <span className="text-sm text-ink-soft">%</span>
+        </span>
+        <span className="text-xs text-ink-soft">{t("cal.workers.priority.hint")}</span>
+      </Field>
+    </section>
   );
 }

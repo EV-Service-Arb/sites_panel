@@ -1,10 +1,11 @@
 import { Button, ConfirmDialog, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, Input, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Switch, toast } from "@evinvest/uikit";
 import { ArrowLeft, MapPin, Plus, X } from "lucide-react";
-import { type ReactNode, useId, useState } from "react";
+import { type ReactNode, useEffect, useId, useState } from "react";
 
 import type { Calendar } from "@/entities/calendar";
 import { brandsOf, usePlaces } from "@/entities/place";
 import { api } from "@/shared/api";
+import type { Currency } from "@/shared/api/schema";
 import { useT } from "@/shared/i18n";
 import { openView } from "@/shared/lib/router";
 import { DEFAULT_CURRENCY } from "@/shared/config/money";
@@ -12,7 +13,7 @@ import { CurrencyField } from "@/shared/ui/currency-field";
 import { notifyFailure } from "@/shared/ui/notify";
 import { ScreenFrame } from "@/shared/ui/screen-frame";
 
-import { type CalendarDraft, EMPTY_DRAFT, bodyOf, draftOf } from "../model/draft";
+import { type CalendarDraft, EMPTY_DRAFT, bodyOf, currencyOf, draftOf, routingCurrencyOf } from "../model/draft";
 import { WorkersCard } from "./workers-card";
 
 const ZONES = Intl.supportedValuesOf("timeZone");
@@ -75,9 +76,26 @@ export function CalendarSettings({ calendar, calendars, jobs, onClose }: { calen
 /** A new calendar: every field said, then created at once. */
 export function NewCalendar({ calendars, onClose }: { calendars: Calendar[]; onClose: (id: number | null) => void }) {
   const t = useT();
-  const [draft, setDraft] = useState<CalendarDraft>(EMPTY_DRAFT(DEFAULT_CURRENCY));
+  const [draft, setDraft] = useState<CalendarDraft>(EMPTY_DRAFT);
   const [busy, setBusy] = useState(false);
-  const body = bodyOf(draft);
+  const [pricing, setPricing] = useState<{ brand: string; currency: Currency | null } | null>(null);
+  useEffect(() => {
+    if (draft.brand === "") return;
+    let current = true;
+    void api()
+      .GET("/pricing/{brand}", { params: { path: { brand: draft.brand } } })
+      .then(({ data, error }) => {
+        if (!current) return;
+        if (error) return notifyFailure(error, t);
+        setPricing({ brand: data.brand_id, currency: data.model === null ? null : currencyOf(data.model.currency) });
+      });
+    return () => {
+      current = false;
+    };
+  }, [draft.brand, t]);
+  // undefined while the brand's pricing is not read yet
+  const brandCurrency = pricing !== null && pricing.brand === draft.brand ? pricing.currency : undefined;
+  const body = brandCurrency === undefined ? null : bodyOf({ ...draft, routingCurrency: routingCurrencyOf(brandCurrency, draft.deposit) ?? draft.routingCurrency });
   const create = async () => {
     if (body === null) return;
     setBusy(true);
@@ -98,7 +116,7 @@ export function NewCalendar({ calendars, onClose }: { calendars: Calendar[]; onC
       }
     >
       <div className="flex max-w-xl flex-col gap-4 rounded-lg border border-border p-4">
-        <CalendarFields initial={draft} calendars={calendars} onCommit={setDraft} brandOpen />
+        <CalendarFields initial={draft} calendars={calendars} onCommit={setDraft} brandOpen brandCurrency={brandCurrency} />
         <Button className="self-start" disabled={busy || body === null || draft.brand === "" || draft.name.trim() === "" || draft.time_zone === ""} onClick={() => void create()}>
           {t("cal.create")}
         </Button>
@@ -108,7 +126,20 @@ export function NewCalendar({ calendars, onClose }: { calendars: Calendar[]; onC
 }
 
 /** The calendar's own fields; `onCommit` hears each one as it is left (a text) or set (a choice). */
-function CalendarFields({ initial, calendars, onCommit, brandOpen = false }: { initial: CalendarDraft; calendars: Calendar[]; onCommit: (d: CalendarDraft) => void; brandOpen?: boolean }) {
+function CalendarFields({
+  initial,
+  calendars,
+  onCommit,
+  brandOpen = false,
+  brandCurrency,
+}: {
+  initial: CalendarDraft;
+  calendars: Calendar[];
+  onCommit: (d: CalendarDraft) => void;
+  brandOpen?: boolean;
+  /** A new calendar's brand's pricing currency: null for none, undefined while unread. */
+  brandCurrency?: Currency | null | undefined;
+}) {
   const t = useT();
   const id = useId();
   const places = usePlaces();
@@ -235,9 +266,23 @@ function CalendarFields({ initial, calendars, onCommit, brandOpen = false }: { i
       <Row label={t("cal.field.prior")} hint={t("cal.field.prior.hint")} htmlFor={`${id}-prior`}>
         {number("prior", "")}
       </Row>
-      <Row label={t("cal.field.routingCurrency")} hint={t("cal.field.routingCurrency.hint")} htmlFor={`${id}-routing-currency`}>
-        <CurrencyField label={t("cal.field.routingCurrency")} value={d.routingCurrency} onChange={(routingCurrency) => commit({ routingCurrency })} className="w-24" />
-      </Row>
+      {(() => {
+        const derived = brandOpen && brandCurrency !== undefined ? routingCurrencyOf(brandCurrency, d.deposit) : null;
+        const hint = derived !== null ? t(brandCurrency === null ? "cal.field.routingCurrency.fromDeposit" : "cal.field.routingCurrency.fromPricing") : brandOpen ? t("cal.field.routingCurrency.required") : t("cal.field.routingCurrency.hint");
+        return (
+          <Row label={t("cal.field.routingCurrency")} hint={hint} htmlFor={`${id}-routing-currency`}>
+            {brandOpen && brandCurrency === undefined ? (
+              <span className="text-sm text-ink-soft">—</span>
+            ) : derived !== null ? (
+              <span id={`${id}-routing-currency`} className="font-mono text-sm text-ink">
+                {derived}
+              </span>
+            ) : (
+              <CurrencyField label={t("cal.field.routingCurrency")} value={d.routingCurrency} onChange={(routingCurrency) => commit({ routingCurrency })} className="w-24" />
+            )}
+          </Row>
+        );
+      })()}
     </div>
   );
 }
