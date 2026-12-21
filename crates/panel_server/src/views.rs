@@ -13,7 +13,7 @@ use crate::api::LeadsQuery;
 
 #[derive(Clone, Debug, PartialEq, Views)]
 pub(crate) enum View {
-	/// Where the base leads: the leads for who works them, else the funnel.
+	/// Where the base leads: the leads for who works them, else the funnel, else one's own jobs.
 	#[view("/")]
 	Start,
 	/// The leads, filtered, and one of them open.

@@ -80,6 +80,8 @@ pub struct Notification {
 	pub step: Option<u8>,
 	/// The earlier notes' events it makes moot.
 	pub settles: Vec<Uuid>,
+	/// A `job`'s worker: their sub.
+	pub person: Option<Uuid>,
 	/// The brand it is about.
 	pub brand: Option<String>,
 	/// The lead it is about, `(brand, lead)`.
@@ -185,7 +187,7 @@ impl Panel {
 				Some(_) => Some(Tier::Info),
 				None => self.lead_pii(c)?.as_ref().and_then(urgency),
 			};
-			appended += self.append(&mut conn, Claim::Once(c.event_id), lead, c.entered_by, note, tier, &[], now, locale).await?;
+			appended += self.append(&mut conn, Claim::Once(c.event_id), lead, c.entered_by, note, tier, &[], None, now, locale).await?;
 		}
 		for (c, step) in &waiting {
 			let waiting = c.created_at.map_or(CONTACT_SLA, |at| now.duration_since(at));
@@ -196,7 +198,7 @@ impl Panel {
 				})
 			};
 			let lead = Some((c.brand_id.as_str(), Some(c.lead_id.as_str())));
-			appended += self.append(&mut conn, Claim::Step(c.event_id, *step), lead, None, note, None, &[], now, locale).await?;
+			appended += self.append(&mut conn, Claim::Step(c.event_id, *step), lead, None, note, None, &[], None, now, locale).await?;
 		}
 		for (c, contacted) in db::taken_leads(&mut conn, now - TAKEN_WINDOW, BATCH).await? {
 			let waited = contacted.zip(c.created_at).map(|(to, from)| to.duration_since(from));
@@ -208,7 +210,7 @@ impl Panel {
 			};
 			let lead = Some((c.brand_id.as_str(), Some(c.lead_id.as_str())));
 			let settles: Vec<Uuid> = std::iter::once(c.event_id).chain((1..=LEAD_STEPS.len() as u8).map(|step| step_event(c.event_id, step))).collect();
-			appended += self.append(&mut conn, Claim::Taken(c.event_id), lead, None, note, None, &settles, now, locale).await?;
+			appended += self.append(&mut conn, Claim::Taken(c.event_id), lead, None, note, None, &settles, None, now, locale).await?;
 		}
 		for p in payments {
 			let lead = Some((p.brand_id.as_str(), Some(p.lead_id.as_str())));
@@ -219,7 +221,7 @@ impl Panel {
 				commission: p.commission,
 				currency: p.currency,
 			};
-			appended += self.append(&mut conn, Claim::Once(p.event_id), lead, None, |_| Ok(note.clone()), None, &[], now, locale).await?;
+			appended += self.append(&mut conn, Claim::Once(p.event_id), lead, None, |_| Ok(note.clone()), None, &[], None, now, locale).await?;
 		}
 		for t in store::bookings::to_tell(&mut conn, now - BOOKING_WINDOW, BATCH).await? {
 			let change = match (t.kind.as_str(), t.moved) {
@@ -256,7 +258,38 @@ impl Panel {
 				})
 			};
 			let lead = candidate.as_ref().map(|c| (c.brand_id.as_str(), Some(c.lead_id.as_str())));
-			appended += self.append(&mut conn, Claim::Once(t.event_id), lead, t.by, note, None, &[], now, locale).await?;
+			appended += self.append(&mut conn, Claim::Once(t.event_id), lead, t.by, note, None, &[], None, now, locale).await?;
+		}
+		for j in store::bookings::jobs_to_tell(&mut conn, now - BOOKING_WINDOW, BATCH).await? {
+			let (brand, lead) = (BrandId::parse(&j.brand_id)?, LeadId::parse(&j.lead_id)?);
+			let row = store::reads::lead(&mut conn, &brand, &lead)
+				.await?
+				.ok_or_else(|| eyre::eyre!("a job of lead {brand}/{lead}, which is not there"))?;
+			let candidate = LeadCandidate {
+				event_id: row.creation.as_ref().map_or(j.event_id, |c| c.event_id),
+				pii: row.creation.and_then(|c| c.pii),
+				brand_id: row.brand_id,
+				lead_id: row.lead_id,
+				location_id: row.location_id,
+				created_at: row.created_at,
+				entered_by: None,
+				suspect: None,
+			};
+			let change = match (j.canceled, j.moved) {
+				(true, _) => BookingChange::Canceled,
+				(false, true) => BookingChange::Moved,
+				(false, false) => BookingChange::Booked,
+			};
+			let slot = j.start_at.map(place_time);
+			let note = |pii: bool| {
+				Ok(Note::Job {
+					change,
+					lead: self.lead_note(&candidate, pii)?,
+					slot: slot.clone(),
+				})
+			};
+			let lead = Some((candidate.brand_id.as_str(), Some(candidate.lead_id.as_str())));
+			appended += self.append(&mut conn, Claim::Once(j.event_id), lead, None, note, None, &[], Some(j.worker), now, locale).await?;
 		}
 		for r in db::refunds_to_tell(&mut conn, now - BOOKING_WINDOW, BATCH).await? {
 			let (brand, lead) = (BrandId::parse(&r.brand_id)?, LeadId::parse(&r.lead_id)?);
@@ -283,7 +316,7 @@ impl Panel {
 				})
 			};
 			let lead = Some((candidate.brand_id.as_str(), Some(candidate.lead_id.as_str())));
-			appended += self.append(&mut conn, Claim::Once(r.event_id), lead, None, note, None, &[], now, locale).await?;
+			appended += self.append(&mut conn, Claim::Once(r.event_id), lead, None, note, None, &[], None, now, locale).await?;
 		}
 		for i in db::settled_invoices(&mut conn, now - INVOICE_WINDOW, BATCH).await? {
 			let note = match i.state {
@@ -294,7 +327,7 @@ impl Panel {
 					expired: state == InvoiceState::Expired,
 				},
 			};
-			appended += self.append(&mut conn, Claim::Once(i.id), None, None, |_| Ok(note.clone()), None, &[], now, locale).await?;
+			appended += self.append(&mut conn, Claim::Once(i.id), None, None, |_| Ok(note.clone()), None, &[], None, now, locale).await?;
 		}
 		Ok(appended)
 	}
@@ -319,7 +352,7 @@ impl Panel {
 			brand: brand.as_str().to_owned(),
 			error: why.to_owned(),
 		};
-		self.append(&mut conn, Claim::Once(of(0)), Some((brand.as_str(), None)), None, |_| Ok(note.clone()), None, &[], now, locale)
+		self.append(&mut conn, Claim::Once(of(0)), Some((brand.as_str(), None)), None, |_| Ok(note.clone()), None, &[], None, now, locale)
 			.await?;
 		Ok(())
 	}
@@ -336,6 +369,7 @@ impl Panel {
 		note: impl Fn(bool) -> eyre::Result<Note>,
 		tier: Option<Tier>,
 		settles: &[Uuid],
+		person: Option<Uuid>,
 		now: Timestamp,
 		locale: Locale,
 	) -> eyre::Result<usize> {
@@ -352,6 +386,7 @@ impl Panel {
 			),
 		};
 		assert_eq!(step.is_some(), rule == Rule::ContactOverdue, "a step is a waiting lead's");
+		assert_eq!(person.is_some(), rule == Rule::Job, "a job is its worker's");
 		if !claimed {
 			return Ok(0);
 		}
@@ -374,6 +409,7 @@ impl Panel {
 				buttons: without.buttons().iter().map(|b| b.as_str()).collect(),
 				step,
 				settles,
+				person,
 				skip_user,
 				texts_sealed: &sealed,
 				data_key_fp: self.key.fingerprint(),
@@ -414,6 +450,7 @@ impl Panel {
 					skip_user: n.skip_user,
 					step: n.step,
 					settles: n.settles,
+					person: n.person,
 					brand: n.brand,
 					lead: n.lead,
 					gmb: n.gmb,

@@ -25,7 +25,8 @@ const SCREENS: Record<Exclude<ViewName, "start">, ComponentType> = {
 /** Where `base` itself leads (spec §10): the queue of new leads for whoever works them, else the funnel. */
 function startOf(me: Me): ViewAt | null {
   if (mayOpen(VIEWS, "leads", me.permissions)) return { view: "leads", params: { stage: "created" } };
-  return mayOpen(VIEWS, "overview", me.permissions) ? { view: "overview", params: {} } : null;
+  if (mayOpen(VIEWS, "overview", me.permissions)) return { view: "overview", params: {} };
+  return mayOpen(VIEWS, "jobs", me.permissions) ? { view: "jobs", params: {} } : null;
 }
 
 export const PageSkeleton = () => <Skeleton className="m-6 h-64" />;

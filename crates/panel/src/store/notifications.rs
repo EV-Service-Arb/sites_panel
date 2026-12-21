@@ -289,6 +289,7 @@ pub struct NewNote<'a> {
 	pub event_id: Uuid,
 	pub step: Option<u8>,
 	pub settles: &'a [Uuid],
+	pub person: Option<Uuid>,
 	pub brand: Option<&'a str>,
 	pub lead: Option<&'a str>,
 	pub buttons: Vec<&'static str>,
@@ -300,8 +301,8 @@ pub struct NewNote<'a> {
 /// Appends a note: its `seq` is the next one, in commit order (one writer).
 pub async fn append(conn: &mut SqliteConnection, n: &NewNote<'_>, now: Timestamp) -> eyre::Result<()> {
 	sqlx::query(
-		"INSERT INTO notifications (rule, event_id, created_at, brand_id, lead_id, buttons, skip_user, texts_sealed, data_key_fp, step, settles) \
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
+		"INSERT INTO notifications (rule, event_id, created_at, brand_id, lead_id, buttons, skip_user, texts_sealed, data_key_fp, step, settles, person) \
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
 	)
 	.bind(n.rule.as_ref())
 	.bind(n.event_id)
@@ -314,6 +315,7 @@ pub async fn append(conn: &mut SqliteConnection, n: &NewNote<'_>, now: Timestamp
 	.bind(n.data_key_fp.as_slice())
 	.bind(n.step)
 	.bind(Json(n.settles))
+	.bind(n.person)
 	.execute(&mut *conn)
 	.await
 	.wrap_err("appending a note")?;
@@ -336,6 +338,7 @@ pub struct StoredNote {
 	pub data_key_fp: Vec<u8>,
 	pub step: Option<u8>,
 	pub settles: Vec<Uuid>,
+	pub person: Option<Uuid>,
 }
 
 /// The notes after `after`, oldest first, at most `limit`.
@@ -354,9 +357,10 @@ pub async fn after(conn: &mut SqliteConnection, after: i64, limit: i64) -> eyre:
 		Option<i64>,
 		Option<u8>,
 		Json<Vec<Uuid>>,
+		Option<Uuid>,
 	);
 	let rows: Vec<Row> = sqlx::query_as(
-		"SELECT n.seq, n.rule, n.event_id, n.created_at, n.brand_id, n.lead_id, n.buttons, n.skip_user, n.texts_sealed, n.data_key_fp, p.gmb_id, n.step, n.settles \
+		"SELECT n.seq, n.rule, n.event_id, n.created_at, n.brand_id, n.lead_id, n.buttons, n.skip_user, n.texts_sealed, n.data_key_fp, p.gmb_id, n.step, n.settles, n.person \
 		 FROM notifications n LEFT JOIN leads l ON l.brand_id = n.brand_id AND l.lead_id = n.lead_id \
 		 LEFT JOIN places p ON p.brand_id = l.brand_id AND p.location_id = l.location_id AND NOT p.withdrawn \
 		 WHERE n.seq > $1 ORDER BY n.seq LIMIT $2",
@@ -368,7 +372,7 @@ pub async fn after(conn: &mut SqliteConnection, after: i64, limit: i64) -> eyre:
 	.wrap_err("reading the notes")?;
 	rows.into_iter()
 		.map(
-			|(seq, rule, event_id, created_at, brand, lead, Json(buttons), skip_user, texts_sealed, data_key_fp, gmb, step, Json(settles))| {
+			|(seq, rule, event_id, created_at, brand, lead, Json(buttons), skip_user, texts_sealed, data_key_fp, gmb, step, Json(settles), person)| {
 				Ok(StoredNote {
 					seq,
 					rule,
@@ -383,6 +387,7 @@ pub async fn after(conn: &mut SqliteConnection, after: i64, limit: i64) -> eyre:
 					data_key_fp,
 					step,
 					settles,
+					person,
 				})
 			},
 		)

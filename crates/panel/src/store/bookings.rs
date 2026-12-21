@@ -318,6 +318,60 @@ pub async fn all_keys(conn: &mut SqliteConnection) -> eyre::Result<Vec<(BrandId,
 		.collect()
 }
 
+// ── the rule `job` ──────────────────────────────────────────────────────────────────────
+
+/// A slot given to a worker who signed in, moved, or canceled, not yet told them.
+#[derive(Clone, Debug)]
+pub struct JobTold {
+	pub event_id: Uuid,
+	pub brand_id: String,
+	pub lead_id: String,
+	pub start_at: Option<Timestamp>,
+	/// The worker's sub.
+	pub worker: Uuid,
+	pub canceled: bool,
+	/// An assignment to the worker who had it already: a move.
+	pub moved: bool,
+}
+
+/// Assignments to a bound worker, and cancels of a slot one held, journaled at or after `since`,
+/// not yet told them.
+pub async fn jobs_to_tell(conn: &mut SqliteConnection, since: Timestamp, limit: i64) -> eyre::Result<Vec<JobTold>> {
+	type R = (Uuid, String, String, Option<i64>, Uuid, bool, bool);
+	let rows: Vec<R> = sqlx::query_as(
+		"SELECT be.event_id, l.brand_id, l.lead_id, COALESCE(be.start_at, l.booking_start_at), w.sub, be.kind <> 'assigned', \
+		 (be.kind = 'assigned' AND EXISTS (SELECT 1 FROM booking_events p JOIN events pe ON pe.id = p.event_id \
+		   WHERE p.brand_id = be.brand_id AND p.lead_id = be.lead_id AND p.kind = 'assigned' AND p.worker_id = be.worker_id \
+		   AND (p.occurred_at, pe.received_at, pe.id) < (be.occurred_at, e.received_at, e.id))) \
+		 FROM booking_events be JOIN events e ON e.id = be.event_id \
+		 LEFT JOIN bookings bk ON bk.brand_id = be.brand_id AND bk.provider = be.provider AND bk.external_ref = be.external_ref \
+		 JOIN leads l ON l.brand_id = be.brand_id AND l.lead_id = COALESCE(bk.lead_id, be.lead_id) \
+		 JOIN workers w ON w.id = CASE be.kind WHEN 'assigned' THEN be.worker_id ELSE l.booking_worker END \
+		 WHERE e.received_at >= $1 AND e.status = 'registered' AND w.sub IS NOT NULL \
+		 AND (be.kind IN ('assigned', 'canceled') OR (be.kind = 'status_changed' AND be.status = 'canceled')) \
+		 AND NOT EXISTS (SELECT 1 FROM fanout t WHERE t.rule = 'job' AND t.event_id = be.event_id) \
+		 ORDER BY e.received_at, e.id LIMIT $2",
+	)
+	.bind(to_db(since))
+	.bind(limit)
+	.fetch_all(&mut *conn)
+	.await
+	.wrap_err("finding jobs to tell their workers")?;
+	rows.into_iter()
+		.map(|(event_id, brand_id, lead_id, start, worker, canceled, moved)| {
+			Ok(JobTold {
+				event_id,
+				brand_id,
+				lead_id,
+				start_at: start.map(from_db).transpose()?,
+				worker,
+				canceled,
+				moved,
+			})
+		})
+		.collect()
+}
+
 // ── the Telegram rule `booked` ─────────────────────────────────────────────────────────
 
 /// A booking event the rule `booked` has not told of yet.

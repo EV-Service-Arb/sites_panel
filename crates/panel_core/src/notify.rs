@@ -141,6 +141,13 @@ pub enum Note {
 		amount: i64,
 		currency: String,
 	},
+	/// A slot given to a worker, moved, or canceled, as that worker is told of it. `slot` in the
+	/// place's time.
+	Job {
+		change: BookingChange,
+		lead: LeadNote,
+		slot: Option<String>,
+	},
 	InvoicePaid {
 		amount: String,
 		memo: String,
@@ -162,6 +169,7 @@ impl Note {
 			Self::NewLead(_) | Self::SuspectLead { .. } => Rule::NewLead,
 			Self::ContactOverdue { .. } => Rule::ContactOverdue,
 			Self::LeadTaken { .. } => Rule::LeadTaken,
+			Self::Job { .. } => Rule::Job,
 			Self::PaymentReceived { .. } => Rule::PaymentReceived,
 			Self::Booking { .. } | Self::DepositRefunded { .. } => Rule::Booked,
 			Self::InvoicePaid { .. } => Rule::InvoicePaid,
@@ -175,6 +183,7 @@ impl Note {
 		match self {
 			Self::NewLead(_) | Self::SuspectLead { .. } | Self::ContactOverdue { .. } => &[Button::Take, Button::NoAnswer],
 			Self::LeadTaken { .. }
+			| Self::Job { .. }
 			| Self::PaymentReceived { .. }
 			| Self::Booking { .. }
 			| Self::DepositRefunded { .. }
@@ -298,6 +307,18 @@ impl Note {
 				};
 				out.push(&format!("{head}: {amount} {}", crate::invoice::CURRENCY));
 				out.memo(memo);
+			}
+			Self::Job { change, lead, slot } => {
+				let head = match (change, ru) {
+					(BookingChange::Booked, true) => "Новая работа",
+					(BookingChange::Booked, false) => "New job",
+					(BookingChange::Moved, true) => "Работа перенесена",
+					(BookingChange::Moved, false) => "Job moved",
+					(BookingChange::Canceled, true) => "Работа отменена",
+					(BookingChange::Canceled, false) => "Job canceled",
+				};
+				let head = slot.as_ref().map_or_else(|| head.to_owned(), |slot| format!("{head}: {slot}"));
+				lead_text(&mut out, &head, lead, locale);
 			}
 			Self::CalendarLost { brand, error } => {
 				out.push(&format!(

@@ -198,6 +198,7 @@ fn note(n: &Notification, locale: Locale) -> ApiResult<Note> {
 	let buttons = lead.iter().flat_map(|lead| n.buttons.iter().map(|b| button(*b, lead, locale))).collect();
 	let view = match n.rule {
 		Rule::InvoicePaid | Rule::InvoiceLost => Some(View::Invoices),
+		Rule::Job => Some(View::Jobs),
 		Rule::CalendarLost => {
 			let brand = n.brand.as_deref().ok_or_else(|| Refusal::from(eyre::eyre!("note {} has no brand", n.seq)))?;
 			let brand = BrandId::parse(brand).map_err(|e| eyre::eyre!("note {}'s brand {brand}: {e}", n.seq))?;
@@ -222,7 +223,7 @@ fn note(n: &Notification, locale: Locale) -> ApiResult<Note> {
 		photo: None,
 		tier: n.tier,
 		link,
-		person: None,
+		person: n.person,
 		step: n.step,
 		settles: n.settles.clone(),
 	};

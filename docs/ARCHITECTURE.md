@@ -464,7 +464,8 @@ fan-out (2 s)    new leads (their counted creation ≤ 1 h old, still `created`;
                  `sa_alerts::LEAD_STEPS` (1, 3, 10, 30 min; until 6.5 h; suspect ones not; the
                  claim climbs the steps, a late pass tells the latest alone, its event derived of
                  the creation and the step), leads told new that no longer wait (`lead_taken`,
-                 ≤ 24 h, settling the creation's and each step's event), payments (≤ 24 h), bookings made, moved or
+                 ≤ 24 h, settling the creation's and each step's event), a slot given to a signed-in
+                 worker, moved or canceled (`job`, ≤ 6 h, `person` their sub), payments (≤ 24 h), bookings made, moved or
                  canceled (≤ 6 h; "… без заявки" for one without a lead), invoices paid
                  (`paid_at`) or cancelled / expired (`settled_at`, ≤ 24 h; `invoice_paid`,
                  `invoice_lost`; event = the invoice's id), a brand's calendar lost
@@ -473,7 +474,7 @@ fan-out (2 s)    new leads (their counted creation ≤ 1 h old, still `created`;
                  one note to `notifications`
 GET /api/conductor/notifications?after=<seq>&limit=<1..500>
                  `sa_alerts::NotePage` {notes: [{seq, rule, event_id, created_at, text,
-                  text_pii | null, skip_user | null, buttons, gmbs, tier?, link?, step?, settles?}], next}: the notes
+                  text_pii | null, skip_user | null, buttons, gmbs, tier?, link?, step?, settles?, person?}], next}: the notes
                   after `after`, oldest first, each passing `Note::check` against sites' feed
 ```
 
