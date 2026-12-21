@@ -134,7 +134,7 @@
               && (under "frontend" || under "ts/sites-contract/src" || (type == "directory" && builtins.elem rel [ "ts" "ts/sites-contract" ]));
           };
           sourceRoot = "source/frontend";
-          npmDepsHash = "sha256-AD16fqXfI5eJ7sxoAGv2i5AFrR6RB30zy/nqKaf9lfM=";
+          npmDepsHash = "sha256-9vEo30FMV33cBBXa7Mo7bGPlnukYSmf4Z01F+PlPwc8=";
           installPhase = ''
             runHook preInstall
             cp -r dist "$out"

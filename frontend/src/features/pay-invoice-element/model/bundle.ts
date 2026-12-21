@@ -18,7 +18,7 @@ const POLICY = Symbol.for("sites.wallet-bundle.policy");
 
 // A host enforcing Trusted Types takes no string as `script.src`: this policy hands out the wallet bundle's one URL.
 // One per page: the name cannot be created twice, and the element bundles of a page each carry this module.
-const shared = globalThis as { trustedTypes?: { createPolicy(name: string, rules: { createScriptURL(url: string): string }): ScriptUrlPolicy }; [POLICY]?: ScriptUrlPolicy };
+const shared = globalThis as { trustedTypes?: { createPolicy(name: string, rules: { createScriptURL(url: string): string }): ScriptUrlPolicy }; [POLICY]?: ScriptUrlPolicy | undefined };
 shared[POLICY] ??= shared.trustedTypes?.createPolicy("sites-wallet-bundle", {
   createScriptURL: (url) => {
     if (url !== WALLET_SCRIPT) throw new TypeError(`sites-wallet-bundle: ${url} is not the wallet bundle`);
