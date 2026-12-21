@@ -15,6 +15,7 @@ function lead(id: string, created: string, patch: Partial<Lead> = {}): Lead {
     stage: "created",
     channel: "form",
     message_ref: null,
+    postal_code: null,
     messaged_at: null,
     messaged_channel: null,
     manual: false,

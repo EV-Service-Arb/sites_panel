@@ -12,6 +12,7 @@ export function lead(fields: Partial<Lead> = {}): Lead {
     stage: "created",
     channel: null,
     message_ref: null,
+    postal_code: null,
     messaged_at: null,
     messaged_channel: null,
     manual: false,

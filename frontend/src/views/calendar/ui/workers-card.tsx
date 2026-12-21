@@ -58,7 +58,7 @@ export function WorkersCard({ calendar, jobs }: { calendar: Calendar; jobs: Read
                 </span>
                 <WeekBars hours={w.hours} color={workerColor(calendar.workers, w.worker_id)} />
                 <TimeOffText calendar={calendar} rows={w.time_off} />
-                <Switch aria-label={t("cal.workers.active", { name: w.name })} checked={w.active} onCheckedChange={(active) => void save(w, { hours: w.hours, time_off: w.time_off, active })} />
+                <Switch aria-label={t("cal.workers.active", { name: w.name })} checked={w.active} onCheckedChange={(active) => void save(w, { hours: w.hours, time_off: w.time_off, active, coverage: w.coverage, priority_bp: w.priority_bp })} />
               </div>
               {open === w.worker_id && <WorkerEditor key={w.updated_at} calendar={calendar} worker={w} onSave={(m) => save(w, m)} onClose={() => setOpen(null)} />}
             </li>
@@ -136,7 +136,7 @@ function WorkerEditor({ calendar, worker, onSave, onClose }: { calendar: Calenda
   const save = async () => {
     setBusy(true);
     const hours = rows.map((r) => ({ days: DAYS.filter((d) => r.days.includes(d)), opens: r.opens, closes: r.closes }));
-    const ok = await onSave({ hours, time_off: off, active: worker.active });
+    const ok = await onSave({ hours, time_off: off, active: worker.active, coverage: worker.coverage, priority_bp: worker.priority_bp });
     setBusy(false);
     if (ok) onClose();
   };
@@ -205,7 +205,7 @@ function AddWorker({ calendar, workers, onClose, onAdded }: { calendar: Calendar
   const [phone, setPhone] = useState("");
   const [busy, setBusy] = useState(false);
   const join = async (worker: number) => {
-    const { error } = await api().PUT("/calendars/{id}/workers/{worker}", { params: { path: { id: calendar.id, worker } }, body: { hours: [], time_off: [], active: true, expected_updated_at: null } });
+    const { error } = await api().PUT("/calendars/{id}/workers/{worker}", { params: { path: { id: calendar.id, worker } }, body: { hours: [], time_off: [], active: true, coverage: "all", priority_bp: 10_000, expected_updated_at: null } });
     if (error) return notifyFailure(error, t);
     toast.positive(t("cal.workers.added"));
     onAdded();

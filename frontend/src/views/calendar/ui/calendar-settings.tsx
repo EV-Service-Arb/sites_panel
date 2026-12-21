@@ -75,7 +75,7 @@ export function CalendarSettings({ calendar, calendars, jobs, onClose }: { calen
 /** A new calendar: every field said, then created at once. */
 export function NewCalendar({ calendars, onClose }: { calendars: Calendar[]; onClose: (id: number | null) => void }) {
   const t = useT();
-  const [draft, setDraft] = useState<CalendarDraft>(EMPTY_DRAFT);
+  const [draft, setDraft] = useState<CalendarDraft>(EMPTY_DRAFT(DEFAULT_CURRENCY));
   const [busy, setBusy] = useState(false);
   const body = bodyOf(draft);
   const create = async () => {
@@ -121,7 +121,7 @@ function CalendarFields({ initial, calendars, onCommit, brandOpen = false }: { i
   };
   const taken = new Map(calendars.filter((c) => c.brand === d.brand).flatMap((c) => c.places.map((p) => [p, c.name] as const)));
   const addable = places.filter((p) => p.brand === d.brand && p.location !== null && !d.places.includes(p.location));
-  const number = (key: "duration" | "step" | "buffer" | "notice" | "horizon", unit: string) => (
+  const number = (key: "duration" | "step" | "buffer" | "notice" | "horizon" | "explore" | "window" | "maturity" | "prior", unit: string) => (
     <span className="flex items-center gap-1.5">
       <Input id={`${id}-${key}`} className="w-20 text-right tabular-nums" inputMode="numeric" value={d[key]} onChange={(e) => type({ [key]: e.target.value })} onBlur={() => commit()} />
       <span className="w-8 text-sm text-ink-soft">{unit}</span>
@@ -221,6 +221,22 @@ function CalendarFields({ initial, calendars, onCommit, brandOpen = false }: { i
             </>
           )}
         </span>
+      </Row>
+      <span className="text-sm text-ink">{t("cal.field.routing")}</span>
+      <Row label={t("cal.field.explore")} hint={t("cal.field.explore.hint")} htmlFor={`${id}-explore`}>
+        {number("explore", "%")}
+      </Row>
+      <Row label={t("cal.field.window")} hint={t("cal.field.window.hint")} htmlFor={`${id}-window`}>
+        {number("window", t("cal.unit.days"))}
+      </Row>
+      <Row label={t("cal.field.maturity")} hint={t("cal.field.maturity.hint")} htmlFor={`${id}-maturity`}>
+        {number("maturity", t("cal.unit.days"))}
+      </Row>
+      <Row label={t("cal.field.prior")} hint={t("cal.field.prior.hint")} htmlFor={`${id}-prior`}>
+        {number("prior", "")}
+      </Row>
+      <Row label={t("cal.field.routingCurrency")} hint={t("cal.field.routingCurrency.hint")} htmlFor={`${id}-routing-currency`}>
+        <CurrencyField label={t("cal.field.routingCurrency")} value={d.routingCurrency} onChange={(routingCurrency) => commit({ routingCurrency })} className="w-24" />
       </Row>
     </div>
   );

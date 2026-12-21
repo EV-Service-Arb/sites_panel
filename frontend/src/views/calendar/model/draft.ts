@@ -14,6 +14,12 @@ export interface CalendarDraft {
   notice: string;
   horizon: string;
   deposit: { amount: string; currency: Currency } | null;
+  /** Routing: the random share in percent, the record's window and maturity in days, the prior's weight in assignments. */
+  explore: string;
+  window: string;
+  maturity: string;
+  prior: string;
+  routingCurrency: Currency;
 }
 
 export function currencyOf(code: string): Currency {
@@ -35,18 +41,42 @@ export function draftOf(c: Calendar): CalendarDraft {
     notice: String(s.notice_minutes),
     horizon: String(s.horizon_days),
     deposit: s.prepay === null ? null : { amount: String(s.prepay.amount_cents / 100), currency: currencyOf(s.prepay.currency) },
+    explore: String(s.routing.explore_bp / 100),
+    window: String(s.routing.window_days),
+    maturity: String(s.routing.maturity_days),
+    prior: String(s.routing.prior_assignments),
+    routingCurrency: currencyOf(s.routing.currency),
   };
 }
 
-export const EMPTY_DRAFT: CalendarDraft = { brand: "", name: "", time_zone: "", places: [], duration: "", step: "", buffer: "", notice: "", horizon: "", deposit: null };
+export const EMPTY_DRAFT = (currency: Currency): CalendarDraft => ({
+  brand: "",
+  name: "",
+  time_zone: "",
+  places: [],
+  duration: "",
+  step: "",
+  buffer: "",
+  notice: "",
+  horizon: "",
+  deposit: null,
+  explore: "",
+  window: "",
+  maturity: "",
+  prior: "",
+  routingCurrency: currency,
+});
 
 const whole = (s: string) => (/^\d+$/.test(s.trim()) ? Number(s.trim()) : null);
+const percentBp = (s: string) => (/^\d+(\.\d{1,2})?$/.test(s.trim()) ? Math.round(Number(s.trim()) * 100) : null);
 
 /** The wire's calendar, or null while a number does not parse (the server judges the ranges). */
 export function bodyOf(d: CalendarDraft): { name: string; time_zone: string; places: string[]; settings: CalendarSettings } | null {
   const n = [d.duration, d.step, d.buffer, d.notice, d.horizon].map(whole);
   const [duration, step, buffer, notice, horizon] = n;
   if (duration == null || step == null || buffer == null || notice == null || horizon == null) return null;
+  const [explore, window, maturity, prior] = [percentBp(d.explore), whole(d.window), whole(d.maturity), whole(d.prior)];
+  if (explore == null || window == null || maturity == null || prior == null) return null;
   const cents = d.deposit === null ? null : parseMoney(d.deposit.amount);
   if (d.deposit !== null && cents === null) return null;
   return {
@@ -60,6 +90,7 @@ export function bodyOf(d: CalendarDraft): { name: string; time_zone: string; pla
       notice_minutes: notice,
       horizon_days: horizon,
       prepay: d.deposit === null || cents === null ? null : { amount_cents: cents, currency: d.deposit.currency },
+      routing: { explore_bp: explore, window_days: window, maturity_days: maturity, prior_assignments: prior, currency: d.routingCurrency },
     },
   };
 }

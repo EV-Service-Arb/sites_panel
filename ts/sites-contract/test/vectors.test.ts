@@ -15,6 +15,7 @@ import {
   isLeadRef,
   isOpaqueId,
   messageRefOf,
+  postalCodeOf,
   normalizePhone,
   preferredDateInWindow,
   priceOf,
@@ -98,6 +99,12 @@ describe("phone", () => {
 describe("message ref", () => {
   it.each(list("message-ref.json").map(v => [v.typed, v.ref]))("%j reads as %s", (typed, ref) => {
     expect(messageRefOf(typed)).toBe(ref);
+  });
+});
+
+describe("postal code", () => {
+  it.each(list("postal-code.json").map(v => [v.raw, v.code]))("%j reads as %s", (raw, code) => {
+    expect(postalCodeOf(raw)).toBe(code);
   });
 });
 
