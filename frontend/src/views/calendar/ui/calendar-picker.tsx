@@ -1,4 +1,4 @@
-import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@evinvest/uikit";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@evinvest/uikit";
 import { CalendarDays, Check, ChevronDown, Plus } from "lucide-react";
 
 import type { Calendar } from "@/entities/calendar";
@@ -14,12 +14,10 @@ export function CalendarPicker({ calendar, calendars, onPick, onCreate }: { cale
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="outline" size="sm">
-          <CalendarDays aria-hidden />
+        <button type="button" className="flex items-center gap-1.5 self-start rounded-sm text-xl font-semibold text-ink hover:text-ink-mid">
           {calendar.name}
-          <span className="font-mono text-xs text-ink-soft">{t("cal.places.count", { n: calendar.places.length })}</span>
-          <ChevronDown aria-hidden />
-        </Button>
+          <ChevronDown aria-hidden className="size-4 text-ink-soft" />
+        </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-80">
         <DropdownMenuLabel className="font-mono text-xs uppercase">{t("cal.picker.title", { n: calendars.length })}</DropdownMenuLabel>

@@ -22,12 +22,9 @@
   --grid-place-field: 7rem 1fr;
   /* Pricing: the editor, and beside it the preview, JSON and history column. */
   --grid-pricing: minmax(0, 1fr) 24rem;
-  /* An appointment's history: when, then what. */
-  --grid-calendar-event: 10rem 1fr;
   /* A calendar's settings: its own fields, then its workers. */
   --grid-calendar-settings: 26rem minmax(0, 1fr);
   /* A worker's row: name, email, the week's bars, time off, active. */
-  --grid-free-week: 3.5rem minmax(0, 1fr) 3.5rem;
   --grid-calendar-worker: minmax(6rem, 1fr) minmax(0, 1.3fr) auto minmax(0, 1fr) auto;
   /* Who the next request reaches: the step's bar, its words, who it left out. */
   --grid-routing-funnel: 5rem 1fr minmax(0, 1fr);

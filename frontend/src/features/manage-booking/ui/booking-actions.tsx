@@ -24,6 +24,8 @@ export function BookingActions({ lead, onChanged }: { lead: Lead; onChanged: () 
   const [editing, setEditing] = useState(false);
   const { busy, run } = useBookingWrite(refOf(lead), onChanged);
   const actions = bookingActions(lead.booking.status);
+  // A set drops the worker; a slot with one moves with them instead, the calendar's duration giving its end.
+  const worker = lead.booking.worker_id;
   const label = (a: BookingAction): MessageKey => (a === "set" && lead.booking.start_at !== null ? "booking.action.reschedule" : `booking.action.${a}`);
 
   const tap = (a: BookingAction) => {
@@ -35,7 +37,7 @@ export function BookingActions({ lead, onChanged }: { lead: Lead; onChanged: () 
       booking={lead.booking}
       busy={busy}
       onCancel={() => setEditing(false)}
-      onSubmit={(body) => void run("set", body).then((ok) => ok && setEditing(false))}
+      onSubmit={(body) => void run("set", worker === null || body.action !== "set" ? body : { worker_id: worker, start_at: body.start_at }).then((ok) => ok && setEditing(false))}
     />
   );
 

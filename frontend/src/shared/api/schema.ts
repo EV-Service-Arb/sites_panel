@@ -992,6 +992,11 @@ export interface components {
             lead_id: string;
             location: string | null;
             /**
+             * Format: date-time
+             * @description When its job's payment was recorded; null while none was.
+             */
+            paid_at: string | null;
+            /**
              * @description While its slot is held for a deposit: the link the customer pays by, the one the landing
              *     sends them to.
              */
@@ -1000,6 +1005,8 @@ export interface components {
             pick: components["schemas"]["RoutingPick"] | null;
             /** @description The customer's name, phone, address and need, for a caller holding `sa:sites:work:pii:see`. */
             pii?: unknown;
+            /** @description Where the job is. */
+            postal_code: components["schemas"]["PostalCode"] | null;
             /** Format: int64 */
             quoted_cents: number | null;
         };

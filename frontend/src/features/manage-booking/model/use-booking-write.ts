@@ -2,6 +2,7 @@ import { toast } from "@evinvest/uikit";
 
 import type { BookingAction, CloseBody, LeadRef, SlotBody } from "@/entities/lead";
 import { api } from "@/shared/api";
+import type { BookingAssign } from "@/shared/api/schema";
 import { useT } from "@/shared/i18n";
 import { useKeyedWrite } from "@/shared/lib/use-keyed-write";
 import { notifyFailure } from "@/shared/ui/notify";
@@ -13,10 +14,12 @@ export function useBookingWrite(ref: LeadRef, onChanged: () => void) {
   const t = useT();
   const { busy, run: write, forget } = useKeyedWrite();
 
-  const run = async (action: BookingAction, body: SlotBody | CloseBody): Promise<boolean> => {
+  const run = async (action: BookingAction, body: SlotBody | CloseBody | BookingAssign): Promise<boolean> => {
     const outcome = await write({ action, body }, (key) => {
       const params = { path: ref, header: { "Idempotency-Key": key } };
-      return "status" in body ? api().POST("/leads/{brand}/{lead}/booking/status", { params, body }) : api().POST("/leads/{brand}/{lead}/booking", { params, body });
+      if ("status" in body) return api().POST("/leads/{brand}/{lead}/booking/status", { params, body });
+      if ("worker_id" in body) return api().POST("/leads/{brand}/{lead}/booking/assign", { params, body });
+      return api().POST("/leads/{brand}/{lead}/booking", { params, body });
     });
     if (outcome.ok) {
       toast.positive(t(`booking.saved.${action}`));

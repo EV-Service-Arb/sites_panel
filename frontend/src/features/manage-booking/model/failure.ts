@@ -12,6 +12,8 @@ export function bookingRefusal(failure: Failure): { key: MessageKey; detail?: st
     case "no_booking":
     case "not_booked":
       return { key: "booking.conflict", reread: true };
+    case "worker_busy":
+      return { key: "booking.workerBusy", reread: true };
     case "not_found":
       return { key: "booking.notFound", reread: true };
     case "bad_request":

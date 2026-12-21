@@ -419,6 +419,10 @@ struct AppointmentDto {
 	flow: Option<LeadFlow>,
 	quoted_cents: Option<i64>,
 	estimate_inputs: Option<BTreeMap<InputId, InputId>>,
+	/// Where the job is.
+	postal_code: Option<PostalCode>,
+	/// When its job's payment was recorded; null while none was.
+	paid_at: Option<Timestamp>,
 	/// The customer's name, phone, address and need, for a caller holding `sa:sites:work:pii:see`.
 	#[serde(skip_serializing_if = "Option::is_none")]
 	pii: Option<Value>,
@@ -457,6 +461,8 @@ impl From<Appointment> for AppointmentDto {
 			flow: r.flow,
 			quoted_cents: r.quoted_cents,
 			estimate_inputs: r.estimate_inputs,
+			postal_code: r.postal_code,
+			paid_at: r.paid_at,
 			pii: picked(a.pii, &["name", "phone", "address", "need"]),
 			assigned: a.assigned.map(|x| AssignedDto { by: x.by, at: x.at }),
 			pick: a.pick,

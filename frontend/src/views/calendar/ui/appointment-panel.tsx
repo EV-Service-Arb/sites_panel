@@ -1,39 +1,44 @@
 import { useResource } from "@evinvest/api/react";
-import { Badge, Button, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Separator, Settled, Skeleton, cn, toast } from "@evinvest/uikit";
-import { ArrowLeft, ChevronRight, Clock, Copy, Maximize2, Minimize2, Phone, X } from "lucide-react";
+import { Button, Dialog, DialogContent, DialogHeader, DialogTitle, Popover, PopoverContent, PopoverTrigger, Settled, Skeleton, cn, toast } from "@evinvest/uikit";
+import { ArrowLeft, ArrowRightLeft, CalendarClock, Copy, Euro, Link2, MapPin, Maximize2, MessageSquare, Minimize2, Phone, User, X } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
 import { type Appointment, type Calendar, dayTitle, hhmm, wallOf } from "@/entities/calendar";
-import { BookingBadge, type LeadCard, type LeadEvent, type LeadRef, PriceText, contactOf, dialable, fieldsOf, quotedPrice } from "@/entities/lead";
+import { type LeadCard, type LeadEvent, type LeadRef, contactOf, dialable, fieldsOf } from "@/entities/lead";
 import { RoutingWhy } from "@/entities/routing";
 import { useMe } from "@/entities/session";
 import { useBookingWrite } from "@/features/manage-booking";
+import { PaymentForm, takesPayment } from "@/features/record-payment";
 import { api } from "@/shared/api";
-import { type MessageKey, useLocale, useT } from "@/shared/i18n";
-import { formatMoney } from "@/shared/lib/format";
-import { hrefOf } from "@/shared/lib/router";
+import { useLocale, useT } from "@/shared/i18n";
+import { formatCents, formatMoney } from "@/shared/lib/format";
 import { useNow } from "@/shared/lib/use-now";
 import { useRereadOn } from "@/shared/lib/use-reread-on";
 import { ErrorState } from "@/shared/ui/error-state";
 
-import { useAssign } from "../model/use-assign";
-import { BookDialog } from "./book-dialog";
+import { type Target, type Verdict, verdictOf } from "../model/rules";
+import { type Step, timelineOf } from "../model/timeline";
+import type { Dragged } from "../model/use-place";
+import { unclosed } from "./appointment-block";
+import { Countdown, Tag, type Tone, WorkerAvatar } from "./parts";
+import { StartsPicker } from "./starts-picker";
 
 export interface AppointmentPanelProps {
   calendar: Calendar;
   leadRef: LeadRef;
-  /** In the board's sheet, or the page it expands to (Figma 18b / 18c). */
-  layout: "sheet" | "page";
-  /** While held: the link the customer pays the deposit by; null when the board's week holds no such appointment. */
-  payUrl: string | null;
-  /** As the board read it: its routing why; null when the board's week holds no such appointment. */
+  /** As the board read it: its routing why and pay link; null when the board's window holds no such appointment. */
   appointment: Appointment | null;
+  appointments: readonly Appointment[];
+  /** In the board's sheet, or the page it expands to. */
+  layout: "sheet" | "page";
   onLayout: () => void;
   onClose: () => void;
   onChanged: () => void;
+  /** Null: the caller may not book. */
+  onPlace: ((d: Dragged, at: Target, verdict: Verdict) => void) | null;
 }
 
-/** An appointment: who, what they picked, the deposit, its worker and who else could take it, what to do, what happened. */
+/** A job (Figma D4): who, where, its worker and money, what to do, and its lead → job timeline. */
 export function AppointmentPanel(props: AppointmentPanelProps) {
   const [version, setVersion] = useState(0);
   const card = useResource(api(), "/leads/{brand}/{lead}", { params: { path: props.leadRef } });
@@ -50,147 +55,116 @@ export function AppointmentPanel(props: AppointmentPanelProps) {
   );
 }
 
-const EVENT_WORDS: Record<string, MessageKey> = {
-  "lead.created": "cal.event.created",
-  "booking.requested": "cal.event.requested",
-  "booking.assigned": "cal.event.assigned",
-  "booking.paid": "cal.event.paid",
-  "booking.set": "cal.event.set",
-  "booking.status_changed": "cal.event.status",
-  "booking.cleared": "cal.event.cleared",
-  "booking.refunded": "cal.event.refunded",
-};
+const STATUS_TONE: Record<string, Tone> = { booked: "neutral", held: "trace", done: "positive", no_show: "error", canceled: "neutral", requested: "warn", none: "neutral", unclosed: "warn" };
 
-function Body({ calendar, leadRef, layout, payUrl, appointment, onLayout, onClose, onChanged, card }: AppointmentPanelProps & { card: LeadCard }) {
+function Body({ calendar, leadRef, appointment, appointments, layout, onLayout, onClose, onChanged, onPlace, card }: AppointmentPanelProps & { card: LeadCard }) {
   const t = useT();
   const locale = useLocale();
   const me = useMe();
   const now = useNow(30_000);
   const [moving, setMoving] = useState(false);
+  const [paying, setPaying] = useState(false);
   const { lead, events } = card;
   const b = lead.booking;
   const tz = calendar.time_zone;
   const c = contactOf(lead.pii);
   const address = fieldsOf(lead.pii).address;
-  const worker = b.worker_id === null ? null : calendar.workers.find((w) => w.worker_id === b.worker_id);
+  const worker = b.worker_id === null ? null : (calendar.workers.find((w) => w.worker_id === b.worker_id) ?? null);
   const status = useBookingWrite(leadRef, onChanged);
-  const { busy, assign } = useAssign(onChanged);
   const mayAct = api().mayCall("post", "/leads/{brand}/{lead}/booking/assign", me.permissions);
   const started = b.start_at !== null && Date.parse(b.start_at) <= now;
-  const at = (iso: string) => {
-    const w = wallOf(iso, tz);
-    return `${dayTitle(w.date, locale)} · ${hhmm(w.minutes)}`;
-  };
-  const slot = b.start_at === null ? null : `${at(b.start_at)}${b.end_at === null ? "" : `–${hhmm(wallOf(b.end_at, tz).minutes)}`}`;
-  const requested = events.find((e) => e.type === "booking.requested");
-  const assigned = events.findLast((e) => e.type === "booking.assigned");
-  const paid = events.findLast((e) => e.type === "booking.paid");
-  const refunded = events.some((e) => e.type === "booking.refunded");
-  const money = paid === undefined ? null : moneyOf(paid);
-  const price = quotedPrice(lead);
-  const holdLeft = b.status === "held" && b.hold_until !== null ? Math.max(0, Math.ceil((Date.parse(b.hold_until) - now) / 60_000)) : null;
+  const open = b.status === "booked" || b.status === "held";
+  const native = b.provider === "native" || b.provider === "manual";
+  const isUnclosed = appointment !== null && unclosed(appointment, now);
   const tel = dialable(c.phone);
+  const paid = events.findLast((e) => e.type === "booking.paid");
+  const deposit = paid === undefined ? null : moneyOf(paid);
+  const refunded = events.some((e) => e.type === "booking.refunded");
+  const start = b.start_at === null ? null : wallOf(b.start_at, tz);
+  const slot = start === null ? null : `${dayTitle(start.date, locale)} · ${hhmm(start.minutes)}${b.end_at === null ? "" : `–${hhmm(wallOf(b.end_at, tz).minutes)}`}`;
+  const d: Dragged | null = appointment === null ? null : { kind: "appt", appt: appointment };
+  const city = tz.split("/").at(-1)?.replace(/_/g, " ") ?? tz;
+
+  const money = [
+    deposit !== null && t(refunded ? "cal.sheet.depositRefunded" : "cal.sheet.depositPaid", { amount: formatMoney(deposit.cents, deposit.currency, locale) }),
+    lead.paid_at !== null ? t("cal.sheet.paid") : lead.quoted_cents !== null && t("cal.sheet.toCollect", { amount: formatCents(lead.quoted_cents, "EUR", locale) }),
+  ].filter(Boolean);
 
   const header = (
-    <div className="flex flex-col gap-1">
-      <div className="flex items-start gap-2">
+    <div className="flex items-center gap-2">
+      {layout === "page" && (
+        <Button variant="ghost" size="sm" icon aria-label={t("cal.back")} onClick={onLayout}>
+          <ArrowLeft aria-hidden />
+        </Button>
+      )}
+      <Tag tone={STATUS_TONE[isUnclosed ? "unclosed" : b.status] ?? "neutral"}>{isUnclosed ? t("cal.sheet.unclosed") : t(`booking.status.${b.status}`)}</Tag>
+      {slot && <span className="font-mono text-xs text-ink-mid">{slot}</span>}
+      {b.status === "held" && b.hold_until !== null && <Countdown until={b.hold_until} />}
+      <span className="ml-auto flex gap-1">
+        <Button variant="ghost" size="sm" icon aria-label={t(layout === "sheet" ? "cal.expand" : "cal.collapse")} onClick={onLayout}>
+          {layout === "sheet" ? <Maximize2 aria-hidden /> : <Minimize2 aria-hidden />}
+        </Button>
         {layout === "page" && (
-          <Button variant="ghost" size="sm" icon aria-label={t("cal.back")} onClick={onLayout}>
-            <ArrowLeft aria-hidden />
+          <Button variant="ghost" size="sm" icon aria-label={t("cal.close")} onClick={onClose}>
+            <X aria-hidden />
           </Button>
         )}
-        <h2 className="text-xl font-semibold text-ink">{c.name ?? c.phone ?? lead.lead_id}</h2>
-        <BookingBadge booking={b} />
-        <span className="ml-auto flex gap-1">
-          <Button variant="ghost" size="sm" icon aria-label={t(layout === "sheet" ? "cal.expand" : "cal.collapse")} onClick={onLayout}>
-            {layout === "sheet" ? <Maximize2 aria-hidden /> : <Minimize2 aria-hidden />}
-          </Button>
-          {layout === "page" && (
-            <Button variant="ghost" size="sm" icon aria-label={t("cal.close")} onClick={onClose}>
-              <X aria-hidden />
-            </Button>
-          )}
-        </span>
-      </div>
-      {slot && (
-        <p className="flex flex-wrap items-center gap-x-1.5 text-sm text-ink">
-          <Clock aria-hidden className="size-4 text-ink-soft" />
-          <span className="whitespace-nowrap">{slot}</span>
-          <span className="text-ink-soft">
-            · {calendar.name} · {t("time.min", { n: calendar.settings.duration_minutes })}
-          </span>
-        </p>
-      )}
+      </span>
     </div>
   );
 
-  const customer = (
-    <Section title={t("cal.customer")} aside={worker && <Badge tone="neutral" className="normal-case">{t("cal.pii.who", { name: worker.name })}</Badge>}>
-      {lead.pii === undefined ? (
-        <p className="text-sm text-ink-soft">{t("card.noPii")}</p>
-      ) : (
-        <div className="flex flex-col gap-2 text-sm text-ink">
-          {c.phone && (
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-mono">{c.phone}</span>
-              {tel && (
-                <Button asChild variant="outline" size="sm">
-                  <a href={`tel:${tel}`}>
-                    <Phone aria-hidden />
-                    {t("call.call")}
-                  </a>
-                </Button>
-              )}
-            </div>
-          )}
-          {c.email && <span>{c.email}</span>}
-          {typeof address === "string" && <span>{address}</span>}
-          {c.need && <p className="rounded-md bg-muted p-2">“{c.need}”</p>}
-        </div>
+  const facts = (
+    <dl className="flex flex-col gap-1.5 rounded-lg border border-border bg-card p-3 text-sm">
+      <Fact icon={<Phone />} label={t("cal.sheet.client")} value={c.phone ?? t("card.noPii")} action={tel && <a href={`tel:${tel}`}>{t("call.call")}</a>} />
+      {typeof address === "string" && <Fact icon={<MapPin />} label={t("cal.sheet.where")} value={address} action={<a href={`https://www.openstreetmap.org/search?query=${encodeURIComponent(address)}`} target="_blank" rel="noreferrer">{t("cal.sheet.map")}</a>} />}
+      {typeof address !== "string" && lead.postal_code !== null && <Fact icon={<MapPin />} label={t("cal.sheet.where")} value={lead.postal_code} action={null} />}
+      {worker !== null && <WorkerFact calendar={calendar} worker={worker.worker_id} />}
+      {money.length > 0 && <Fact icon={<Euro />} label={t("cal.sheet.money")} value={money.join(" · ")} action={null} />}
+      <Fact icon={<Link2 />} label={t("cal.sheet.from")} value={[lead.location, lead.channel && t(`channel.${lead.channel}`), lead.flow && t(`flow.${lead.flow}`)].filter(Boolean).join(" → ")} action={null} />
+    </dl>
+  );
+
+  const actions = mayAct && (
+    <div className="flex flex-wrap items-center gap-2">
+      {open && native && d !== null && onPlace !== null && (
+        <>
+          <Button variant="outline" size="sm" onClick={() => setMoving(true)}>
+            <CalendarClock aria-hidden />
+            {t("cal.move")}
+          </Button>
+          <Reassign calendar={calendar} appointments={appointments} appt={d.appt} now={now} onPick={(at, v) => onPlace(d, at, v)} />
+        </>
       )}
-    </Section>
-  );
-
-  const picked = (
-    <Section title={t("cal.picked")}>
-      <Facts
-        rows={[
-          lead.flow && [t("card.pricing.flow"), t(`flow.${lead.flow}`)],
-          lead.estimate_inputs && Object.keys(lead.estimate_inputs).length > 0 && [t("cal.picked.job"), Object.values(lead.estimate_inputs).join(" · ")],
-          price !== null && [t("cal.picked.price"), <PriceText key="p" cents={price} className="font-semibold" />],
-          [t("cal.picked.page"), `${lead.brand} · ${lead.location ?? t("places.unknown")}`],
-          requested && [t("cal.picked.booked"), t(requested.source_kind === "site" ? "cal.picked.onSite" : "cal.picked.byHand", { at: at(requested.occurred_at) })],
-        ]}
-      />
-    </Section>
-  );
-
-  const prepay = calendar.settings.prepay;
-  const deposit = (paid || holdLeft !== null) && (
-    <Section title={t("cal.deposit")}>
-      <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-        <span className="flex items-center gap-2">
-          {money !== null ? (
-            <span className="text-lg font-semibold text-ink">{formatMoney(money.cents, money.currency, locale)}</span>
-          ) : (
-            prepay && <span className="text-lg font-semibold text-ink">{formatMoney(prepay.amount_cents, prepay.currency, locale)}</span>
-          )}
-          {refunded ? <Badge tone="neutral">{t("cal.deposit.refunded")}</Badge> : paid ? <Badge tone="positive">{t("cal.deposit.paid")}</Badge> : holdLeft !== null ? <Badge tone="info">{t("cal.deposit.awaiting")}</Badge> : null}
-        </span>
-        {paid && <span className="text-ink-soft">{at(paid.occurred_at)}</span>}
-        {holdLeft !== null && b.hold_until && (
-          <span className="text-chart-6">{t("cal.deposit.expires", { at: hhmm(wallOf(b.hold_until, tz).minutes), n: holdLeft })}</span>
-        )}
-      </div>
-      {money !== null && <Facts rows={[[t("cal.deposit.ref"), <span key="r" className="font-mono text-xs">{money.ref}</span>]]} />}
-      {holdLeft !== null && worker && <p className="text-sm text-ink-soft">{t("cal.deposit.holdNote", { name: worker.name })}</p>}
-      {holdLeft !== null && payUrl !== null && (
+      {tel && (
+        <Button asChild variant="outline" size="sm">
+          <a href={`sms:${tel}`}>
+            <MessageSquare aria-hidden />
+            {t("cal.sheet.text")}
+          </a>
+        </Button>
+      )}
+      {b.status === "booked" && started && (
+        <>
+          <Button variant="outline" size="sm" disabled={status.busy} onClick={() => void status.run("done", { status: "done" })}>
+            {t("booking.action.done")}
+          </Button>
+          <Button variant="outline" size="sm" disabled={status.busy} onClick={() => void status.run("no_show", { status: "no_show" })}>
+            {t("booking.action.no_show")}
+          </Button>
+        </>
+      )}
+      {b.status === "done" && lead.paid_at === null && takesPayment(lead.stage) && (
+        <Button variant="outline" size="sm" onClick={() => setPaying((p) => !p)}>
+          <Euro aria-hidden />
+          {t("payment.submit")}
+        </Button>
+      )}
+      {b.status === "held" && appointment?.pay_url && (
         <Button
           variant="outline"
           size="sm"
-          className="self-start"
           onClick={() =>
-            void navigator.clipboard.writeText(payUrl).then(
+            void navigator.clipboard.writeText(appointment.pay_url as string).then(
               () => toast.positive(t("cal.deposit.copied")),
               (e: unknown) => toast.error(String(e)),
             )
@@ -200,198 +174,201 @@ function Body({ calendar, leadRef, layout, payUrl, appointment, onLayout, onClos
           {t("cal.deposit.copy")}
         </Button>
       )}
-    </Section>
-  );
-
-  const why = appointment !== null && b.worker_id !== null && (
-    <RoutingWhy calendar={calendar} brand={lead.brand} leadId={lead.lead_id} workerId={b.worker_id} startAt={b.start_at} assigned={appointment.assigned} pick={appointment.pick} byline />
-  );
-  const workerSection = (b.status === "booked" || b.status === "held") && b.start_at !== null ? (
-    <Section title={t("cal.worker")}>
-      <Select value={b.worker_id === null ? "" : String(b.worker_id)} onValueChange={(v) => void assign(leadRef, { worker_id: Number(v) })}>
-        <SelectTrigger className="w-full" aria-label={t("cal.worker")} disabled={!mayAct || busy}>
-          <SelectValue placeholder={t("cal.worker.none")} />
-        </SelectTrigger>
-        <SelectContent>
-          {calendar.workers
-            .filter((w) => w.active)
-            .map((w) => (
-              <SelectItem key={w.worker_id} value={String(w.worker_id)}>
-                {w.name}
-              </SelectItem>
-            ))}
-        </SelectContent>
-      </Select>
-      {assigned && <p className="text-xs text-ink-soft">{t(assigned.source_kind === "booking" ? "cal.given.booking" : "cal.given.operator", { at: at(assigned.occurred_at) })}</p>}
-      {why}
-      <FreeAlso calendar={calendar} leadRef={leadRef} mayGive={mayAct && !busy} onGive={(id) => void assign(leadRef, { worker_id: id })} />
-    </Section>
-  ) : (
-    why && <Section title={t("cal.worker")}>{why}</Section>
-  );
-
-  const actions = mayAct && (
-    <div className="flex flex-col gap-1">
-      <div className="flex flex-wrap items-center gap-2">
-        {(b.status === "booked" || b.status === "held") && (b.provider === "native" || b.provider === "manual") && (
-          <Button variant="outline" size="sm" onClick={() => setMoving(true)}>
-            {t("cal.move")}
-          </Button>
-        )}
-        {b.status === "booked" && (
-          <>
-            <Button variant="outline" size="sm" disabled={!started || status.busy} onClick={() => void status.run("done", { status: "done" })}>
-              {t("booking.action.done")}
-            </Button>
-            <Button variant="outline" size="sm" disabled={!started || status.busy} onClick={() => void status.run("no_show", { status: "no_show" })}>
-              {t("booking.action.no_show")}
-            </Button>
-          </>
-        )}
-        {(b.status === "booked" || b.status === "held") && (
-          <Button variant="ghost" size="sm" className="ml-auto text-accent-error" disabled={status.busy} onClick={() => void status.run("canceled", { status: "canceled" })}>
-            <X aria-hidden />
-            {t("booking.action.canceled")}
-          </Button>
-        )}
-      </div>
-      {b.status === "booked" && !started && <p className="text-xs text-ink-soft">{t("cal.closeAfterStart")}</p>}
+      {open && (
+        <Button variant="outline" size="sm" className="border-button-danger-border text-button-danger-ink" disabled={status.busy} onClick={() => void status.run("canceled", { status: "canceled" })}>
+          <X aria-hidden />
+          {t("booking.action.canceled")}
+        </Button>
+      )}
     </div>
   );
 
-  const leadLink = (
-    <a href={hrefOf({ view: "leads", params: { lead: [lead.brand, lead.lead_id] } })} className="flex items-center justify-between rounded-md border border-border p-3 text-sm hover:bg-hover">
-      <span className="flex flex-col">
-        <span className="text-ink">{t("cal.lead", { id: lead.lead_id })}</span>
-        <span className="text-xs text-ink-soft">{t("cal.lead.where")}</span>
-      </span>
-      <ChevronRight aria-hidden className="size-4" />
-    </a>
-  );
-
-  const history = (
-    <Section title={t("cal.history")}>
-      <ol className="flex flex-col gap-2">
-        {events.toReversed().map((e) => (
-          <EventRow key={e.id} event={e} at={at(e.occurred_at)} calendar={calendar} />
-        ))}
-      </ol>
-    </Section>
-  );
-
-  const move = moving && b.start_at !== null && <BookDialog calendar={calendar} target={{ move: lead }} today={wallOf(now, tz).date} onClose={() => setMoving(false)} onBooked={onChanged} />;
-
-  if (layout === "sheet")
-    return (
-      <div className="flex flex-col gap-4">
-        {header}
-        {customer}
-        {picked}
-        {deposit}
-        {workerSection}
-        {actions}
-        {leadLink}
-        <Separator />
-        {history}
-        {move}
-      </div>
-    );
-  return (
-    <div className="flex flex-col gap-6 p-6">
+  const body = (
+    <div className={cn("flex flex-col gap-4", layout === "page" && "mx-auto w-full max-w-3xl p-6")}>
       {header}
-      <div className="grid gap-6 lg:grid-cols-2 lg:items-start">
-        <div className="flex flex-col gap-4 rounded-lg border border-border p-4">
-          {customer}
-          {picked}
-          {deposit}
-        </div>
-        <div className="flex flex-col gap-4 rounded-lg border border-border p-4">
-          {workerSection}
-          {actions}
-          {leadLink}
-          {history}
-        </div>
+      <div className="flex flex-col gap-1">
+        <h2 className="text-xl font-semibold text-ink">{c.name ?? c.phone ?? lead.lead_id}</h2>
+        {c.need && <p className="text-sm text-ink-mid">{c.need}</p>}
       </div>
-      {move}
+      {facts}
+      {actions}
+      {b.status === "no_show" && deposit !== null && !refunded && <p className="text-xs text-accent-error">{t("cal.sheet.noShowDeposit", { amount: formatMoney(deposit.cents, deposit.currency, locale) })}</p>}
+      {paying && <PaymentForm lead={lead} onSaved={() => (setPaying(false), onChanged())} />}
+      <section className="flex flex-col gap-3">
+        <h3 className="flex items-center justify-between font-mono text-caption tracking-wide text-ink-faint uppercase">
+          {t("cal.sheet.timeline")}
+          <span className="normal-case">{t("cal.sheet.times", { city })}</span>
+        </h3>
+        <Timeline steps={timelineOf(card)} calendar={calendar} appointment={appointment} card={card} today={wallOf(now, tz).date} />
+      </section>
+      {moving && d !== null && onPlace !== null && (
+        <Dialog open onOpenChange={(o) => !o && setMoving(false)}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>{t("cal.move.title")}</DialogTitle>
+            </DialogHeader>
+            <StartsPicker
+              calendar={calendar}
+              appointments={appointments}
+              placing={d.appt}
+              now={now}
+              onPick={(at, v) => {
+                setMoving(false);
+                onPlace(d, at, v);
+              }}
+            />
+          </DialogContent>
+        </Dialog>
+      )}
     </div>
+  );
+  return body;
+}
+
+function Fact({ icon, label, value, action }: { icon: ReactNode; label: string; value: ReactNode; action: ReactNode }) {
+  return (
+    <div className="flex items-center gap-2">
+      <span aria-hidden className="text-ink-faint [&>svg]:size-3.5">
+        {icon}
+      </span>
+      <dt className="w-20 flex-none text-ink-soft">{label}</dt>
+      <dd className="min-w-0 flex-1 truncate text-ink">{value}</dd>
+      {action && <span className="flex-none text-sm text-primary-ink hover:underline">{action}</span>}
+    </div>
+  );
+}
+
+/** "Worker  Yanis Benali · 06 98 76 54 32  Call": the worker's own phone, from their record. */
+function WorkerFact({ calendar, worker }: { calendar: Calendar; worker: number }) {
+  const t = useT();
+  const w = useResource(api(), "/workers/{id}", { params: { path: { id: worker } } });
+  const name = calendar.workers.find((x) => x.worker_id === worker)?.name ?? String(worker);
+  const phone = w.status === "ok" ? w.data.phone : null;
+  const tel = dialable(phone);
+  return <Fact icon={<User />} label={t("cal.worker")} value={[name, phone].filter(Boolean).join(" · ")} action={tel && <a href={`tel:${tel}`}>{t("call.call")}</a>} />;
+}
+
+/** The same start with another worker, each judged as a drop on their lane would be. */
+function Reassign({ calendar, appointments, appt, now, onPick }: { calendar: Calendar; appointments: readonly Appointment[]; appt: Appointment; now: number; onPick: (at: Target, v: Verdict) => void }) {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  const b = appt.booking;
+  if (b.start_at === null) throw new Error(`${appt.lead_id}: a slot to reassign has a start`);
+  const at = wallOf(b.start_at, calendar.time_zone);
+  const others = calendar.workers.filter((w) => w.active && w.worker_id !== b.worker_id);
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <Button variant="outline" size="sm">
+          <ArrowRightLeft aria-hidden />
+          {t("cal.sheet.reassign")}
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="start" className="flex w-72 flex-col gap-1 p-2">
+        {others.length === 0 && <p className="p-2 text-sm text-ink-soft">{t("cal.free.noOther")}</p>}
+        {others.map((w) => {
+          const target = { worker: w.worker_id, date: at.date, minutes: at.minutes };
+          const v = verdictOf(calendar, appointments, appt, target, now);
+          return (
+            <button
+              key={w.worker_id}
+              type="button"
+              disabled={v.kind === "busy" || v.kind === "skipped"}
+              onClick={() => {
+                setOpen(false);
+                onPick(target, v);
+              }}
+              className="flex items-center gap-2 rounded-md p-2 text-left text-sm hover:bg-hover disabled:opacity-50"
+            >
+              <WorkerAvatar calendar={calendar} worker={w.worker_id} />
+              <span className="flex-1 text-ink">{w.name}</span>
+              <span className={cn("text-xs", v.kind === "fits" ? "text-positive-ink" : v.kind === "ask" ? "text-accent-warn" : "text-accent-error")}>
+                {v.kind === "fits" ? t("cal.ghost.fits") : v.kind === "ask" ? t(`cal.ghost.${v.asks[0]?.kind ?? "hours"}`) : t("cal.sheet.busy")}
+              </span>
+            </button>
+          );
+        })}
+      </PopoverContent>
+    </Popover>
   );
 }
 
 /** A `booking.paid`'s money, as the panel journals it. */
-function moneyOf(e: LeadEvent): { cents: number; currency: string; ref: string } {
+function moneyOf(e: LeadEvent): { cents: number; currency: string } {
   const p = fieldsOf(e.properties);
-  if (typeof p.amountCents !== "number" || typeof p.currency !== "string" || typeof p.externalRef !== "string") throw new Error(`${e.id}: a booking.paid without its money`);
-  return { cents: p.amountCents, currency: p.currency, ref: p.externalRef };
+  if (typeof p.amountCents !== "number" || typeof p.currency !== "string") throw new Error(`${e.id}: a booking.paid without its money`);
+  return { cents: p.amountCents, currency: p.currency };
 }
 
-/** "At 14:00 also": the calendar's others with nothing over the slot, each given it in one click. */
-function FreeAlso({ calendar, leadRef, mayGive, onGive }: { calendar: Calendar; leadRef: LeadRef; mayGive: boolean; onGive: (worker: number) => void }) {
+/** The lead → job steps, taken ones filled, the ones to come hollow. */
+function Timeline({ steps, calendar, appointment, card, today }: { steps: Step[]; calendar: Calendar; appointment: Appointment | null; card: LeadCard; today: string }) {
   const t = useT();
-  const free = useResource(api(), "/calendars/{id}/appointments/{brand}/{lead}/free", { params: { path: { id: calendar.id, ...leadRef }, query: {} } });
-  if (free.status === "error") return <ErrorState failure={free.failure} onRetry={free.reload} />;
-  if (free.status !== "ok") return null;
-  if (free.data.workers.length === 0) return <p className="text-xs text-ink-soft">{t("cal.free.noOther")}</p>;
+  const locale = useLocale();
+  const tz = calendar.time_zone;
+  const lastAssigned = steps.findLastIndex((s) => s.kind === "assigned" && s.event !== null);
+  const nameOf = (id: unknown) => (typeof id === "number" ? (calendar.workers.find((w) => w.worker_id === id)?.name.split(" ")[0] ?? String(id)) : null);
+  const when = (iso: unknown) => {
+    if (typeof iso !== "string") return null;
+    const w = wallOf(iso, tz);
+    return `${new Date(`${w.date}T00:00:00Z`).toLocaleDateString(locale, { weekday: "short", timeZone: "UTC" })} ${hhmm(w.minutes)}`;
+  };
+  const words = (s: Step, i: number): { title: string; detail: string | null; extra?: ReactNode } => {
+    const p = s.event === null ? {} : fieldsOf(s.event.properties);
+    switch (s.kind) {
+      case "created":
+        return { title: t("cal.step.created"), detail: [card.lead.location, card.lead.channel && t(`channel.${card.lead.channel}`)].filter(Boolean).join(" · ") || null };
+      case "requested":
+        return { title: t("cal.step.requested"), detail: [card.lead.booking.preferred_date && dayTitle(card.lead.booking.preferred_date, locale), card.lead.booking.preferred_part && t(`booking.part.${card.lead.booking.preferred_part}`)].filter(Boolean).join(" ") || null };
+      case "assigned": {
+        const b = card.lead.booking;
+        const extra =
+          i === lastAssigned && appointment !== null && b.worker_id !== null ? (
+            <RoutingWhy calendar={calendar} brand={card.lead.brand} leadId={card.lead.lead_id} workerId={b.worker_id} startAt={b.start_at} assigned={appointment.assigned} pick={appointment.pick} byline />
+          ) : undefined;
+        if (s.event === null) return { title: t("cal.step.assign"), detail: null };
+        return { title: t("cal.step.assigned", { name: nameOf(p.workerId) ?? "—", when: when(p.startAt) ?? "" }), detail: extra === undefined ? t(s.event.source_kind === "booking" || s.event.source_kind === "site" ? "cal.step.bySite" : "cal.step.byOperator") : null, extra };
+      }
+      case "set":
+        return { title: t("cal.step.set", { when: when(p.startAt) ?? "" }), detail: null };
+      case "paid":
+        return s.event === null ? { title: t("cal.step.deposit"), detail: null } : { title: t("cal.step.paid", { amount: formatMoney(moneyOf(s.event).cents, moneyOf(s.event).currency, locale) }), detail: t("cal.step.paidDetail") };
+      case "refunded":
+        return { title: t("cal.step.refunded"), detail: null };
+      case "cleared":
+        return { title: t("cal.step.cleared"), detail: null };
+      case "done":
+        return { title: t("cal.step.done"), detail: s.event === null ? t("cal.step.doneNext") : null };
+      case "no_show":
+        return { title: t("cal.step.noShow"), detail: null };
+      case "canceled":
+        return { title: t("cal.step.canceled"), detail: null };
+      case "payment":
+        return s.event === null
+          ? { title: t("cal.step.payment"), detail: card.lead.quoted_cents === null ? t("cal.step.paymentNext") : t("cal.step.paymentNextAmount", { amount: formatCents(card.lead.quoted_cents, "EUR", locale) }) }
+          : { title: t("cal.step.paymentDone", { amount: typeof p.billed === "number" && typeof p.currency === "string" ? formatMoney(p.billed, p.currency, locale) : "" }), detail: null };
+    }
+  };
   return (
-    <div className="flex flex-col gap-1">
-      <span className="text-xs text-ink-soft">{t("cal.free.also", { time: hhmm(wallOf(free.data.start_at, calendar.time_zone).minutes) })}</span>
-      <ul className="flex flex-col gap-1 text-sm">
-        {free.data.workers.map((w) => (
-          <li key={w.worker_id} className="flex items-center justify-between gap-2">
-            <span className="text-ink">
-              {w.name} <span className={cn("text-xs", w.fits ? "text-positive-ink" : "text-accent-warn")}>{t(w.fits ? "cal.free.fits" : "cal.free.past")}</span>
+    <ol className="flex flex-col">
+      {steps.map((s, i) => {
+        const w = words(s, i);
+        const taken = s.event !== null;
+        const at = s.event === null ? null : wallOf(s.event.occurred_at, tz);
+        return (
+          <li key={s.event?.id ?? `next/${s.kind}`} className="relative flex gap-3 pb-4 last:pb-0">
+            {i < steps.length - 1 && <span aria-hidden className={cn("absolute top-3 bottom-0 left-1.25 w-px", taken && steps[i + 1]?.event !== null ? "bg-primary" : "bg-border")} />}
+            <span aria-hidden className={cn("relative mt-1 size-2.75 flex-none rounded-full border-2", taken ? "border-primary bg-primary" : "border-ink-faint bg-background")} />
+            <span className="flex min-w-0 flex-col gap-0.5">
+              <span className={cn("text-sm", taken ? "text-ink" : "text-ink-soft")}>
+                {w.title}
+                <span className="ml-2 font-mono text-caption text-ink-faint">{at === null ? "–" : `${at.date === today ? "" : `${dayTitle(at.date, locale)} · `}${hhmm(at.minutes)}`}</span>
+              </span>
+              {w.detail && <span className="text-xs text-ink-soft">{w.detail}</span>}
+              {w.extra}
             </span>
-            {mayGive && (
-              <Button variant="ghost" size="sm" aria-label={t("cal.give.to", { name: w.name })} onClick={() => onGive(w.worker_id)}>
-                {t("cal.give")}
-              </Button>
-            )}
           </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
-function EventRow({ event, at, calendar }: { event: LeadEvent; at: string; calendar: Calendar }) {
-  const t = useT();
-  const p = fieldsOf(event.properties);
-  const word = EVENT_WORDS[event.type];
-  const worker = typeof p.workerId === "number" ? calendar.workers.find((w) => w.worker_id === p.workerId) : undefined;
-  const detail = event.type === "booking.assigned" && worker ? worker.name : typeof p.status === "string" ? p.status : null;
-  return (
-    <li className="grid grid-cols-(--grid-calendar-event) gap-2 text-sm">
-      <span className="font-mono text-xs text-ink-soft">{at}</span>
-      <span className="text-ink">
-        {word === undefined ? <span className="font-mono text-xs">{event.type}</span> : t(word)}
-        {detail && <span className="text-ink-soft"> · {detail}</span>}
-      </span>
-    </li>
-  );
-}
-
-function Section({ title, aside, children }: { title: string; aside?: ReactNode; children: ReactNode }) {
-  return (
-    <section className="flex flex-col gap-2">
-      <h3 className="flex items-center justify-between font-mono text-xs uppercase tracking-wide text-ink-soft">
-        {title}
-        {aside}
-      </h3>
-      {children}
-    </section>
-  );
-}
-
-function Facts({ rows }: { rows: (false | null | undefined | 0 | "" | [string, ReactNode])[] }) {
-  return (
-    <dl className="grid grid-cols-(--grid-place-field) gap-x-4 gap-y-1 text-sm">
-      {rows
-        .filter((r): r is [string, ReactNode] => Array.isArray(r))
-        .map(([label, value]) => (
-          <div key={label} className="contents">
-            <dt className="text-ink-soft">{label}</dt>
-            <dd className="min-w-0 wrap-anywhere text-ink">{value}</dd>
-          </div>
-        ))}
-    </dl>
+        );
+      })}
+    </ol>
   );
 }

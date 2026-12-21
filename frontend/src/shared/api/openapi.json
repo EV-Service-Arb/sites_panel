@@ -98,6 +98,14 @@
               "null"
             ]
           },
+          "paid_at": {
+            "description": "When its job's payment was recorded; null while none was.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "pay_url": {
             "description": "While its slot is held for a deposit: the link the customer pays by, the one the landing\nsends them to.",
             "type": [
@@ -119,6 +127,17 @@
           "pii": {
             "description": "The customer's name, phone, address and need, for a caller holding `sa:sites:work:pii:see`."
           },
+          "postal_code": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PostalCode"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the job is."
+          },
           "quoted_cents": {
             "format": "int64",
             "type": [
@@ -135,6 +154,8 @@
           "flow",
           "quoted_cents",
           "estimate_inputs",
+          "postal_code",
+          "paid_at",
           "assigned",
           "pick",
           "pay_url"
