@@ -24,10 +24,10 @@ pub const LIMITS: Limits = Limits {
 	max_brand_name: MAX_BRAND_NAME,
 };
 
-const MAX_BRAND_NAME: usize = 60;
-
 /// The most estimate inputs one lead may carry.
 pub const MAX_ESTIMATE_INPUTS: usize = 12;
+
+const MAX_BRAND_NAME: usize = 60;
 
 /// Free text a person typed: bounded, so a source cannot park a document in the journal.
 const MAX_TEXT: usize = 1000;
