@@ -160,10 +160,11 @@ export function PhoneBoard({ calendar, calendars, onCreate, onCalendar, day, app
 /** The calendar's own pages, each a row, and its workers (Figma N3): what the bar has no room for. */
 function Unit({ calendar, day, appointments, onSettings }: { calendar: Calendar; day: string; appointments: Appointment[]; onSettings: (() => void) | null }) {
   const t = useT();
+  const coverage = coverageHref(calendar.id);
   const pages = [
     { key: "routing", icon: Route, href: hrefOf({ view: "routing", params: { calendar: calendar.id } }) },
     { key: "jobs", icon: List, href: hrefOf({ view: "calendar_jobs", params: { calendar: calendar.id } }) },
-    { key: "coverage", icon: MapPinned, href: coverageHref(calendar.id) },
+    ...(coverage === null ? [] : [{ key: "coverage" as const, icon: MapPinned, href: coverage }]),
   ] as const;
   const row = "flex items-center gap-3 rounded-md border border-border bg-card px-3.5 py-3 text-left";
   const jobsOf = (id: number) => appointments.filter((a) => a.booking.worker_id === id && a.booking.status !== "canceled" && a.booking.start_at !== null && spanOf(a, calendar).date === day).length;

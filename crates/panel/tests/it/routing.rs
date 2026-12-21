@@ -10,6 +10,7 @@ use panel::{
 	calendar::{CalendarError, LiveSlots, NewCalendar, NewMember, NewWorker},
 	operator::{ActionError, Actor, Payment, Pii},
 	place::Expected,
+	store::routing::Given,
 	testing::{TestDb, batch, event, grant, panel},
 };
 use panel_core::{
@@ -152,6 +153,13 @@ async fn request(panel: &Panel, n: u32, postal_code: Option<&str>, start: Timest
 		.collect();
 	assert_eq!(got[0], ACCEPTED, "the lead");
 	got[1].clone()
+}
+
+fn candidates(given: &Given) -> u32 {
+	match given {
+		Given::Picked { candidates, .. } => *candidates,
+		other => panic!("a pick, not {other:?}"),
+	}
 }
 
 async fn worker_of(panel: &Panel, n: u32) -> Option<i64> {
@@ -533,7 +541,7 @@ async fn the_reads_carry_what_the_screens_draw() {
 	let picks: Vec<_> = theirs
 		.picks
 		.iter()
-		.map(|o| (o.lead.clone(), o.area.as_ref().map(|a| a.as_str().to_owned()), o.candidates, o.paid, o.billed))
+		.map(|o| (o.lead.clone(), o.area.as_ref().map(|a| a.as_str().to_owned()), candidates(&o.given), o.paid, o.billed))
 		.collect();
 	assert_eq!(
 		picks,
@@ -549,5 +557,64 @@ async fn the_reads_carry_what_the_screens_draw() {
 		measured,
 		[None, None, Some(5_000_000), Some(5_000_000)],
 		"nothing measured until lead 2 matured; then their own 50 €"
+	);
+}
+
+/// A worker's page lists every slot given them in the window and how: the panel's pick, an
+/// operator's move to them (not their re-timing it), or an assignment journaled before routing.
+#[tokio::test]
+async fn a_workers_picks_list_every_slot_given_them_and_how() {
+	let db = TestDb::create().await;
+	let panel = panel(&db).await;
+	let (cal, w) = calendar(&panel, 0, &[json!("all"), json!("all")]).await;
+	assert_eq!(request(&panel, 1, Some("63000"), tuesday(now(), "10:00"), now()).await, ACCEPTED);
+	let picked = worker_of(&panel, 1).await.unwrap();
+	let other = *w.iter().find(|&&x| x != picked).unwrap();
+	let later = now() + jiff::SignedDuration::from_mins(1);
+	panel.assign_once(by(), &brand(), &lead(1), other, None, later, None).await.unwrap();
+	panel.assign_once(by(), &brand(), &lead(1), other, Some(tuesday(now(), "11:00")), later, None).await.unwrap();
+
+	let subject = json!({"brandId": "aquafix", "locationId": "royat", "leadId": lead_ref(2)});
+	let mut created = event("lead.created", then(), "site", subject.clone(), json!({"channel": "form"}));
+	created["pii"] = json!({"name": "Jean Dupont", "phone": "+33612345678", "need": "fuite"});
+	let start = tuesday(now(), "14:00");
+	let assigned = event(
+		"booking.assigned",
+		then(),
+		"booking",
+		subject,
+		json!({"workerId": other, "startAt": start.to_string(), "endAt": (start + jiff::SignedDuration::from_hours(1)).to_string()}),
+	);
+	for (key, kind, e) in [("aquafix-site", SourceKind::Site, created), ("native", SourceKind::Booking, assigned)] {
+		let got = panel.ingest(&grant(key, kind, &["aquafix"]), &batch(key, &[e]), then()).await.unwrap();
+		assert_eq!(got[0].outcome, ACCEPTED, "{key}");
+	}
+
+	let given = async |worker: i64| -> Vec<(String, Given, bool)> {
+		panel
+			.worker_picks(cal, worker, None, later)
+			.await
+			.unwrap()
+			.picks
+			.into_iter()
+			.map(|o| (o.lead, o.given, o.still_theirs))
+			.collect()
+	};
+	assert_eq!(
+		given(other).await,
+		[(lead_ref(1), Given::Operator { by: by().0, by_name: None }, true), (lead_ref(2), Given::Unrouted, true),],
+		"newest first; the re-timing is no second row"
+	);
+	assert_eq!(
+		given(picked).await,
+		[(
+			lead_ref(1),
+			Given::Picked {
+				mode: Mode::Exploit,
+				p_ppm: 1_000_000,
+				candidates: 2
+			},
+			false
+		)]
 	);
 }

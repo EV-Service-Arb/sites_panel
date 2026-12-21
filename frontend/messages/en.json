@@ -1079,6 +1079,7 @@
   "routing.why.explore": "random · 1 of {n}",
   "routing.why.only": "only one free",
   "routing.why.operator": "moved by an operator",
+  "routing.why.movedBy": "moved by {by}",
   "routing.why.none": "before routing",
   "routing.why.open": "Why {name} got it",
   "routing.why.picked": "{slot} · {area} · picked by the panel {at}",

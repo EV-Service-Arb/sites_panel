@@ -2,22 +2,24 @@ import { cn } from "@evinvest/uikit";
 import { ArrowUpRight } from "lucide-react";
 
 import type { Calendar } from "@/entities/calendar";
+import { host } from "@/shared/config/host";
 import { useT } from "@/shared/i18n";
 import { type ViewAt, hrefOf } from "@/shared/lib/router";
 
-/** The host's map with its coverage window on a calendar (the conductor's Home `coverage`). */
-export const coverageHref = (calendar: number) => `/?coverage=${calendar}`;
+/** The host's coverage map of a calendar; null: the host has none. */
+export const coverageHref = (calendar: number) => host().coverageHref?.replaceAll("{calendar}", String(calendar)) ?? null;
 
 type Tab = "board" | "routing" | "jobs" | "settings";
 
 /** A calendar's pages side by side: its board, its routing, its jobs, its coverage on the host's map, its settings. */
 export function CalendarTabs({ calendar, at }: { calendar: Calendar; at: Tab }) {
   const t = useT();
+  const coverage = coverageHref(calendar.id);
   const tabs: { key: Tab | "coverage"; href: string }[] = [
     { key: "board", href: hrefOf({ view: "calendar", params: { calendar: calendar.id } }) },
     { key: "routing", href: hrefOf({ view: "routing", params: { calendar: calendar.id } }) },
     { key: "jobs", href: hrefOf({ view: "calendar_jobs", params: { calendar: calendar.id } }) },
-    { key: "coverage", href: coverageHref(calendar.id) },
+    ...(coverage === null ? [] : [{ key: "coverage" as const, href: coverage }]),
     ...(calendar.can_edit ? [{ key: "settings" as const, href: hrefOf({ view: "calendar", params: { calendar: calendar.id, settings: true } } satisfies ViewAt) }] : []),
   ];
   return (

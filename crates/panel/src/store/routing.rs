@@ -10,6 +10,7 @@ use panel_core::{
 	routing::{Mode, PostalCode, Why},
 };
 use sqlx::{SqliteConnection, types::Json};
+use uuid::Uuid;
 
 use super::{from_db, to_db};
 
@@ -20,9 +21,11 @@ type OutcomeRow = (
 	String,
 	i64,
 	String,
-	i64,
+	String,
 	Option<String>,
-	i64,
+	Option<i64>,
+	Option<i64>,
+	Option<String>,
 	Option<i64>,
 	Option<String>,
 	Option<i64>,
@@ -151,17 +154,26 @@ pub async fn pick_of(conn: &mut SqliteConnection, brand: &str, lead: &str) -> ey
 	row.map(|(at, worker, Json(why))| Ok((from_db(at)?, worker, why))).transpose()
 }
 
-/// A pick that chose a worker, and what became of its lead.
+/// How a worker was given a lead's slot.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Given {
+	/// The panel's pick: its mode, their chance, and how many could take it.
+	Picked { mode: Mode, p_ppm: u32, candidates: u32 },
+	/// An operator moved it to them; `by_name`: as the panel last saw them.
+	Operator { by: Uuid, by_name: Option<String> },
+	/// Journaled before routing said why.
+	Unrouted,
+}
+
+/// A slot given to a worker, and what became of its lead.
 #[derive(Clone, Debug)]
 pub struct Outcome {
 	pub brand: String,
 	pub lead: String,
 	pub at: Timestamp,
-	pub mode: Mode,
-	pub p_ppm: u32,
-	/// The lead's postal code, and how many could take it.
+	pub given: Given,
+	/// The lead's postal code.
 	pub area: Option<PostalCode>,
-	pub candidates: u32,
 	/// The lead's slot now, its status, and whether it is still theirs.
 	pub start_at: Option<Timestamp>,
 	pub status: BookingStatus,
@@ -172,17 +184,24 @@ pub struct Outcome {
 	pub paid: bool,
 }
 
-/// The picks of `calendar` that chose `worker` since `from`, newest first, each with its lead's booking now.
+/// The slots of `calendar` given to `worker` since `from`, newest first, each with its lead's booking
+/// now: every pick, and every other assignment that moved the slot to them from someone else or no one.
 pub async fn outcomes(conn: &mut SqliteConnection, calendar: i64, worker: i64, currency: &str, from: Timestamp) -> eyre::Result<Vec<Outcome>> {
 	let rows: Vec<OutcomeRow> = sqlx::query_as(
-		"SELECT rp.brand_id, rp.lead_id, rp.occurred_at, rp.mode, rp.p_ppm, rp.area, json_array_length(rp.why, '$.candidates'), \
-		 l.booking_start_at, l.booking_status, l.booking_worker, \
-		 (SELECT COALESCE(sum(p.commission), 0) FROM payments p WHERE p.brand_id = rp.brand_id AND p.lead_id = rp.lead_id AND p.currency = $3), \
-		 (SELECT COALESCE(sum(p.billed), 0) FROM payments p WHERE p.brand_id = rp.brand_id AND p.lead_id = rp.lead_id AND p.currency = $3), \
-		 (SELECT count(*) FROM payments p WHERE p.brand_id = rp.brand_id AND p.lead_id = rp.lead_id), \
-		 (SELECT group_concat(DISTINCT p.currency) FROM payments p WHERE p.brand_id = rp.brand_id AND p.lead_id = rp.lead_id AND p.currency != $3) \
-		 FROM routing_picks rp JOIN leads l ON l.brand_id = rp.brand_id AND l.lead_id = rp.lead_id \
-		 WHERE rp.calendar_id = $1 AND rp.worker_id = $2 AND rp.occurred_at >= $4 ORDER BY rp.occurred_at DESC, rp.event_id DESC",
+		"WITH given AS (SELECT be.event_id, be.brand_id, be.lead_id, be.worker_id, be.occurred_at, e.source_kind, e.source_id, \
+		 lag(be.worker_id) OVER (PARTITION BY be.brand_id, be.lead_id ORDER BY be.occurred_at, be.event_id) AS before \
+		 FROM booking_events be JOIN events e ON e.id = be.event_id WHERE be.kind = 'assigned' AND e.status = 'registered') \
+		 SELECT g.brand_id, g.lead_id, g.occurred_at, g.source_kind, g.source_id, rp.mode, rp.p_ppm, json_array_length(rp.why, '$.candidates'), \
+		 l.postal_code, l.booking_start_at, l.booking_status, l.booking_worker, \
+		 (SELECT COALESCE(sum(p.commission), 0) FROM payments p WHERE p.brand_id = g.brand_id AND p.lead_id = g.lead_id AND p.currency = $3), \
+		 (SELECT COALESCE(sum(p.billed), 0) FROM payments p WHERE p.brand_id = g.brand_id AND p.lead_id = g.lead_id AND p.currency = $3), \
+		 (SELECT count(*) FROM payments p WHERE p.brand_id = g.brand_id AND p.lead_id = g.lead_id), \
+		 (SELECT group_concat(DISTINCT p.currency) FROM payments p WHERE p.brand_id = g.brand_id AND p.lead_id = g.lead_id AND p.currency != $3) \
+		 FROM given g JOIN leads l ON l.brand_id = g.brand_id AND l.lead_id = g.lead_id \
+		 LEFT JOIN calendar_places cp ON cp.brand_id = l.brand_id AND cp.location_id = l.location_id \
+		 LEFT JOIN routing_picks rp ON rp.event_id = g.event_id \
+		 WHERE g.worker_id = $2 AND g.occurred_at >= $4 AND (rp.calendar_id = $1 OR (rp.event_id IS NULL AND cp.calendar_id = $1 AND g.before IS NOT g.worker_id)) \
+		 ORDER BY g.occurred_at DESC, g.event_id DESC",
 	)
 	.bind(calendar)
 	.bind(worker)
@@ -190,40 +209,55 @@ pub async fn outcomes(conn: &mut SqliteConnection, calendar: i64, worker: i64, c
 	.bind(to_db(from))
 	.fetch_all(&mut *conn)
 	.await
-	.wrap_err("reading a worker's picks")?;
-	rows.into_iter()
-		.map(
-			|(brand, lead, at, mode, p_ppm, area, candidates, start_at, status, now_worker, commission, billed, payments, foreign)| {
-				if let Some(foreign) = foreign {
-					eyre::bail!("lead {brand}/{lead} of calendar {calendar} has a payment in {foreign}, not the {currency} the calendar routes by");
-				}
-				Ok(Outcome {
-					at: from_db(at)?,
-					mode: Mode::parse(&mode).wrap_err_with(|| format!("stored pick mode of lead {brand}/{lead}"))?,
-					p_ppm: u32::try_from(p_ppm).wrap_err("a stored chance")?,
-					area: area
-						.as_deref()
-						.map(PostalCode::parse)
-						.transpose()
-						.wrap_err_with(|| format!("stored area of lead {brand}/{lead}"))?,
-					candidates: u32::try_from(candidates).wrap_err("a pick's candidates fit")?,
-					start_at: start_at.map(from_db).transpose()?,
-					status: status
-						.as_deref()
-						.map(BookingStatus::parse)
-						.transpose()
-						.wrap_err_with(|| format!("stored booking status of lead {brand}/{lead}"))?
-						.unwrap_or_default(),
-					still_theirs: now_worker == Some(worker),
-					commission,
-					billed,
-					paid: payments > 0,
-					brand,
-					lead,
-				})
+	.wrap_err("reading the slots given to a worker")?;
+	let mut out = Vec::with_capacity(rows.len());
+	for (brand, lead, at, kind, source, mode, p_ppm, candidates, area, start_at, status, now_worker, commission, billed, payments, foreign) in rows {
+		if let Some(foreign) = foreign {
+			eyre::bail!("lead {brand}/{lead} of calendar {calendar} has a payment in {foreign}, not the {currency} the calendar routes by");
+		}
+		let given = match (mode, p_ppm, candidates) {
+			(Some(mode), Some(p_ppm), Some(candidates)) => Given::Picked {
+				mode: Mode::parse(&mode).wrap_err_with(|| format!("stored pick mode of lead {brand}/{lead}"))?,
+				p_ppm: u32::try_from(p_ppm).wrap_err("a stored chance")?,
+				candidates: u32::try_from(candidates).wrap_err("a pick's candidates fit")?,
 			},
-		)
-		.collect()
+			(None, None, None) => match kind.as_str() {
+				"panel" => {
+					let by = Uuid::parse_str(&source).wrap_err("an operator's event names its user")?;
+					Given::Operator {
+						by,
+						by_name: super::users::name_of(conn, by).await?,
+					}
+				}
+				"booking" => Given::Unrouted,
+				other => eyre::bail!("lead {brand}/{lead}: a booking.assigned from source kind {other}, which the registry refuses"),
+			},
+			_ => eyre::bail!("lead {brand}/{lead}: a pick row without its mode, chance or candidates"),
+		};
+		out.push(Outcome {
+			at: from_db(at)?,
+			given,
+			area: area
+				.as_deref()
+				.map(PostalCode::parse)
+				.transpose()
+				.wrap_err_with(|| format!("stored area of lead {brand}/{lead}"))?,
+			start_at: start_at.map(from_db).transpose()?,
+			status: status
+				.as_deref()
+				.map(BookingStatus::parse)
+				.transpose()
+				.wrap_err_with(|| format!("stored booking status of lead {brand}/{lead}"))?
+				.unwrap_or_default(),
+			still_theirs: now_worker == Some(worker),
+			commission,
+			billed,
+			paid: payments > 0,
+			brand,
+			lead,
+		});
+	}
+	Ok(out)
 }
 
 /// The workers operators gave slots of `calendar`'s places to since `from`, one entry per

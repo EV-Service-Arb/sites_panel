@@ -36,7 +36,7 @@ function attribute(el: HTMLElement, name: string): string {
 /**
  * Registers `tag` as a self-rendering element (concierge web/src/shared/element/define-element.tsx): React in its
  * LIGHT DOM, overlays portaled into it, the locale off the closest `[lang]`, `[data-ready]` once the first render
- * committed. `api`, `base` and `csrf-cookie` are read on connect; the host sets them before.
+ * committed. `api`, `base`, `csrf-cookie` and `coverage-href` are read on connect; the host sets them before.
  */
 export function defineElement(tag: string, render: (element: HTMLElement) => ReactNode, onConnect: () => () => void = () => () => {}): void {
   class SitesElement extends HTMLElement {
@@ -49,7 +49,7 @@ export function defineElement(tag: string, render: (element: HTMLElement) => Rea
     connectedCallback() {
       // Light DOM: a host's PostHog autocapture and session replay would otherwise record the leads' PII shown here.
       this.classList.add("ph-no-capture");
-      settleHost({ api: attribute(this, "api"), base: attribute(this, "base"), csrfCookie: attribute(this, "csrf-cookie") });
+      settleHost({ api: attribute(this, "api"), base: attribute(this, "base"), csrfCookie: attribute(this, "csrf-cookie"), coverageHref: this.getAttribute("coverage-href") });
       attachStylesheet();
       followHostGmbs();
       const langHost = this.closest("[lang]");

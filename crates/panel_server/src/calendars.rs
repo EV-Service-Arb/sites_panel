@@ -27,7 +27,10 @@ use panel::{
 	calendar::{Appointment, CalendarError, CalendarView, LiveSlots, NewCalendar, NewMember, NewWorker},
 	job::Job,
 	routing::{Rates, Shares},
-	store::calendars::{StoredChange, StoredWorker},
+	store::{
+		calendars::{StoredChange, StoredWorker},
+		routing::Given,
+	},
 };
 use panel_core::{
 	booking::{BookingStatus, Closed, PhotoRole, Rejection},
@@ -978,7 +981,7 @@ struct WorkerPicksDto {
 	/// Every calendar of theirs (with `gmb`, those holding a selected place), this one included,
 	/// as the calendars are listed.
 	memberships: Vec<MembershipDto>,
-	/// Newest first.
+	/// Newest first: the panel's picks, and the slots moved to them otherwise.
 	picks: Vec<PickOutcomeDto>,
 	/// Oldest first: at each pick they were a candidate of, their ev and score then.
 	series: Vec<EvPointDto>,
@@ -995,17 +998,27 @@ struct MembershipDto {
 	routed: usize,
 }
 
+/// How they were given a slot.
+#[derive(JsonSchema, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+#[schemars(rename = "WorkerGiven")]
+enum GivenDto {
+	/// The panel's pick: its mode, their chance, how many could take it.
+	Pick { mode: Mode, p_ppm: u32, candidates: u32 },
+	/// An operator moved it to them; `by_name` null: one the panel has seen no name of.
+	Operator { by_name: Option<String> },
+	/// Journaled before routing said why.
+	None,
+}
+
 #[derive(JsonSchema, Serialize)]
 struct PickOutcomeDto {
 	brand_id: String,
 	lead_id: String,
-	picked_at: Timestamp,
-	mode: Mode,
-	p_ppm: u32,
+	given_at: Timestamp,
+	given: GivenDto,
 	/// The lead's postal code; null: it said none.
 	postal_code: Option<PostalCode>,
-	/// How many could take it.
-	candidates: u32,
 	/// The lead's slot now; null once canceled without one.
 	start_at: Option<Timestamp>,
 	status: BookingStatus,
@@ -1029,8 +1042,9 @@ struct EvPointDto {
 	measured_millicents: Option<i64>,
 }
 
-/// The picks of the window that chose a worker, each with what became of its lead and when it
-/// counts; and their ev and score at each pick they were a candidate of.
+/// The slots of the window given to a worker (the panel's picks, an operator's moves to them, those
+/// from before routing), each with what became of its lead and when it counts; and their ev and
+/// score at each pick they were a candidate of.
 ///
 /// 404 for a calendar not there or a worker not of it.
 async fn worker_picks(State(panel): State<Panel>, Ids(WorkerPath { id, worker }): Ids<WorkerPath>, Params(q): Params<GmbQuery>) -> ApiResult<Json<WorkerPicksDto>> {
@@ -1055,11 +1069,13 @@ async fn worker_picks(State(panel): State<Panel>, Ids(WorkerPath { id, worker })
 			.map(|o| PickOutcomeDto {
 				brand_id: o.brand,
 				lead_id: o.lead,
-				picked_at: o.at,
-				mode: o.mode,
-				p_ppm: o.p_ppm,
+				given_at: o.at,
+				given: match o.given {
+					Given::Picked { mode, p_ppm, candidates } => GivenDto::Pick { mode, p_ppm, candidates },
+					Given::Operator { by_name, .. } => GivenDto::Operator { by_name },
+					Given::Unrouted => GivenDto::None,
+				},
 				postal_code: o.area,
-				candidates: o.candidates,
 				start_at: o.start_at,
 				status: o.status,
 				still_theirs: o.still_theirs,

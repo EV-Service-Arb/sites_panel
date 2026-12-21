@@ -1003,8 +1003,9 @@ month (random picks per worker, ev given up against always the first);
 `GET …/routing/preview?start_at&postal_code&worker_id&priority_bp` — who a request would go to now
 and each one's chance; with a what-if priority, that ranking under it and the window's implied
 shares as recorded and as they would have been (re-ranked from each pick's journaled candidates);
-`GET …/routing/workers/{worker}` — the window's picks that chose them with their lead's postal code,
-how many could take it, its outcome (paid or not, billed, commission) and when it matures; their
+`GET …/routing/workers/{worker}` — the window's slots given them, each with how (the panel's pick
+and how many could take it; an operator's move to them, a re-timing not counted; or journaled before
+routing), their lead's postal code, its outcome (paid or not, billed, commission) and when it matures; their
 ev, score and own mean at each pick they were a candidate of; when they joined; and their rank in
 each of their calendars (`gmb=` narrowing them). An appointment's `pick` is its journaled why with
 whom it chose (the `booking.assigned`'s worker) and the settings' revision and window it ran under

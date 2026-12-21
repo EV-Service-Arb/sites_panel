@@ -7,6 +7,8 @@ Design, `@evinvest/uikit`, React in the elements' light DOM (the org's MFE patte
 <mfe-sites-nav  api="/api/sites" base="/sites" csrf-cookie="…">   the Sites dropdown: Work (Leads● Locations Pricing
                                                                     Invoices), Analysis (Overview Experiments), by /me
 <mfe-sites-panel api="/api/sites" base="/sites" csrf-cookie="…">  the page: one screen per view under `base`
+  optional, on both:  coverage-href="/…{calendar}…"                  the host's coverage map of a calendar, linked from
+                                                                    its tabs; absent: no Coverage tab
 
 the views are the document's x-views (VIEWS, panel_server::views::View): each one's path, query keys, needs and key;
 `parse`/`href` (@evinvest/views) read and write them, `mayOpen` gates each screen
