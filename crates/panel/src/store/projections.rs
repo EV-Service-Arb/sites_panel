@@ -148,7 +148,29 @@ pub async fn recompute_lead(conn: &mut SqliteConnection, brand: &BrandId, lead: 
 	let (booking, done) = booking_of(conn, brand, lead, &recorded).await?;
 	match lead::fold(&recorded, done) {
 		Some(state) => {
+			let job_was: Option<(Option<i64>, String, Option<i64>)> =
+				sqlx::query_as("SELECT booking_worker, booking_status, booking_start_at FROM leads WHERE brand_id = $1 AND lead_id = $2")
+					.bind(brand.as_str())
+					.bind(lead.as_str())
+					.fetch_optional(&mut *conn)
+					.await
+					.wrap_err("reading a lead's job as it stood")?;
 			upsert_lead(conn, &state, &booking).await?;
+			let job = (booking.worker, booking.status.as_str().to_owned(), booking.start_at.map(to_db));
+			let had_worker = job_was.as_ref().is_some_and(|(worker, ..)| worker.is_some());
+			if (job.0.is_some() || had_worker) && job_was.as_ref() != Some(&job) {
+				let seq: i64 = sqlx::query_scalar("UPDATE feed_seqs SET n = n + 1 WHERE feed = 'jobs' RETURNING n")
+					.fetch_one(&mut *conn)
+					.await
+					.wrap_err("taking the jobs feed's next seq")?;
+				sqlx::query("UPDATE leads SET job_seq = $3 WHERE brand_id = $1 AND lead_id = $2")
+					.bind(brand.as_str())
+					.bind(lead.as_str())
+					.bind(seq)
+					.execute(&mut *conn)
+					.await
+					.wrap_err("moving a lead to the jobs feed's end")?;
+			}
 			Ok(Some(state))
 		}
 		None => {

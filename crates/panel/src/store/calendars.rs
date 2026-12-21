@@ -367,6 +367,7 @@ pub async fn worker_sub(conn: &mut SqliteConnection, id: i64) -> eyre::Result<Op
 	Ok(sub.flatten())
 }
 
+/// Binds `worker` to `sub`, and moves their leads to the jobs feed's end: the feed names the sub.
 pub async fn bind(conn: &mut SqliteConnection, worker: i64, sub: Uuid) -> eyre::Result<()> {
 	sqlx::query("UPDATE workers SET sub = $2 WHERE id = $1 AND sub IS NULL")
 		.bind(worker)
@@ -374,6 +375,20 @@ pub async fn bind(conn: &mut SqliteConnection, worker: i64, sub: Uuid) -> eyre::
 		.execute(&mut *conn)
 		.await
 		.wrap_err("binding a worker")?;
+	sqlx::query(
+		"UPDATE leads SET job_seq = (SELECT n FROM feed_seqs WHERE feed = 'jobs') \
+		 + (SELECT count(*) FROM leads p WHERE p.booking_worker = $1 AND (p.brand_id, p.lead_id) <= (leads.brand_id, leads.lead_id)) \
+		 WHERE booking_worker = $1",
+	)
+	.bind(worker)
+	.execute(&mut *conn)
+	.await
+	.wrap_err("moving a worker's leads to the jobs feed's end")?;
+	sqlx::query("UPDATE feed_seqs SET n = n + (SELECT count(*) FROM leads WHERE booking_worker = $1) WHERE feed = 'jobs'")
+		.bind(worker)
+		.execute(&mut *conn)
+		.await
+		.wrap_err("counting the jobs feed on")?;
 	Ok(())
 }
 

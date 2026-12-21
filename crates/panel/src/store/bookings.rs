@@ -318,6 +318,38 @@ pub async fn all_keys(conn: &mut SqliteConnection) -> eyre::Result<Vec<(BrandId,
 		.collect()
 }
 
+// ── the jobs feed ───────────────────────────────────────────────────────────────────────
+
+/// A lead's job in the feed, after `after`, at most `limit`, by `seq`.
+pub async fn job_feed(conn: &mut SqliteConnection, after: i64, limit: i64) -> eyre::Result<Vec<sa_wire::feeds::Job>> {
+	type R = (i64, String, String, Option<i64>, Option<i64>, Option<Uuid>, String, Option<i64>, Option<i64>);
+	let rows: Vec<R> = sqlx::query_as(
+		"SELECT l.job_seq, l.brand_id, l.lead_id, p.gmb_id, l.booking_worker, w.sub, l.booking_status, l.booking_start_at, l.completed_at \
+		 FROM leads l LEFT JOIN places p ON p.brand_id = l.brand_id AND p.location_id = l.location_id AND NOT p.withdrawn \
+		 LEFT JOIN workers w ON w.id = l.booking_worker \
+		 WHERE l.job_seq > $1 ORDER BY l.job_seq LIMIT $2",
+	)
+	.bind(after)
+	.bind(limit)
+	.fetch_all(&mut *conn)
+	.await
+	.wrap_err("reading the jobs feed")?;
+	rows.into_iter()
+		.map(|(seq, brand, lead, gmb, worker, sub, status, start, done)| {
+			Ok(sa_wire::feeds::Job {
+				seq,
+				brand: sa_wire::ids::BrandId::parse(&brand).wrap_err_with(|| format!("the stored brand of job {seq}"))?,
+				lead,
+				gmb,
+				worker: worker.map(|id| sa_wire::feeds::JobWorker { id, sub }),
+				status: status.parse().wrap_err_with(|| format!("the stored status of job {seq}"))?,
+				start_at: start.map(from_db).transpose()?,
+				done_at: done.map(from_db).transpose()?,
+			})
+		})
+		.collect()
+}
+
 // ── the rule `job` ──────────────────────────────────────────────────────────────────────
 
 /// A slot given to a worker who signed in, moved, or canceled, not yet told them.

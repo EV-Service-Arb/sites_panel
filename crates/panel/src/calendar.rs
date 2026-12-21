@@ -582,6 +582,12 @@ impl Panel {
 		Ok(())
 	}
 
+	/// The jobs feed after `after`, at most `limit`.
+	pub async fn job_feed(&self, after: i64, limit: i64) -> eyre::Result<Vec<sa_wire::feeds::Job>> {
+		let mut conn = self.store.pool().acquire().await.wrap_err("a connection for the jobs feed")?;
+		crate::store::bookings::job_feed(&mut conn, after, limit).await
+	}
+
 	/// The worker `sub` signed in as, and the appointments given to them, with their customers'
 	/// contact.
 	pub async fn jobs(&self, sub: Uuid, from: Timestamp, to: Timestamp) -> eyre::Result<Jobs> {

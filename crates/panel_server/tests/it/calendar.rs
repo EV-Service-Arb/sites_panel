@@ -218,6 +218,15 @@ async fn an_operator_runs_a_calendar_and_a_worker_sees_their_jobs() {
 		StatusCode::NOT_FOUND
 	);
 	assert_eq!(ana.post(&format!("/api/v1/jobs/aquafix/{LEAD}/status"), json!({"status": "done"})).await.0, StatusCode::OK);
+	let (status, page) = hub.get("/api/conductor/jobs?after=0&limit=50").await;
+	assert_eq!(status, StatusCode::OK, "{page}");
+	let [job] = page["jobs"].as_array().unwrap().as_slice() else { panic!("the lead once, at its latest: {page}") };
+	assert_eq!(
+		(&job["lead"], &job["worker"], &job["status"], &job["gmb"]),
+		(&json!(LEAD), &json!({"id": w, "sub": worker_sub}), &json!("done"), &Value::Null)
+	);
+	assert!(job["done_at"].is_string(), "{job}");
+	assert_eq!(hub.get(&format!("/api/conductor/jobs?after={}&limit=50", page["next"])).await.1["jobs"], json!([]));
 	assert_eq!(
 		ana.post(&format!("/api/v1/jobs/aquafix/{LEAD}/status"), json!({"status": "no_show"})).await.1["code"],
 		"not_booked"

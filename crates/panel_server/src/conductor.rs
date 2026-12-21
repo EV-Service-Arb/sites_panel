@@ -119,6 +119,7 @@ pub(crate) fn reads(panel: Panel, locale: Locale, internal: Arc<InternalReads>, 
 		.route(feeds::SOURCES_RECEIVED, get(received))
 		.route(feeds::PLACES, get(places))
 		.route(feeds::INTERNAL_READS, get(internal_reads))
+		.route(feeds::JOBS, get(jobs))
 		.with_state(Reads { panel, locale, internal, verifier })
 }
 
@@ -239,6 +240,15 @@ async fn notifications(_: Conductor, State(r): State<Reads>, Params(q): Params<N
 	let next = notes.last().map_or(q.after, |note| note.seq);
 	let notes = notes.iter().map(|note| self::note(note, r.locale)).collect::<ApiResult<Vec<_>>>()?;
 	Ok(Json(NotePage { notes, next }))
+}
+
+async fn jobs(_: Conductor, State(r): State<Reads>, Params(q): Params<NotesQuery>) -> ApiResult<Json<feeds::JobPage>> {
+	if !(1..=MAX_NOTES).contains(&q.limit) || q.after < 0 {
+		return Err(Refusal::new(Code::BadRequest, format!("limit is 1–{MAX_NOTES}, after ≥ 0")));
+	}
+	let jobs = r.panel.job_feed(q.after, q.limit).await?;
+	let next = jobs.last().map_or(q.after, |job| job.seq);
+	Ok(Json(feeds::JobPage { jobs, next }))
 }
 
 async fn received(_: Conductor, State(r): State<Reads>) -> ApiResult<Json<Received>> {

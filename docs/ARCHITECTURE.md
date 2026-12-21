@@ -519,6 +519,13 @@ names last had an event received (`max(events.received_at)`); the conductor's "s
 `GET /api/conductor/places` → `{places: [{gmb_id, brand, slug}]}`: every place with a `gmb_id`
 but the withdrawn; the conductor's review kit mints a GMB's QR (`<brand>/avis/<slug>`) from it.
 
+### Jobs
+
+`GET /api/conductor/jobs?after&limit` → `sa_wire::feeds::JobPage`: a lead whose job has or had a
+worker, once, at its latest: its GBP, its worker and their sub, status, slot, when done. No PII.
+`leads.job_seq` moves a lead to the feed's end each time its worker, status or slot changes, and
+each of a worker's leads when they first sign in; `feed_seqs` keeps the count across rebuilds.
+
 ## Place settings
 
 A landing bakes its places into its build and lays over each, field by field, what the
