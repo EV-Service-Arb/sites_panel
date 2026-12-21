@@ -106,7 +106,7 @@ export function PhoneBoard({ calendar, calendars, onCreate, onCalendar, day, app
               {t("cal.phone.today")}
               {day === nowWall.date && <span className="normal-case">{t("cal.phone.now", { time: hhmm(nowWall.minutes) })}</span>}
             </h2>
-            <div className="flex gap-1.5 overflow-x-auto">
+            <div className="relative flex gap-1.5 overflow-x-auto">
               <Button size="sm" variant={only === null ? "primary" : "ghost"} onClick={() => setOnly(null)}>
                 {t("cal.workers.all")}
               </Button>
