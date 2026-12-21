@@ -135,6 +135,7 @@ export function CalendarBoard({ calendar, calendars, onCreate }: { calendar: Cal
         ];
   const placedShown = columns.flatMap((c) => c.items);
   const payUrl = lead === null || appts.status !== "ok" ? null : (appts.data.appointments.find((a) => a.brand === lead[0] && a.lead_id === lead[1])?.pay_url ?? null);
+  const appointment = lead === null || appts.status !== "ok" ? null : (appts.data.appointments.find((a) => a.brand === lead[0] && a.lead_id === lead[1]) ?? null);
   const hours = gridHours(calendar, mode === "week" ? week : [day], placedShown);
   const booked = inWeek.filter((s) => s.appt.booking.status === "booked").length;
   const held = inWeek.filter((s) => s.appt.booking.status === "held").length;
@@ -148,6 +149,7 @@ export function CalendarBoard({ calendar, calendars, onCreate }: { calendar: Cal
         leadRef={{ brand: lead[0], lead: lead[1] }}
         layout="page"
         payUrl={payUrl}
+        appointment={appointment}
         onLayout={() => setPage(false)}
         onClose={() => {
           setPage(false);
@@ -248,6 +250,7 @@ export function CalendarBoard({ calendar, calendars, onCreate }: { calendar: Cal
             leadRef={{ brand: lead[0], lead: lead[1] }}
             layout="sheet"
             payUrl={payUrl}
+            appointment={appointment}
             onLayout={() => setPage(true)}
             onClose={() => go({ lead: null })}
             onChanged={changed}

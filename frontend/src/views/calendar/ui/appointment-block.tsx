@@ -3,6 +3,7 @@ import type { CSSProperties } from "react";
 
 import { type Calendar, STATUS_CLASS, hhmm, initials, shortName, workerColor } from "@/entities/calendar";
 import { contactOf } from "@/entities/lead";
+import { WhyChip, useWhyLabel } from "@/entities/routing";
 import { useT } from "@/shared/i18n";
 import { useNow } from "@/shared/lib/use-now";
 
@@ -22,6 +23,7 @@ export function AppointmentBlock({ placed, calendar, style, selected, onOpen, on
   const holdLeft = b.status === "held" && b.hold_until !== null ? Math.max(0, Math.ceil((Date.parse(b.hold_until) - now) / 60_000)) : null;
   const detail = [c.need, worker && initials(worker.name)].filter(Boolean).join(" · ");
   const drag = onDragStart && movable(placed);
+  const why = useWhyLabel(appt);
   return (
     <button
       type="button"
@@ -45,6 +47,7 @@ export function AppointmentBlock({ placed, calendar, style, selected, onOpen, on
       ) : (
         detail !== "" && <span className="block truncate text-ink-soft">{detail}</span>
       )}
+      {b.worker_id !== null && <WhyChip kind={why.kind} label={why.label} className="mt-0.5 px-1 py-0 text-caption" />}
     </button>
   );
 }

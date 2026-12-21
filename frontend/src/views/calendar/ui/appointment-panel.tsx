@@ -3,8 +3,9 @@ import { Badge, Button, Select, SelectContent, SelectItem, SelectTrigger, Select
 import { ArrowLeft, ChevronRight, Clock, Copy, Maximize2, Minimize2, Phone, X } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
-import { type Calendar, dayTitle, hhmm, wallOf } from "@/entities/calendar";
+import { type Appointment, type Calendar, dayTitle, hhmm, wallOf } from "@/entities/calendar";
 import { BookingBadge, type LeadCard, type LeadEvent, type LeadRef, PriceText, contactOf, dialable, fieldsOf, quotedPrice } from "@/entities/lead";
+import { RoutingWhy } from "@/entities/routing";
 import { useMe } from "@/entities/session";
 import { useBookingWrite } from "@/features/manage-booking";
 import { api } from "@/shared/api";
@@ -25,6 +26,8 @@ export interface AppointmentPanelProps {
   layout: "sheet" | "page";
   /** While held: the link the customer pays the deposit by; null when the board's week holds no such appointment. */
   payUrl: string | null;
+  /** As the board read it: its routing why; null when the board's week holds no such appointment. */
+  appointment: Appointment | null;
   onLayout: () => void;
   onClose: () => void;
   onChanged: () => void;
@@ -58,7 +61,7 @@ const EVENT_WORDS: Record<string, MessageKey> = {
   "booking.refunded": "cal.event.refunded",
 };
 
-function Body({ calendar, leadRef, layout, payUrl, onLayout, onClose, onChanged, card }: AppointmentPanelProps & { card: LeadCard }) {
+function Body({ calendar, leadRef, layout, payUrl, appointment, onLayout, onClose, onChanged, card }: AppointmentPanelProps & { card: LeadCard }) {
   const t = useT();
   const locale = useLocale();
   const me = useMe();
@@ -200,7 +203,10 @@ function Body({ calendar, leadRef, layout, payUrl, onLayout, onClose, onChanged,
     </Section>
   );
 
-  const workerSection = (b.status === "booked" || b.status === "held") && b.start_at !== null && (
+  const why = appointment !== null && b.worker_id !== null && (
+    <RoutingWhy calendar={calendar} brand={lead.brand} leadId={lead.lead_id} workerId={b.worker_id} startAt={b.start_at} assigned={appointment.assigned} pick={appointment.pick} byline />
+  );
+  const workerSection = (b.status === "booked" || b.status === "held") && b.start_at !== null ? (
     <Section title={t("cal.worker")}>
       <Select value={b.worker_id === null ? "" : String(b.worker_id)} onValueChange={(v) => void assign(leadRef, { worker_id: Number(v) })}>
         <SelectTrigger className="w-full" aria-label={t("cal.worker")} disabled={!mayAct || busy}>
@@ -217,8 +223,11 @@ function Body({ calendar, leadRef, layout, payUrl, onLayout, onClose, onChanged,
         </SelectContent>
       </Select>
       {assigned && <p className="text-xs text-ink-soft">{t(assigned.source_kind === "booking" ? "cal.given.booking" : "cal.given.operator", { at: at(assigned.occurred_at) })}</p>}
+      {why}
       <FreeAlso calendar={calendar} leadRef={leadRef} mayGive={mayAct && !busy} onGive={(id) => void assign(leadRef, { worker_id: id })} />
     </Section>
+  ) : (
+    why && <Section title={t("cal.worker")}>{why}</Section>
   );
 
   const actions = mayAct && (
