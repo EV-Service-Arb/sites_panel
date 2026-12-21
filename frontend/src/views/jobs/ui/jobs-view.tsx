@@ -15,6 +15,8 @@ import { ErrorState } from "@/shared/ui/error-state";
 import { notifyFailure } from "@/shared/ui/notify";
 import { ScreenFrame } from "@/shared/ui/screen-frame";
 
+import { AskReview } from "./review-sheet";
+
 const keyOf = (j: Job) => `${j.brand}/${j.lead_id}`;
 
 /** A job with its start, on its calendar's clock: `/jobs` answers slots only. */
@@ -287,6 +289,7 @@ function JobDetail({ job, startsIn, onBack, actions }: { job: Slotted; startsIn:
           </dl>
         </Card>
         {actions}
+        {job.booking.status === "done" && <AskReview job={job} />}
       </div>
     </ScreenFrame>
   );

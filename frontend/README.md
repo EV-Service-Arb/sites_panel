@@ -15,7 +15,9 @@ an href no view takes (another path, a key or a word it does not know)          
 
 window events (CONTRACT §9)
   in:  ev:live {server message}   ev:live-status {status}   sa:gmbs {ids: number[] | null}
+       sa:review {brand, lead, url: string | null}
   out: ev:live-status-request     sa:gmbs-request   sa:title-count {count} (nav only)   sa:unauthenticated   ev:navigate {href}
+       sa:review-request {brand, lead}
   from the nav element: ev:keymap — each listed view's own key, under the scope its host assigns it
 ```
 
@@ -112,7 +114,9 @@ day with its workers as lanes; an empty slot books a lead waiting for one, a dra
 another worker), both through `…/booking/assign`, which refuses only an overlap — hours, time off and buffers are
 the operator's call, said beside each worker. Day or week, the settings and an appointment opened as a page are the
 screen's own state: the view's query names the calendar, the week and the open lead only. **Jobs** is a worker's
-own slots, read on the phone's clock: a job names no calendar, so no zone.
+own slots, read on the phone's clock: a job names no calendar, so no zone. A done job's "Ask for a review" asks the
+host for the job's review link (`sa:review-request`); the host answers `sa:review`, `url: null` where its place has no
+review page. The sheet draws it as a QR, an `sms:` to the customer and a copy; the phone never leaves the element.
 
 ## What the API does not answer yet
 
