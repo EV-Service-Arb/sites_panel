@@ -460,8 +460,11 @@ conductor's.
 
 ```text
 fan-out (2 s)    new leads (their counted creation ≤ 1 h old, still `created`; a suspect one
-                 headed "Suspect lead (antispam: …)"), leads created 30 min – 6.5 h ago never
-                 contacted (suspect ones not), payments (≤ 24 h), bookings made, moved or
+                 headed "Suspect lead (antispam: …)"), leads still never contacted at each step of
+                 `sa_alerts::LEAD_STEPS` (1, 3, 10, 30 min; until 6.5 h; suspect ones not; the
+                 claim climbs the steps, a late pass tells the latest alone, its event derived of
+                 the creation and the step), leads told new that no longer wait (`lead_taken`,
+                 ≤ 24 h, settling the creation's and each step's event), payments (≤ 24 h), bookings made, moved or
                  canceled (≤ 6 h; "… без заявки" for one without a lead), invoices paid
                  (`paid_at`) or cancelled / expired (`settled_at`, ≤ 24 h; `invoice_paid`,
                  `invoice_lost`; event = the invoice's id), a brand's calendar lost
@@ -470,7 +473,7 @@ fan-out (2 s)    new leads (their counted creation ≤ 1 h old, still `created`;
                  one note to `notifications`
 GET /api/conductor/notifications?after=<seq>&limit=<1..500>
                  `sa_alerts::NotePage` {notes: [{seq, rule, event_id, created_at, text,
-                  text_pii | null, skip_user | null, buttons, gmbs, tier?, link?}], next}: the notes
+                  text_pii | null, skip_user | null, buttons, gmbs, tier?, link?, step?, settles?}], next}: the notes
                   after `after`, oldest first, each passing `Note::check` against sites' feed
 ```
 
@@ -1079,4 +1082,3 @@ the leads' postal codes, journaled whatever their booking did.
   on an empty volume. One writer: one replica, rolled out with `Recreate`, never two pods on
   the volume at once. No init container: `serve` migrates on start, so rolling out an image
   with a new migration applies it, and rolling the image back does not undo it.
-

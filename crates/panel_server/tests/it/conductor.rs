@@ -7,7 +7,7 @@ use axum::{
 	http::{Method, Request, StatusCode},
 };
 use http_body_util::BodyExt;
-use jiff::Timestamp;
+use jiff::{SignedDuration, Timestamp};
 use panel::{
 	operator::{Actor, NewLead},
 	testing::{Conductor, TestDb, batch, event, grant, panel},
@@ -165,7 +165,7 @@ async fn a_new_lead_is_one_note_with_and_without_its_pii_and_its_buttons_call_ba
 		postal_code: None,
 	};
 	panel.create_lead(Actor(by), lead, now).await.unwrap();
-	assert_eq!(panel.fan_out(now, Locale::Ru).await.unwrap(), 1);
+	assert_eq!(panel.fan_out(now, Locale::Ru).await.unwrap(), 2, "it, and L-1 taken");
 	let body = notes(&app, &conductor, body["next"].as_i64().unwrap()).await;
 	assert_eq!(body["notes"][0]["skip_user"], by.to_string());
 	assert!(body["notes"][0]["text_pii"]["text"].as_str().unwrap().ends_with("Нужно: a tap"));
@@ -402,4 +402,45 @@ async fn a_lost_calendar_is_told_once_a_day_and_again_the_next_day() {
 	let text = json!("Calendar not read: aquafix\nBookings made in it are missed until its owner connects it again.\ninvalid_grant");
 	assert_eq!(told.len(), 2, "within the day, once; after it, again");
 	assert_eq!(told[0], (&json!("calendar_lost"), &text, &json!("/sites/places?brand=aquafix")));
+}
+
+/// A lead still waiting is told again at each step of `sa_alerts::LEAD_STEPS` it reaches, the step
+/// named; a fan-out come late tells only the latest. Taken, it settles what was told of it.
+#[tokio::test]
+async fn a_waiting_lead_climbs_the_steps_and_its_taking_settles_them() {
+	let db = TestDb::create().await;
+	let conductor = Conductor::new("k1");
+	let panel = panel(&db).await;
+	let app = app(panel.clone(), &conductor);
+	let at = Timestamp::now();
+	let mins = |m| at + SignedDuration::from_mins(m);
+	panel
+		.ingest(&grant("aquafix-site", SourceKind::Site, &["aquafix"]), &batch("aquafix-site", &[site_lead("L-1", at)]), at)
+		.await
+		.unwrap();
+	for (m, told) in [(0, 1), (1, 1), (2, 0), (11, 1), (12, 0)] {
+		assert_eq!(panel.fan_out(mins(m), Locale::En).await.unwrap(), told, "at {m} min");
+	}
+	let (brand, lead) = (BrandId::parse("aquafix").unwrap(), panel_core::ids::LeadId::parse("L-1").unwrap());
+	let take = panel::operator::StageMove::Contacted { channel: None };
+	panel.move_lead(Actor(uuid::Uuid::now_v7()), &brand, &lead, take, mins(12)).await.unwrap();
+	assert_eq!(panel.fan_out(mins(13), Locale::En).await.unwrap(), 1, "taken");
+	assert_eq!(panel.fan_out(mins(31), Locale::En).await.unwrap(), 0, "nothing waits");
+
+	let notes = notes(&app, &conductor, 0).await["notes"].as_array().unwrap().clone();
+	let told: Vec<(&str, &Value)> = notes.iter().map(|n| (n["rule"].as_str().unwrap(), n.get("step").unwrap_or(&Value::Null))).collect();
+	assert_eq!(
+		told,
+		[
+			("new_lead", &json!(null)),
+			("contact_overdue", &json!(1)),
+			("contact_overdue", &json!(3)),
+			("lead_taken", &json!(null))
+		]
+	);
+	let settles = notes[3]["settles"].as_array().unwrap();
+	for before in &notes[..3] {
+		assert!(settles.contains(&before["event_id"]), "{before}");
+	}
+	assert!(!settles.contains(&notes[3]["event_id"]));
 }

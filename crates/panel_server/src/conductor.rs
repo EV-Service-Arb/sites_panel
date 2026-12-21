@@ -222,6 +222,9 @@ fn note(n: &Notification, locale: Locale) -> ApiResult<Note> {
 		photo: None,
 		tier: n.tier,
 		link,
+		person: None,
+		step: n.step,
+		settles: n.settles.clone(),
 	};
 	note.check(Service::Sites).map_err(|error| Refusal::from(eyre::Report::from(error)))?;
 	Ok(note)

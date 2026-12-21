@@ -179,6 +179,67 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/calendars/{id}/routing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Each worker of a calendar as routing sees them now: their record, ev and score, their rank, the share they received against what the picks implied (overall and by week, with the changes that moved it), and what the random share cost by month.
+         * @description 500 when a counted lead has a payment in another currency than the calendar routes by.
+         */
+        get: operations["standing"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/calendars/{id}/routing/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Who a request from `postal_code` at `start_at` would go to now, and each eligible worker's chance; who could not take it, and why. With `worker_id` and `priority_bp`: how that priority would rank this request, and move the shares the window's picks implied.
+         * @description 422 `invalid_calendar` for one of `worker_id`, `priority_bp` without the other, a priority out
+         *     of range or a worker not of the calendar.
+         */
+        get: operations["preview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/calendars/{id}/routing/workers/{worker}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The picks of the window that chose a worker, each with what became of its lead and when it counts; and their ev and score at each pick they were a candidate of.
+         * @description 404 for a calendar not there or a worker not of it.
+         */
+        get: operations["worker_picks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/calendars/{id}/slots": {
         parameters: {
             query?: never;
@@ -187,7 +248,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * The calendar's free starts over `days` local days from `from`: the starts its landings offer (no sooner than the notice, none past the horizon), each with the workers free at it.
+         * The calendar's free starts over `days` local days from `from` for a lead in `postal_code`: the starts its landings offer (no sooner than the notice, none past the horizon), each with the covering workers free at it.
          * @description 400 for `days` out of 1–31.
          */
         get: operations["free_starts"];
@@ -208,9 +269,10 @@ export interface paths {
         };
         get?: never;
         /**
-         * A worker's week, time off and standing in a calendar, replaced whole (added when new).
+         * A worker's week, time off, coverage, priority and standing in a calendar, replaced whole (added when new).
          * @description 404 for a calendar or worker not there; 409 `stale`; 422 `invalid_calendar` naming each
-         *     refused field (`hours[0].opens`, `time_off[1].to`).
+         *     refused field (`hours[0].opens`, `time_off[1].to`, `coverage[2]`, `priority_bp`), and a 65th
+         *     worker (`worker`).
          */
         put: operations["set_member"];
         post?: never;
@@ -933,6 +995,8 @@ export interface components {
              *     sends them to.
              */
             pay_url: string | null;
+            /** @description The panel's latest pick for it, as journaled: whom it ranked, the draw, who it left out. */
+            pick: components["schemas"]["RoutingPick"] | null;
             /** @description The customer's name, phone, address and need, for a caller holding `sa:sites:work:pii:see`. */
             pii?: unknown;
             /** Format: int64 */
@@ -947,7 +1011,7 @@ export interface components {
             at: string;
             /**
              * Format: uuid
-             * @description The operator's user id; null: the panel picked as the visitor booked (the fewest that day).
+             * @description The operator's user id; null: the panel picked as the visitor booked (its `pick` says why).
              */
             by: string | null;
         };
@@ -1069,7 +1133,7 @@ export interface components {
         CalendarHistory: {
             changes: components["schemas"]["CalendarChange"][];
         };
-        /** @description How a calendar's slots are cut and offered. Every field is said: there is no default. */
+        /** @description How a calendar's slots are cut, offered and given. Every field is said: there is no default. */
         CalendarSettings: {
             /**
              * Format: uint32
@@ -1093,6 +1157,8 @@ export interface components {
             notice_minutes: number;
             /** @description Null: booked at once. */
             prepay: components["schemas"]["Prepay"] | null;
+            /** @description Who of the workers free at a start gets it. */
+            routing: components["schemas"]["RoutingSettings"];
             /**
              * Format: uint32
              * @description Between two starts, from the local midnight.
@@ -1109,9 +1175,16 @@ export interface components {
         CalendarWorker: {
             /** @description Given slots. */
             active: boolean;
+            /** @description The areas they serve in this calendar: `"all"` (a lead that said none too), or postal codes. */
+            coverage: components["schemas"]["Coverage"];
             /** @description Their week, in the calendar's time zone. */
             hours: components["schemas"]["OpeningHours"][];
             name: string;
+            /**
+             * Format: uint32
+             * @description The operator's priority: 10 000 is 1×, 0 reached by the random share alone.
+             */
+            priority_bp: number;
             time_off: components["schemas"]["TimeOff"][];
             /**
              * Format: date-time
@@ -1142,10 +1215,17 @@ export interface components {
         /** @enum {string} */
         ChangeKind: "set" | "remove";
         /**
+         * @description What a change of a calendar changed for its routing.
+         * @enum {string}
+         */
+        Changed: "settings" | "joined" | "active" | "coverage" | "priority";
+        /**
          * @description How the customer was reached.
          * @enum {string}
          */
         ContactChannel: "phone" | "whatsapp" | "email" | "telegram" | "other";
+        /** @description The areas a worker serves in a calendar. */
+        Coverage: components["schemas"]["Everywhere"] | components["schemas"]["PostalCode"][];
         /**
          * @description The currencies a quote or a payment may be in. Checked here, not in the registry: a rebuild
          *     must not re-judge what was journaled under an older list.
@@ -1186,6 +1266,24 @@ export interface components {
          * @enum {string}
          */
         ErrorCode: "already_attached" | "bad_request" | "booking_done" | "consent_expired" | "email_taken" | "forbidden" | "gmb_taken" | "google_refused" | "google_unavailable" | "idempotency_conflict" | "idempotency_key_taken" | "internal" | "invalid_calendar" | "invalid_pricing" | "invalid_settings" | "invoice_not_open" | "invoice_processing" | "invoices_unavailable" | "ledger_refused" | "ledger_unavailable" | "native_without_calendar" | "no_booking" | "no_calendar" | "no_won_job" | "not_booked" | "not_found" | "not_granted" | "payments_unavailable" | "place_exists" | "place_taken" | "scope_frozen" | "stale" | "too_large" | "unauthenticated" | "worker_busy" | "worker_unavailable";
+        EvPointDto: {
+            /** Format: date-time */
+            at: string;
+            /** Format: int64 */
+            ev_millicents: number;
+            /** Format: int64 */
+            score_millicents: number;
+        };
+        /**
+         * @description The word that says everywhere.
+         * @enum {string}
+         */
+        Everywhere: "all";
+        /**
+         * @description Why a member of the calendar was not among the eligible.
+         * @enum {string}
+         */
+        Excluded: "inactive" | "not_covering" | "not_free";
         /** @description One experiment of a brand: declared by its landing, overridden by an admin. */
         Experiment: {
             brand: components["schemas"]["BrandId"];
@@ -1280,6 +1378,8 @@ export interface components {
             worker_ids: number[];
         };
         FreeWorker: {
+            /** @description Whether they cover the lead's area; false: an operator's call past it. */
+            covers: boolean;
             /** @description Within their hours, clear of time off and buffers; false: an operator's call past them. */
             fits: boolean;
             name: string;
@@ -1376,6 +1476,17 @@ export interface components {
         GoogleConsentUrl: {
             /** @description Google's consent page, for the brand's calendar owner to open. */
             url: string;
+        };
+        ImpliedDto: {
+            /**
+             * Format: uint64
+             * @description In millionths of a pick.
+             */
+            implied_ppm: number;
+            /** Format: uint64 */
+            what_if_ppm: number;
+            /** Format: int64 */
+            worker_id: number;
         };
         /** @example bedrooms */
         InputId: string;
@@ -1509,6 +1620,8 @@ export interface components {
              *     `sa:sites:work:pii:see`; absent otherwise or when there is none.
              */
             pii?: unknown;
+            /** @description Where the job is: what routes a native booking to the workers covering it. */
+            postal_code: components["schemas"]["PostalCode"] | null;
             /**
              * Format: date
              * @description When the pricing model behind `quoted_cents` took effect.
@@ -1607,6 +1720,8 @@ export interface components {
             location: components["schemas"]["LocationId"];
             need: string;
             phone?: string | null;
+            /** @description Where the job is, five digits. */
+            postal_code?: components["schemas"]["PostalCode"] | null;
         };
         /** @description One event of a lead, as its card shows it. */
         LeadEvent: {
@@ -1703,6 +1818,14 @@ export interface components {
          * @enum {string}
          */
         Messenger: "whatsapp" | "telegram";
+        /**
+         * @description How a worker was picked.
+         *
+         *     - `exploit`: The highest score.
+         *     - `explore`: Drawn at random among the eligible.
+         * @enum {string}
+         */
+        Mode: "exploit" | "explore";
         /**
          * @description A part of a model a change names, in the model's order.
          *
@@ -1806,6 +1929,33 @@ export interface components {
         };
         /** @enum {string} */
         Permission: "sa:sites:analysis:experiments:edit" | "sa:sites:analysis:read" | "sa:sites:jobs:own" | "sa:sites:work:invoices:create" | "sa:sites:work:leads:edit" | "sa:sites:work:pii:see" | "sa:sites:work:places:edit" | "sa:sites:work:pricing:edit" | "sa:sites:work:read";
+        PickOutcomeDto: {
+            brand_id: string;
+            /**
+             * Format: int64
+             * @description Minor units of the calendar's routing currency.
+             */
+            commission: number;
+            lead_id: string;
+            /**
+             * Format: date-time
+             * @description When its outcome counts toward their record: the slot's start plus the maturity.
+             */
+            matures_at: string | null;
+            mode: components["schemas"]["Mode"];
+            /** Format: uint32 */
+            p_ppm: number;
+            /** Format: date-time */
+            picked_at: string;
+            /**
+             * Format: date-time
+             * @description The lead's slot now; null once canceled without one.
+             */
+            start_at: string | null;
+            status: components["schemas"]["BookingStatus"];
+            /** @description False: an operator gave the slot to another since. */
+            still_theirs: boolean;
+        };
         /** @description A place: its live settings, who set them last, and where it stands. */
         Place: {
             brand: components["schemas"]["BrandId"];
@@ -1905,6 +2055,8 @@ export interface components {
         Places: {
             places: components["schemas"]["PlaceSummary"][];
         };
+        /** @example 63000 */
+        PostalCode: string;
         /** @description A deposit asked before a slot is booked: integer minor units of the currency. */
         Prepay: {
             /** Format: int64 */
@@ -2097,6 +2249,21 @@ export interface components {
             brand: components["schemas"]["BrandId"];
             slug: components["schemas"]["LocationId"];
         };
+        /**
+         * @description Why the panel refuses a `native` `booking.requested` as it journals it: the verdict's
+         *     reason starts with the word and a colon (`slot_taken: …`), so a page knows to offer
+         *     another slot. Not journaled: the site sends a new event with another start.
+         *
+         *     - `slot_taken`: No worker of the calendar is free at that start any more.
+         *     - `area_not_covered`: No active worker of the calendar covers the lead's postal code (or, for a lead without
+         *     one, covers `all`).
+         *     - `slot_off_grid`: Not a start of the calendar's grid (its step from the local midnight).
+         *     - `slot_out_of_range`: Sooner than the calendar's notice, or past its horizon.
+         *     - `native_without_calendar`: The lead's place is in no calendar.
+         *     - `already_booked`: The lead has a slot already: an operator moves it.
+         * @enum {string}
+         */
+        Rejection: "slot_taken" | "area_not_covered" | "slot_off_grid" | "slot_out_of_range" | "native_without_calendar" | "already_booked";
         RemovePricing: {
             /**
              * Format: date-time
@@ -2113,6 +2280,251 @@ export interface components {
              */
             expected_updated_at?: string | null;
         };
+        /** @description A candidate as ranked. */
+        RoutingCandidate: {
+            /** Format: int64 */
+            assignments: number;
+            /** Format: uint32 */
+            day_load: number;
+            /**
+             * Format: int64
+             * @description Expected commission of one assignment, in thousandths of the currency's minor unit.
+             */
+            ev_millicents: number;
+            /**
+             * Format: uint32
+             * @description The chance this pick gives them, rounded down.
+             */
+            p_ppm: number;
+            /** Format: uint32 */
+            priority_bp: number;
+            /** Format: int64 */
+            score_millicents: number;
+            /** Format: int64 */
+            value: number;
+            /** Format: int64 */
+            worker_id: number;
+        };
+        /** @description A member of the calendar who was not eligible, and why. */
+        RoutingExcluded: {
+            why: components["schemas"]["Excluded"];
+            /** Format: int64 */
+            worker_id: number;
+        };
+        RoutingExploredMonth: {
+            /** @description The random picks each worker got. */
+            explored: components["schemas"]["WorkerCount"][];
+            /**
+             * Format: int64
+             * @description What the random picks gave up against always taking the first: Σ(first's ev − chosen's ev),
+             *     in thousandths of a minor unit; per request, divided by `picks`.
+             */
+            given_up_millicents: number;
+            /** Format: int64 */
+            given_up_per_pick_millicents: number;
+            /**
+             * Format: date
+             * @description Its first day.
+             */
+            month: string;
+            /** Format: uint32 */
+            picks: number;
+        };
+        RoutingMarker: {
+            /** Format: date-time */
+            at: string;
+            by: string;
+            changed: components["schemas"]["Changed"];
+            /**
+             * Format: int64
+             * @description Null: the calendar's settings.
+             */
+            worker_id: number | null;
+        };
+        /**
+         * @description Why a worker was given a request, as the panel journals it on its `booking.assigned`: what it
+         *     ranked, the draw, and who it left out. Read back, never recomputed.
+         */
+        RoutingPick: {
+            /** @description The lead's postal code; `None`: it said none. */
+            area?: components["schemas"]["PostalCode"] | null;
+            /**
+             * Format: int64
+             * @description The calendar's record the evs were weighed against.
+             */
+            calendar_assignments: number;
+            /** Format: int64 */
+            calendar_id: number;
+            /** Format: int64 */
+            calendar_value: number;
+            /** @description Ranked: the first is the exploit pick. */
+            candidates: components["schemas"]["RoutingCandidate"][];
+            currency: string;
+            /**
+             * Format: int64
+             * @description 0 to [`MAX_DRAW`].
+             */
+            draw: number;
+            excluded: components["schemas"]["RoutingExcluded"][];
+            /** Format: uint32 */
+            explore_bp: number;
+            mode: components["schemas"]["Mode"];
+            /** Format: uint32 */
+            prior_assignments: number;
+        };
+        /** @description Who the next request at a start, from an area, would go to. */
+        RoutingPreview: {
+            /**
+             * Format: int64
+             * @description The calendar's record the evs are weighed against.
+             */
+            assignments: number;
+            /**
+             * @description Ranked, each with the chance the pick would give them: the first is the pick outside the
+             *     random share.
+             */
+            candidates: components["schemas"]["RoutingCandidate"][];
+            /** Format: date-time */
+            end_at: string;
+            excluded: components["schemas"]["RoutingExcluded"][];
+            /** Format: uint32 */
+            explore_bp: number;
+            postal_code: components["schemas"]["PostalCode"] | null;
+            /** @description Why the request would be refused; null: it would be given. */
+            refused: components["schemas"]["Rejection"] | null;
+            /** Format: date-time */
+            start_at: string;
+            /** Format: int64 */
+            value: number;
+            /**
+             * @description Asked a what-if: this request's candidates under it, and each worker's implied share of the
+             *     window's picks as they were and as they would have been.
+             */
+            what_if: components["schemas"]["RoutingWhatIf"] | null;
+        };
+        /** @description How a calendar routes its requests. Every field is said: there is no default. */
+        RoutingSettings: {
+            /**
+             * @description ISO 4217: the commission counted. A payment in another on a counted lead is refused, not
+             *     left out.
+             */
+            currency: string;
+            /**
+             * Format: uint32
+             * @description The share of picks drawn at random among the eligible, in basis points (0–10 000).
+             */
+            explore_bp: number;
+            /**
+             * Format: uint32
+             * @description An assignment counts once its slot started this many days ago (0 to `window_days`): the
+             *     payments trail the job.
+             */
+            maturity_days: number;
+            /**
+             * Format: uint32
+             * @description How many of the calendar's average assignments a worker's own record is weighed against
+             *     (1–1000): a new worker starts at the calendar's mean.
+             */
+            prior_assignments: number;
+            /**
+             * Format: uint32
+             * @description The assignments counted: those whose slot started within this many days (1–366).
+             */
+            window_days: number;
+        };
+        /** @description What a worker received of the picks against what the picks implied. */
+        RoutingShares: {
+            /** Format: uint32 */
+            explored: number;
+            /**
+             * Format: uint64
+             * @description Σp over the picks they were a candidate of, in millionths: how many they were to receive.
+             */
+            implied_ppm: number;
+            /**
+             * Format: uint32
+             * @description The picks that chose them, and of those, the ones drawn at random.
+             */
+            received: number;
+            /**
+             * Format: uint64
+             * @description Σp(1−p), in millionths: the variance around implied; its square root is the band's half width.
+             */
+            variance_ppm: number;
+        };
+        /** @description How a calendar's workers stand for routing. */
+        RoutingStanding: {
+            /**
+             * Format: int64
+             * @description The calendar's record: what a worker's own is weighed against.
+             */
+            assignments: number;
+            /** Format: int64 */
+            calendar_id: number;
+            /**
+             * Format: date-time
+             * @description The assignments counted are those whose slot started in `[counted_from, counted_to)`; the
+             *     picks counted, those made from `counted_from` on.
+             */
+            counted_from: string;
+            /** Format: date-time */
+            counted_to: string;
+            /** @description The random share by local month, oldest first, every month of the window. */
+            exploration: components["schemas"]["RoutingExploredMonth"][];
+            /** @description The changes within the window that moved the shares, oldest first. */
+            markers: components["schemas"]["RoutingMarker"][];
+            /**
+             * Format: uint32
+             * @description The panel's picks counted.
+             */
+            picks: number;
+            /** Format: date-time */
+            revised_at: string;
+            revised_by: string;
+            /**
+             * Format: uint32
+             * @description The settings' revision (1: as created), who saved it and when.
+             */
+            revision: number;
+            routing: components["schemas"]["RoutingSettings"];
+            /** Format: int64 */
+            value: number;
+            /** @description By rank, the first the one a pick would take with everyone free. */
+            workers: components["schemas"]["WorkerStanding"][];
+        };
+        /** @description What a worker received of the picks against what the picks implied. */
+        RoutingWeek: {
+            /** Format: uint32 */
+            explored: number;
+            /**
+             * Format: uint64
+             * @description Σp over the picks they were a candidate of, in millionths: how many they were to receive.
+             */
+            implied_ppm: number;
+            /**
+             * Format: uint32
+             * @description The picks that chose them, and of those, the ones drawn at random.
+             */
+            received: number;
+            /**
+             * Format: uint64
+             * @description Σp(1−p), in millionths: the variance around implied; its square root is the band's half width.
+             */
+            variance_ppm: number;
+            /**
+             * Format: date
+             * @description Its local Monday.
+             */
+            week: string;
+        };
+        RoutingWhatIf: {
+            candidates: components["schemas"]["RoutingCandidate"][];
+            implied: components["schemas"]["ImpliedDto"][];
+            /** Format: uint32 */
+            priority_bp: number;
+            /** Format: int64 */
+            worker_id: number;
+        };
         SetCalendar: {
             /**
              * Format: date-time
@@ -2126,6 +2538,8 @@ export interface components {
         };
         SetCalendarWorker: {
             active: boolean;
+            /** @description `"all"`, or at most 500 postal codes, each once. */
+            coverage: components["schemas"]["Coverage"];
             /**
              * Format: date-time
              * @description The `updated_at` read; null (or absent) for a worker not in the calendar yet.
@@ -2134,6 +2548,11 @@ export interface components {
             expected_updated_at?: string | null;
             /** @description Their week, in the calendar's time zone, by the places' hours' rule. */
             hours: components["schemas"]["OpeningHours"][];
+            /**
+             * Format: uint32
+             * @description 0–100 000; 10 000 is 1×.
+             */
+            priority_bp: number;
             /** @description At most 100 spans, each ending after it starts. */
             time_off: components["schemas"]["TimeOff"][];
         };
@@ -2264,6 +2683,77 @@ export interface components {
              */
             updated_at: string;
         };
+        WorkerCount: {
+            /** Format: uint32 */
+            n: number;
+            /** Format: int64 */
+            worker_id: number;
+        };
+        /** @description A worker's picks in a calendar and their ev over the window. */
+        WorkerPicks: {
+            /** @description Newest first. */
+            picks: components["schemas"]["PickOutcomeDto"][];
+            /** @description Oldest first: at each pick they were a candidate of, their ev and score then. */
+            series: components["schemas"]["EvPointDto"][];
+        };
+        WorkerStanding: {
+            active: boolean;
+            /**
+             * Format: int64
+             * @description Counted assignments, and the commission they brought (minor units of `routing.currency`).
+             */
+            assignments: number;
+            coverage: components["schemas"]["Coverage"];
+            /**
+             * Format: uint32
+             * @description Of the counted: closed done, no-show, still booked, with a payment, done without one.
+             */
+            done: number;
+            /** Format: uint32 */
+            done_unpaid: number;
+            /**
+             * Format: int64
+             * @description Expected commission of their next assignment, in thousandths of a minor unit, and it times
+             *     their priority.
+             */
+            ev_millicents: number;
+            /**
+             * Format: int64
+             * @description Of the counted, those the random share gave them, and their commission.
+             */
+            explored_assignments: number;
+            /** Format: int64 */
+            explored_value: number;
+            name: string;
+            /** Format: uint32 */
+            no_show: number;
+            /** Format: uint32 */
+            open: number;
+            /**
+             * Format: uint32
+             * @description Slots operators gave them.
+             */
+            operator_assigns: number;
+            /** Format: uint32 */
+            paid: number;
+            /** Format: uint32 */
+            priority_bp: number;
+            /**
+             * Format: uint
+             * @description 1 the first.
+             */
+            rank: number;
+            /** Format: int64 */
+            score_millicents: number;
+            /** @description Over the window's picks. */
+            shares: components["schemas"]["RoutingShares"];
+            /** Format: int64 */
+            value: number;
+            /** @description By local week, oldest first, every week of the window. */
+            weeks: components["schemas"]["RoutingWeek"][];
+            /** Format: int64 */
+            worker_id: number;
+        };
         Workers: {
             workers: components["schemas"]["Worker"][];
         };
@@ -2302,7 +2792,9 @@ export type CallAttempt = components['schemas']['CallAttempt'];
 export type CallOutcome = components['schemas']['CallOutcome'];
 export type CallOutcomeBody = components['schemas']['CallOutcomeBody'];
 export type ChangeKind = components['schemas']['ChangeKind'];
+export type Changed = components['schemas']['Changed'];
 export type ContactChannel = components['schemas']['ContactChannel'];
+export type Coverage = components['schemas']['Coverage'];
 export type Currency = components['schemas']['Currency'];
 export type DayOfWeek = components['schemas']['DayOfWeek'];
 export type DayPart = components['schemas']['DayPart'];
@@ -2310,6 +2802,9 @@ export type DeleteCalendar = components['schemas']['DeleteCalendar'];
 export type DiscountOption = components['schemas']['DiscountOption'];
 export type Error = components['schemas']['Error'];
 export type ErrorCode = components['schemas']['ErrorCode'];
+export type EvPointDto = components['schemas']['EvPointDto'];
+export type Everywhere = components['schemas']['Everywhere'];
+export type Excluded = components['schemas']['Excluded'];
 export type Experiment = components['schemas']['Experiment'];
 export type ExperimentChange = components['schemas']['ExperimentChange'];
 export type ExperimentDeclared = components['schemas']['ExperimentDeclared'];
@@ -2331,6 +2826,7 @@ export type GmbPlace = components['schemas']['GmbPlace'];
 export type Gmbs = components['schemas']['Gmbs'];
 export type GoogleConsentAsked = components['schemas']['GoogleConsentAsked'];
 export type GoogleConsentUrl = components['schemas']['GoogleConsentUrl'];
+export type ImpliedDto = components['schemas']['ImpliedDto'];
 export type InputId = components['schemas']['InputId'];
 export type Invoice = components['schemas']['Invoice'];
 export type InvoiceState = components['schemas']['InvoiceState'];
@@ -2360,6 +2856,7 @@ export type ManualChannel = components['schemas']['ManualChannel'];
 export type Me = components['schemas']['Me'];
 export type Messaged = components['schemas']['Messaged'];
 export type Messenger = components['schemas']['Messenger'];
+export type Mode = components['schemas']['Mode'];
 export type ModelPart = components['schemas']['ModelPart'];
 export type MultiplyOption = components['schemas']['MultiplyOption'];
 export type NeedPricing = components['schemas']['NeedPricing'];
@@ -2371,6 +2868,7 @@ export type OpeningHours = components['schemas']['OpeningHours'];
 export type Paid = components['schemas']['Paid'];
 export type Payment = components['schemas']['Payment'];
 export type Permission = components['schemas']['Permission'];
+export type PickOutcomeDto = components['schemas']['PickOutcomeDto'];
 export type Place = components['schemas']['Place'];
 export type PlaceChange = components['schemas']['PlaceChange'];
 export type PlaceChangeKind = components['schemas']['PlaceChangeKind'];
@@ -2378,6 +2876,7 @@ export type PlaceHistory = components['schemas']['PlaceHistory'];
 export type PlaceLive = components['schemas']['PlaceLive'];
 export type PlaceSummary = components['schemas']['PlaceSummary'];
 export type Places = components['schemas']['Places'];
+export type PostalCode = components['schemas']['PostalCode'];
 export type Prepay = components['schemas']['Prepay'];
 export type PricePreview = components['schemas']['PricePreview'];
 export type PricePreviewRequest = components['schemas']['PricePreviewRequest'];
@@ -2395,8 +2894,20 @@ export type ProviderBookingStatus = components['schemas']['ProviderBookingStatus
 export type ProviderBookings = components['schemas']['ProviderBookings'];
 export type Rating = components['schemas']['Rating'];
 export type RegisterPlace = components['schemas']['RegisterPlace'];
+export type Rejection = components['schemas']['Rejection'];
 export type RemovePricing = components['schemas']['RemovePricing'];
 export type RevertPlaceSettings = components['schemas']['RevertPlaceSettings'];
+export type RoutingCandidate = components['schemas']['RoutingCandidate'];
+export type RoutingExcluded = components['schemas']['RoutingExcluded'];
+export type RoutingExploredMonth = components['schemas']['RoutingExploredMonth'];
+export type RoutingMarker = components['schemas']['RoutingMarker'];
+export type RoutingPick = components['schemas']['RoutingPick'];
+export type RoutingPreview = components['schemas']['RoutingPreview'];
+export type RoutingSettings = components['schemas']['RoutingSettings'];
+export type RoutingShares = components['schemas']['RoutingShares'];
+export type RoutingStanding = components['schemas']['RoutingStanding'];
+export type RoutingWeek = components['schemas']['RoutingWeek'];
+export type RoutingWhatIf = components['schemas']['RoutingWhatIf'];
 export type SetCalendar = components['schemas']['SetCalendar'];
 export type SetCalendarWorker = components['schemas']['SetCalendarWorker'];
 export type SetLocales = components['schemas']['SetLocales'];
@@ -2412,6 +2923,9 @@ export type SuspectFilter = components['schemas']['SuspectFilter'];
 export type TimeOff = components['schemas']['TimeOff'];
 export type Variant = components['schemas']['Variant'];
 export type Worker = components['schemas']['Worker'];
+export type WorkerCount = components['schemas']['WorkerCount'];
+export type WorkerPicks = components['schemas']['WorkerPicks'];
+export type WorkerStanding = components['schemas']['WorkerStanding'];
 export type Workers = components['schemas']['Workers'];
 export type $defs = Record<string, never>;
 export interface operations {
@@ -3614,6 +4128,296 @@ export interface operations {
             };
         };
     };
+    standing: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description How a calendar's workers stand for routing. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoutingStanding"];
+                };
+            };
+            /** @description `bad_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `forbidden` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `not_found` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `internal` */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted`, `payments_unavailable` */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    preview: {
+        parameters: {
+            query: {
+                /** @description The lead's area; absent: a lead that said none. */
+                postal_code?: components["schemas"]["PostalCode"] | null;
+                priority_bp?: number | null;
+                start_at: string;
+                /** @description A what-if: this worker at `priority_bp` — both or neither. */
+                worker_id?: number | null;
+            };
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Who the next request at a start, from an area, would go to. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoutingPreview"];
+                };
+            };
+            /** @description `bad_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `forbidden` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `not_found` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `internal` */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted`, `payments_unavailable` */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    worker_picks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+                worker: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A worker's picks in a calendar and their ev over the window. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkerPicks"];
+                };
+            };
+            /** @description `bad_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `forbidden` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `not_found` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `already_attached`, `booking_done`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_won_job`, `not_booked`, `place_exists`, `place_taken`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `internal` */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted`, `payments_unavailable` */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     free_starts: {
         parameters: {
             query: {
@@ -3621,6 +4425,11 @@ export interface operations {
                 days: number;
                 /** @description The first local day. */
                 from: string;
+                /**
+                 * @description The lead's area: only the workers covering it. Absent: a lead that said none, which only
+                 *     the workers covering `all` take.
+                 */
+                postal_code?: components["schemas"]["PostalCode"] | null;
             };
             header?: never;
             path: {
@@ -8220,11 +9029,14 @@ export const bookingMatchValues: ReadonlyArray<FlattenedDeepRequired<components>
 export const bookingStatusValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["BookingStatus"]> = ["none", "booked", "canceled", "done", "no_show", "requested", "held"];
 export const callOutcomeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["CallOutcome"]> = ["answered", "no_answer", "wrong_number", "later"];
 export const changeKindValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["ChangeKind"]> = ["set", "remove"];
+export const changedValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Changed"]> = ["settings", "joined", "active", "coverage", "priority"];
 export const contactChannelValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["ContactChannel"]> = ["phone", "whatsapp", "email", "telegram", "other"];
 export const currencyValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Currency"]> = ["EUR", "USD", "GBP", "AUD"];
 export const dayOfWeekValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["DayOfWeek"]> = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 export const dayPartValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["DayPart"]> = ["morning", "afternoon", "evening"];
 export const errorCodeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["ErrorCode"]> = ["already_attached", "bad_request", "booking_done", "consent_expired", "email_taken", "forbidden", "gmb_taken", "google_refused", "google_unavailable", "idempotency_conflict", "idempotency_key_taken", "internal", "invalid_calendar", "invalid_pricing", "invalid_settings", "invoice_not_open", "invoice_processing", "invoices_unavailable", "ledger_refused", "ledger_unavailable", "native_without_calendar", "no_booking", "no_calendar", "no_won_job", "not_booked", "not_found", "not_granted", "payments_unavailable", "place_exists", "place_taken", "scope_frozen", "stale", "too_large", "unauthenticated", "worker_busy", "worker_unavailable"];
+export const everywhereValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Everywhere"]> = ["all"];
+export const excludedValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Excluded"]> = ["inactive", "not_covering", "not_free"];
 export const funnelByValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["FunnelBy"]> = ["location"];
 export const funnelStepStageValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["FunnelStep"]["stage"]> = ["created", "contacted", "quoted", "won", "completed", "paid"];
 export const invoiceStateValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["InvoiceState"]> = ["cancelled", "expired", "creating", "open", "processing", "paid"];
@@ -8235,11 +9047,13 @@ export const leadSuspectValues: ReadonlyArray<FlattenedDeepRequired<components>[
 export const lostReasonValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["LostReason"]> = ["too_expensive", "no_answer", "went_elsewhere", "out_of_area", "not_needed", "spam", "other"];
 export const manualChannelValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["ManualChannel"]> = ["phone_inbound", "whatsapp", "telegram"];
 export const messengerValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Messenger"]> = ["whatsapp", "telegram"];
+export const modeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Mode"]> = ["exploit", "explore"];
 export const modelPartValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["ModelPart"]> = ["validFrom", "inputs", "needs", "general"];
 export const permissionValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Permission"]> = ["sa:sites:analysis:experiments:edit", "sa:sites:analysis:read", "sa:sites:jobs:own", "sa:sites:work:invoices:create", "sa:sites:work:leads:edit", "sa:sites:work:pii:see", "sa:sites:work:places:edit", "sa:sites:work:pricing:edit", "sa:sites:work:read"];
 export const placeChangeKindValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["PlaceChangeKind"]> = ["register", "set", "revert", "withdraw", "restore"];
 export const providerValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Provider"]> = ["manual", "link", "google_calendar", "cal_com", "native"];
 export const providerBookingStatusValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["ProviderBookingStatus"]> = ["booked", "canceled"];
+export const rejectionValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Rejection"]> = ["slot_taken", "area_not_covered", "slot_off_grid", "slot_out_of_range", "native_without_calendar", "already_booked"];
 export const stageValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Stage"]> = ["created", "contacted", "quoted", "won", "completed", "paid", "lost"];
 export const statusValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Status"]> = ["registered", "unregistered", "invalid"];
 export const suspectFilterValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["SuspectFilter"]> = ["only", "exclude"];

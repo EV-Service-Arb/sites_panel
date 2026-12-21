@@ -15,7 +15,7 @@ use panel_core::{
 	invoice::InvoiceState,
 	notify::{BookingChange, LeadNote, Locale, Note, Rendered},
 };
-use sa_alerts::{Rule, Tier};
+use sa_alerts::{LEAD_STEPS, Rule, Tier};
 use sa_wire::ids::BrandId;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -37,6 +37,11 @@ const NEW_LEAD_WINDOW: SignedDuration = SignedDuration::from_hours(1);
 
 /// A lead is reminded of while it has been overdue for less than this.
 const OVERDUE_WINDOW: SignedDuration = SignedDuration::from_hours(6);
+
+const _: () = assert!(LEAD_STEPS[LEAD_STEPS.len() - 1].as_secs() == CONTACT_SLA.as_secs(), "the last step is the SLA");
+
+/// A lead told of as new is told taken while that is younger than this.
+const TAKEN_WINDOW: SignedDuration = SignedDuration::from_hours(24);
 
 /// A payment is told of while its record is younger than this.
 const PAYMENT_WINDOW: SignedDuration = SignedDuration::from_hours(24);
@@ -71,6 +76,10 @@ pub struct Notification {
 	pub text_pii: Option<Rendered>,
 	/// Who did what the note tells (typed the lead in, set the slot): they know of it already.
 	pub skip_user: Option<Uuid>,
+	/// A `contact_overdue`'s step of [`LEAD_STEPS`].
+	pub step: Option<u8>,
+	/// The earlier notes' events it makes moot.
+	pub settles: Vec<Uuid>,
 	/// The brand it is about.
 	pub brand: Option<String>,
 	/// The lead it is about, `(brand, lead)`.
@@ -113,6 +122,21 @@ impl From<Plain> for Rendered {
 	}
 }
 
+/// What the fan-out claims before a note is appended.
+enum Claim {
+	/// An event, told once under the note's rule (and its event).
+	Once(Uuid),
+	/// A waiting lead's creation, up to a step of [`LEAD_STEPS`].
+	Step(Uuid, u8),
+	/// A lead's creation, told taken once.
+	Taken(Uuid),
+}
+
+/// The event a waiting lead's step is told under.
+fn step_event(creation: Uuid, step: u8) -> Uuid {
+	crate::derived_id(b"sa-panel/contact-overdue/v1/", &[creation.as_bytes(), &[step]])
+}
+
 /// A slot as the place reads it: Paris time (every place is in France, v1), or UTC, said so,
 /// where the system has no time zone database.
 fn place_time(at: Timestamp) -> String {
@@ -144,7 +168,8 @@ impl Panel {
 		let mut conn = self.store.pool().acquire().await.wrap_err("a connection for the fan-out")?;
 		db::prune(&mut conn, now - NOTE_KEEP, now - CLAIM_KEEP).await?;
 		let new = db::new_leads(&mut conn, now - NEW_LEAD_WINDOW, BATCH).await?;
-		let overdue = db::overdue_leads(&mut conn, now - CONTACT_SLA - OVERDUE_WINDOW, now - CONTACT_SLA, BATCH).await?;
+		let steps: Vec<Timestamp> = LEAD_STEPS.iter().map(|after| now - *after).collect();
+		let waiting = db::waiting_leads(&mut conn, now - CONTACT_SLA - OVERDUE_WINDOW, &steps, BATCH).await?;
 		let payments = db::new_payments(&mut conn, now - PAYMENT_WINDOW, BATCH).await?;
 		let mut appended = 0;
 		for c in &new {
@@ -160,9 +185,9 @@ impl Panel {
 				Some(_) => Some(Tier::Info),
 				None => self.lead_pii(c)?.as_ref().and_then(urgency),
 			};
-			appended += self.append(&mut conn, Rule::NewLead, c.event_id, lead, c.entered_by, note, tier, now, locale).await?;
+			appended += self.append(&mut conn, Claim::Once(c.event_id), lead, c.entered_by, note, tier, &[], now, locale).await?;
 		}
-		for c in &overdue {
+		for (c, step) in &waiting {
 			let waiting = c.created_at.map_or(CONTACT_SLA, |at| now.duration_since(at));
 			let note = |pii: bool| {
 				Ok(Note::ContactOverdue {
@@ -171,7 +196,19 @@ impl Panel {
 				})
 			};
 			let lead = Some((c.brand_id.as_str(), Some(c.lead_id.as_str())));
-			appended += self.append(&mut conn, Rule::ContactOverdue, c.event_id, lead, None, note, None, now, locale).await?;
+			appended += self.append(&mut conn, Claim::Step(c.event_id, *step), lead, None, note, None, &[], now, locale).await?;
+		}
+		for (c, contacted) in db::taken_leads(&mut conn, now - TAKEN_WINDOW, BATCH).await? {
+			let waited = contacted.zip(c.created_at).map(|(to, from)| to.duration_since(from));
+			let note = |pii: bool| {
+				Ok(Note::LeadTaken {
+					lead: self.lead_note(&c, pii)?,
+					waited,
+				})
+			};
+			let lead = Some((c.brand_id.as_str(), Some(c.lead_id.as_str())));
+			let settles: Vec<Uuid> = std::iter::once(c.event_id).chain((1..=LEAD_STEPS.len() as u8).map(|step| step_event(c.event_id, step))).collect();
+			appended += self.append(&mut conn, Claim::Taken(c.event_id), lead, None, note, None, &settles, now, locale).await?;
 		}
 		for p in payments {
 			let lead = Some((p.brand_id.as_str(), Some(p.lead_id.as_str())));
@@ -182,9 +219,7 @@ impl Panel {
 				commission: p.commission,
 				currency: p.currency,
 			};
-			appended += self
-				.append(&mut conn, Rule::PaymentReceived, p.event_id, lead, None, |_| Ok(note.clone()), None, now, locale)
-				.await?;
+			appended += self.append(&mut conn, Claim::Once(p.event_id), lead, None, |_| Ok(note.clone()), None, &[], now, locale).await?;
 		}
 		for t in store::bookings::to_tell(&mut conn, now - BOOKING_WINDOW, BATCH).await? {
 			let change = match (t.kind.as_str(), t.moved) {
@@ -221,7 +256,7 @@ impl Panel {
 				})
 			};
 			let lead = candidate.as_ref().map(|c| (c.brand_id.as_str(), Some(c.lead_id.as_str())));
-			appended += self.append(&mut conn, Rule::Booked, t.event_id, lead, t.by, note, None, now, locale).await?;
+			appended += self.append(&mut conn, Claim::Once(t.event_id), lead, t.by, note, None, &[], now, locale).await?;
 		}
 		for r in db::refunds_to_tell(&mut conn, now - BOOKING_WINDOW, BATCH).await? {
 			let (brand, lead) = (BrandId::parse(&r.brand_id)?, LeadId::parse(&r.lead_id)?);
@@ -248,21 +283,18 @@ impl Panel {
 				})
 			};
 			let lead = Some((candidate.brand_id.as_str(), Some(candidate.lead_id.as_str())));
-			appended += self.append(&mut conn, Rule::Booked, r.event_id, lead, None, note, None, now, locale).await?;
+			appended += self.append(&mut conn, Claim::Once(r.event_id), lead, None, note, None, &[], now, locale).await?;
 		}
 		for i in db::settled_invoices(&mut conn, now - INVOICE_WINDOW, BATCH).await? {
-			let (rule, note) = match i.state {
-				InvoiceState::Paid => (Rule::InvoicePaid, Note::InvoicePaid { amount: i.amount, memo: i.memo }),
-				state => (
-					Rule::InvoiceLost,
-					Note::InvoiceLost {
-						amount: i.amount,
-						memo: i.memo,
-						expired: state == InvoiceState::Expired,
-					},
-				),
+			let note = match i.state {
+				InvoiceState::Paid => Note::InvoicePaid { amount: i.amount, memo: i.memo },
+				state => Note::InvoiceLost {
+					amount: i.amount,
+					memo: i.memo,
+					expired: state == InvoiceState::Expired,
+				},
 			};
-			appended += self.append(&mut conn, rule, i.id, None, None, |_| Ok(note.clone()), None, now, locale).await?;
+			appended += self.append(&mut conn, Claim::Once(i.id), None, None, |_| Ok(note.clone()), None, &[], now, locale).await?;
 		}
 		Ok(appended)
 	}
@@ -287,7 +319,7 @@ impl Panel {
 			brand: brand.as_str().to_owned(),
 			error: why.to_owned(),
 		};
-		self.append(&mut conn, Rule::CalendarLost, of(0), Some((brand.as_str(), None)), None, |_| Ok(note.clone()), None, now, locale)
+		self.append(&mut conn, Claim::Once(of(0)), Some((brand.as_str(), None)), None, |_| Ok(note.clone()), None, &[], now, locale)
 			.await?;
 		Ok(())
 	}
@@ -298,20 +330,31 @@ impl Panel {
 	async fn append(
 		&self,
 		conn: &mut sqlx::SqliteConnection,
-		rule: Rule,
-		event: Uuid,
+		claim: Claim,
 		lead: Option<(&str, Option<&str>)>,
 		skip_user: Option<Uuid>,
 		note: impl Fn(bool) -> eyre::Result<Note>,
 		tier: Option<Tier>,
+		settles: &[Uuid],
 		now: Timestamp,
 		locale: Locale,
 	) -> eyre::Result<usize> {
+		let without = note(false)?;
+		let rule = without.rule();
 		let mut tx = store::begin_write(&mut *conn).await?;
-		if !db::claim_fanout(&mut tx, rule, event, now).await? {
+		let (claimed, event, step) = match claim {
+			Claim::Once(event) => (db::claim_fanout(&mut tx, rule, event, now).await?, event, None),
+			Claim::Step(creation, step) => (db::claim_step(&mut tx, creation, step, now).await?, step_event(creation, step), Some(step)),
+			Claim::Taken(creation) => (
+				db::claim_fanout(&mut tx, rule, creation, now).await?,
+				crate::derived_id(b"sa-panel/lead-taken/v1/", &[creation.as_bytes()]),
+				None,
+			),
+		};
+		assert_eq!(step.is_some(), rule == Rule::ContactOverdue, "a step is a waiting lead's");
+		if !claimed {
 			return Ok(0);
 		}
-		let without = note(false)?;
 		let text = without.render(locale);
 		let with = note(true)?.render(locale);
 		let texts = SealedTexts {
@@ -329,6 +372,8 @@ impl Panel {
 				brand: lead.map(|(b, _)| b),
 				lead: lead.and_then(|(_, l)| l),
 				buttons: without.buttons().iter().map(|b| b.as_str()).collect(),
+				step,
+				settles,
 				skip_user,
 				texts_sealed: &sealed,
 				data_key_fp: self.key.fingerprint(),
@@ -367,6 +412,8 @@ impl Panel {
 					text: texts.text.into(),
 					text_pii: texts.text_pii.map(Into::into),
 					skip_user: n.skip_user,
+					step: n.step,
+					settles: n.settles,
 					brand: n.brand,
 					lead: n.lead,
 					gmb: n.gmb,

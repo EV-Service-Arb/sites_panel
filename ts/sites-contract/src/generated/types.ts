@@ -172,4 +172,8 @@ time_zone: string, duration_minutes: number,
 /**
  * The deposit a slot waits for; null: booked at once.
  */
-prepay: Prepay | null, days: Array<SlotDay>, };
+prepay: Prepay | null, days: Array<SlotDay>, 
+/**
+ * Asked for a postal code: whether an active worker covers it. Absent when none was asked.
+ */
+covered?: boolean, };

@@ -58,29 +58,83 @@ pub async fn new_leads(conn: &mut SqliteConnection, since: Timestamp, limit: i64
 	rows.into_iter().map(lead_candidate).collect()
 }
 
-/// Leads created in `[since, before)` and still not contacted — past the SLA when `before`
-/// is now minus it — not yet reminded of. Keyed by their creation event. A lead the antispam
-/// doubted is told of once, as such, and never chased: its SLA is nobody's promise.
-pub async fn overdue_leads(conn: &mut SqliteConnection, since: Timestamp, before: Timestamp, limit: i64) -> eyre::Result<Vec<LeadCandidate>> {
-	let rows: Vec<LeadCandidateDb> = sqlx::query_as(
-		"SELECT c.id, l.brand_id, l.lead_id, l.location_id, l.created_at, c.pii_sealed, c.data_key_fp, \
-		 CASE WHEN c.source_kind = 'panel' THEN c.source_id END, l.suspect FROM leads l \
-		 JOIN events c ON c.id = ( \
-		   SELECT e.id FROM events e \
-		   WHERE e.brand_id = l.brand_id AND e.lead_id = l.lead_id AND e.type = 'lead.created' AND e.status = 'registered' \
-		   ORDER BY e.received_at, e.id LIMIT 1 \
-		 ) \
-		 WHERE l.stage = 'created' AND l.contacted_at IS NULL AND l.created_at >= $1 AND l.created_at < $2 AND l.suspect IS NULL \
-		 AND NOT EXISTS (SELECT 1 FROM fanout t WHERE t.rule = 'contact_overdue' AND t.event_id = c.id) \
-		 ORDER BY l.created_at LIMIT $3",
+/// Leads created at or after `since` and still not contacted that reached a step not yet claimed:
+/// `steps`, when each is reached by a lead created then, latest first. Keyed by their creation
+/// event, with the step reached. A lead the antispam doubted is told of once, as such, and never
+/// chased: its SLA is nobody's promise.
+pub async fn waiting_leads(conn: &mut SqliteConnection, since: Timestamp, steps: &[Timestamp], limit: i64) -> eyre::Result<Vec<(LeadCandidate, u8)>> {
+	type Row = (
+		Uuid,
+		String,
+		String,
+		Option<String>,
+		Option<i64>,
+		Option<Vec<u8>>,
+		Option<Vec<u8>>,
+		Option<String>,
+		Option<String>,
+		u8,
+	);
+	let rows: Vec<Row> = sqlx::query_as(
+		"SELECT * FROM ( \
+		   SELECT c.id, l.brand_id, l.lead_id, l.location_id, l.created_at, c.pii_sealed, c.data_key_fp, \
+		   CASE WHEN c.source_kind = 'panel' THEN c.source_id END, l.suspect, \
+		   (SELECT count(*) FROM json_each($2) s WHERE l.created_at <= s.value) AS reached FROM leads l \
+		   JOIN events c ON c.id = ( \
+		     SELECT e.id FROM events e \
+		     WHERE e.brand_id = l.brand_id AND e.lead_id = l.lead_id AND e.type = 'lead.created' AND e.status = 'registered' \
+		     ORDER BY e.received_at, e.id LIMIT 1 \
+		   ) \
+		   WHERE l.stage = 'created' AND l.contacted_at IS NULL AND l.created_at >= $1 AND l.suspect IS NULL \
+		 ) w WHERE w.reached > 0 \
+		 AND NOT EXISTS (SELECT 1 FROM fanout t WHERE t.rule = 'contact_overdue' AND t.event_id = w.id AND t.step >= w.reached) \
+		 ORDER BY w.created_at LIMIT $3",
 	)
 	.bind(to_db(since))
-	.bind(to_db(before))
+	.bind(Json(steps.iter().map(|at| to_db(*at)).collect::<Vec<_>>()))
 	.bind(limit)
 	.fetch_all(&mut *conn)
 	.await
-	.wrap_err("finding overdue leads to remind of")?;
-	rows.into_iter().map(lead_candidate).collect()
+	.wrap_err("finding leads still waiting")?;
+	rows.into_iter()
+		.map(|(id, brand, lead, location, created, pii, fp, by, suspect, reached)| Ok((lead_candidate((id, brand, lead, location, created, pii, fp, by, suspect))?, reached)))
+		.collect()
+}
+
+/// Leads told of as new at or after `since` that no longer wait for their first contact, not yet
+/// told taken; with when they were contacted, if they were.
+pub async fn taken_leads(conn: &mut SqliteConnection, since: Timestamp, limit: i64) -> eyre::Result<Vec<(LeadCandidate, Option<Timestamp>)>> {
+	type Row = (
+		Uuid,
+		String,
+		String,
+		Option<String>,
+		Option<i64>,
+		Option<Vec<u8>>,
+		Option<Vec<u8>>,
+		Option<String>,
+		Option<String>,
+		Option<i64>,
+	);
+	let rows: Vec<Row> = sqlx::query_as(
+		"SELECT c.id, l.brand_id, l.lead_id, l.location_id, l.created_at, c.pii_sealed, c.data_key_fp, \
+		 CASE WHEN c.source_kind = 'panel' THEN c.source_id END, l.suspect, l.contacted_at FROM fanout n \
+		 JOIN events c ON c.id = n.event_id \
+		 JOIN leads l ON l.brand_id = c.brand_id AND l.lead_id = c.lead_id \
+		 WHERE n.rule = 'new_lead' AND n.fanned_at >= $1 AND (l.stage <> 'created' OR l.contacted_at IS NOT NULL) \
+		 AND NOT EXISTS (SELECT 1 FROM fanout t WHERE t.rule = 'lead_taken' AND t.event_id = c.id) \
+		 ORDER BY n.fanned_at LIMIT $2",
+	)
+	.bind(to_db(since))
+	.bind(limit)
+	.fetch_all(&mut *conn)
+	.await
+	.wrap_err("finding leads taken")?;
+	rows.into_iter()
+		.map(|(id, brand, lead, location, created, pii, fp, by, suspect, contacted)| {
+			Ok((lead_candidate((id, brand, lead, location, created, pii, fp, by, suspect))?, contacted.map(from_db).transpose()?))
+		})
+		.collect()
 }
 
 /// A payment not yet told of.
@@ -213,10 +267,28 @@ pub async fn claim_fanout(conn: &mut SqliteConnection, rule: Rule, event_id: Uui
 	Ok(done == 1)
 }
 
+/// Moves a waiting lead's claim up to `step`; `false` when it already stood there or higher.
+pub async fn claim_step(conn: &mut SqliteConnection, creation: Uuid, step: u8, now: Timestamp) -> eyre::Result<bool> {
+	let done = sqlx::query(
+		"INSERT INTO fanout (rule, event_id, fanned_at, step) VALUES ('contact_overdue', $1, $2, $3) \
+		 ON CONFLICT (rule, event_id) DO UPDATE SET fanned_at = excluded.fanned_at, step = excluded.step WHERE fanout.step < excluded.step",
+	)
+	.bind(creation)
+	.bind(to_db(now))
+	.bind(step)
+	.execute(&mut *conn)
+	.await
+	.wrap_err("moving a waiting lead's claim up")?
+	.rows_affected();
+	Ok(done == 1)
+}
+
 /// A note to append, its texts sealed.
 pub struct NewNote<'a> {
 	pub rule: Rule,
 	pub event_id: Uuid,
+	pub step: Option<u8>,
+	pub settles: &'a [Uuid],
 	pub brand: Option<&'a str>,
 	pub lead: Option<&'a str>,
 	pub buttons: Vec<&'static str>,
@@ -228,8 +300,8 @@ pub struct NewNote<'a> {
 /// Appends a note: its `seq` is the next one, in commit order (one writer).
 pub async fn append(conn: &mut SqliteConnection, n: &NewNote<'_>, now: Timestamp) -> eyre::Result<()> {
 	sqlx::query(
-		"INSERT INTO notifications (rule, event_id, created_at, brand_id, lead_id, buttons, skip_user, texts_sealed, data_key_fp) \
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+		"INSERT INTO notifications (rule, event_id, created_at, brand_id, lead_id, buttons, skip_user, texts_sealed, data_key_fp, step, settles) \
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
 	)
 	.bind(n.rule.as_ref())
 	.bind(n.event_id)
@@ -240,6 +312,8 @@ pub async fn append(conn: &mut SqliteConnection, n: &NewNote<'_>, now: Timestamp
 	.bind(n.skip_user)
 	.bind(n.texts_sealed)
 	.bind(n.data_key_fp.as_slice())
+	.bind(n.step)
+	.bind(Json(n.settles))
 	.execute(&mut *conn)
 	.await
 	.wrap_err("appending a note")?;
@@ -260,6 +334,8 @@ pub struct StoredNote {
 	pub skip_user: Option<Uuid>,
 	pub texts_sealed: Vec<u8>,
 	pub data_key_fp: Vec<u8>,
+	pub step: Option<u8>,
+	pub settles: Vec<Uuid>,
 }
 
 /// The notes after `after`, oldest first, at most `limit`.
@@ -276,9 +352,11 @@ pub async fn after(conn: &mut SqliteConnection, after: i64, limit: i64) -> eyre:
 		Vec<u8>,
 		Vec<u8>,
 		Option<i64>,
+		Option<u8>,
+		Json<Vec<Uuid>>,
 	);
 	let rows: Vec<Row> = sqlx::query_as(
-		"SELECT n.seq, n.rule, n.event_id, n.created_at, n.brand_id, n.lead_id, n.buttons, n.skip_user, n.texts_sealed, n.data_key_fp, p.gmb_id \
+		"SELECT n.seq, n.rule, n.event_id, n.created_at, n.brand_id, n.lead_id, n.buttons, n.skip_user, n.texts_sealed, n.data_key_fp, p.gmb_id, n.step, n.settles \
 		 FROM notifications n LEFT JOIN leads l ON l.brand_id = n.brand_id AND l.lead_id = n.lead_id \
 		 LEFT JOIN places p ON p.brand_id = l.brand_id AND p.location_id = l.location_id AND NOT p.withdrawn \
 		 WHERE n.seq > $1 ORDER BY n.seq LIMIT $2",
@@ -289,21 +367,25 @@ pub async fn after(conn: &mut SqliteConnection, after: i64, limit: i64) -> eyre:
 	.await
 	.wrap_err("reading the notes")?;
 	rows.into_iter()
-		.map(|(seq, rule, event_id, created_at, brand, lead, Json(buttons), skip_user, texts_sealed, data_key_fp, gmb)| {
-			Ok(StoredNote {
-				seq,
-				rule,
-				event_id,
-				created_at: from_db(created_at)?,
-				lead: brand.clone().zip(lead),
-				brand,
-				gmb,
-				buttons,
-				skip_user,
-				texts_sealed,
-				data_key_fp,
-			})
-		})
+		.map(
+			|(seq, rule, event_id, created_at, brand, lead, Json(buttons), skip_user, texts_sealed, data_key_fp, gmb, step, Json(settles))| {
+				Ok(StoredNote {
+					seq,
+					rule,
+					event_id,
+					created_at: from_db(created_at)?,
+					lead: brand.clone().zip(lead),
+					brand,
+					gmb,
+					buttons,
+					skip_user,
+					texts_sealed,
+					data_key_fp,
+					step,
+					settles,
+				})
+			},
+		)
 		.collect()
 }
 

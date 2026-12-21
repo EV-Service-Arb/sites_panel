@@ -4,4 +4,5 @@ export const LEAD_LIMITS = {
   "analyticsId": "^[A-Za-z0-9._:-]{1,128}$",
   "maxEstimateInputs": 12,
   "messageRef": "^[A-Z]{2,4}-[0-9A-HJKMNP-TV-Z]{4,8}$",
+  "postalCode": "^[0-9]{5}$",
 } as const;

@@ -110,6 +110,12 @@ pub enum Note {
 		lead: LeadNote,
 		waiting: SignedDuration,
 	},
+	/// A lead told of as new no longer waits: `waited` until its first contact, `None` when it was
+	/// closed without one.
+	LeadTaken {
+		lead: LeadNote,
+		waited: Option<SignedDuration>,
+	},
 	PaymentReceived {
 		brand: String,
 		lead: String,
@@ -155,6 +161,7 @@ impl Note {
 		match self {
 			Self::NewLead(_) | Self::SuspectLead { .. } => Rule::NewLead,
 			Self::ContactOverdue { .. } => Rule::ContactOverdue,
+			Self::LeadTaken { .. } => Rule::LeadTaken,
 			Self::PaymentReceived { .. } => Rule::PaymentReceived,
 			Self::Booking { .. } | Self::DepositRefunded { .. } => Rule::Booked,
 			Self::InvoicePaid { .. } => Rule::InvoicePaid,
@@ -167,7 +174,13 @@ impl Note {
 	pub fn buttons(&self) -> &'static [Button] {
 		match self {
 			Self::NewLead(_) | Self::SuspectLead { .. } | Self::ContactOverdue { .. } => &[Button::Take, Button::NoAnswer],
-			Self::PaymentReceived { .. } | Self::Booking { .. } | Self::DepositRefunded { .. } | Self::InvoicePaid { .. } | Self::InvoiceLost { .. } | Self::CalendarLost { .. } => &[],
+			Self::LeadTaken { .. }
+			| Self::PaymentReceived { .. }
+			| Self::Booking { .. }
+			| Self::DepositRefunded { .. }
+			| Self::InvoicePaid { .. }
+			| Self::InvoiceLost { .. }
+			| Self::CalendarLost { .. } => &[],
 		}
 	}
 
@@ -199,6 +212,15 @@ impl Note {
 					format!("Заявка ждёт звонка {mins} мин")
 				} else {
 					format!("Lead waiting for a call for {mins} min")
+				};
+				lead_text(&mut out, &head, lead, locale);
+			}
+			Self::LeadTaken { lead, waited } => {
+				let head = match (waited.map(|w| w.as_mins().max(0)), ru) {
+					(Some(mins), true) => format!("Заявку взяли через {mins} мин"),
+					(Some(mins), false) => format!("Lead taken after {mins} min"),
+					(None, true) => "Заявку закрыли без звонка".to_owned(),
+					(None, false) => "Lead closed without a call".to_owned(),
 				};
 				lead_text(&mut out, &head, lead, locale);
 			}

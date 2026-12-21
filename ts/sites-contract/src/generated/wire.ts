@@ -13,6 +13,10 @@ export type BookingAssignedV1 = {
   start_at: string;
   end_at: string;
   hold_until?: string;
+  /**
+   * The panel's pick (source.kind booking) only: why this worker. Read back, never recomputed.
+   */
+  routing?: RoutingPick;
 };
 /**
  * booking.attached@1 — an operator joined a provider's booking to the lead (subject.lead_id):
@@ -113,7 +117,8 @@ export type BookingRequestedV1 = {
   /**
    * The slot taken on the page: required with `native`, and only there. On the calendar's grid,
    * within its notice and horizon, checked as it arrives: else rejected `slot_off_grid: …`,
-   * `slot_out_of_range: …`, or `slot_taken: …` when no worker is free (not journaled).
+   * `slot_out_of_range: …`, `area_not_covered: …` when no active worker covers the lead's
+   * postal code, or `slot_taken: …` when none of those is free (not journaled).
    */
   start_at?: string;
 };
@@ -402,6 +407,12 @@ export type LeadCreatedV1 = {
    * it. Not PII.
    */
   message_ref?: string;
+  /**
+   * Where the job is, as the visitor gave it: a postal code of five digits ("63000"), not free
+   * text, so not PII. What routes a native booking to the workers covering it. Absent: the form
+   * did not ask, or the visitor gave an address without one.
+   */
+  postal_code?: string;
 };
 /**
  * lead.lost@1 — subject.lead_id required.
@@ -492,6 +503,73 @@ export type Registered = {
   "booking.attached@1": BookingAttachedV1;
   "experiments.declared@1": ExperimentsDeclaredV1;
   "experiment.configured@1": ExperimentConfiguredV1;
+};
+export type RoutingCandidate = {
+  worker_id: number;
+  /**
+   * Their matured assignments in the window, and the commission those brought (minor units).
+   */
+  assignments: number;
+  value: number;
+  /**
+   * Expected commission of one assignment, in thousandths of a minor unit.
+   */
+  ev_millicents: number;
+  /**
+   * 10 000 is 1×.
+   */
+  priority_bp: number;
+  score_millicents: number;
+  /**
+   * Their appointments that local day.
+   */
+  day_load: number;
+  /**
+   * The chance this pick gave them, in millionths, rounded down.
+   */
+  p_ppm: number;
+};
+export type RoutingExcluded = {
+  worker_id: number;
+  /**
+   * inactive | not_covering | not_free
+   */
+  why: string;
+};
+/**
+ * Why the panel gave a native request to its worker: the eligible ranked, the draw, who was left
+ * out.
+ */
+export type RoutingPick = {
+  calendar_id: number;
+  /**
+   * The lead's postal code; absent: it said none.
+   */
+  area?: string;
+  /**
+   * exploit (the first candidate) | explore (drawn among the candidates).
+   */
+  mode: string;
+  /**
+   * 0 to 2^53 − 1: below explore_bp (mod 10 000) explores, the rest picks.
+   */
+  draw: number;
+  explore_bp: number;
+  prior_assignments: number;
+  /**
+   * ISO 4217: what value is counted in.
+   */
+  currency: string;
+  /**
+   * The calendar's record the candidates' evs were weighed against.
+   */
+  calendar_assignments: number;
+  calendar_value: number;
+  /**
+   * Ranked: the first is the exploit pick.
+   */
+  candidates: RoutingCandidate[];
+  excluded: RoutingExcluded[];
 };
 /**
  * site.metrics@1 — page views of a location (`location_page_view`) from one traffic source.

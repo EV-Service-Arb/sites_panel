@@ -5,6 +5,7 @@ export const CALENDAR_LIMITS = {
   "maxBufferMinutes": 240,
   "maxDurationMinutes": 720,
   "maxHorizonDays": 366,
+  "maxMembers": 64,
   "maxName": 80,
   "maxNoticeMinutes": 43200,
   "maxPrepayCents": 10000000000,
