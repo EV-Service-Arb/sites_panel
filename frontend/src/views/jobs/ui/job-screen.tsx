@@ -7,8 +7,9 @@ import { useT } from "@/shared/i18n";
 import { notifyFailure } from "@/shared/ui/notify";
 import { ScreenFrame } from "@/shared/ui/screen-frame";
 
+import { tellEta } from "../model/eta";
 import { type Slotted, clock, customerOf, depositOf, isClosed, paidOf, span, stageOf } from "../model/job";
-import { EtaCard, OnMyWay, tellEta } from "./eta";
+import { EtaCard, OnMyWay } from "./eta";
 import { CollectForm } from "./finish";
 import { BackRow, InfoCard, JobRow, Line, SectionTitle, StageBadge, Stepper, useMoney } from "./parts";
 import { Photos } from "./photos";
@@ -50,9 +51,10 @@ export function JobScreen({ job, worker, now, after, onBack, onOpen, onFinish, o
     const eta = job.booking.progress?.eta_at;
     if (eta === null || eta === undefined) throw new Error(`${job.lead_id}: running late without an ETA`);
     setBusy(true);
-    const ok = await tellEta(job, worker, Math.max(0, Math.ceil((Date.parse(eta) - Date.now()) / 60_000)) + 15, t);
+    const failed = await tellEta(job, worker, Math.max(0, Math.ceil((Date.parse(eta) - Date.now()) / 60_000)) + 15, t);
     setBusy(false);
-    if (ok) {
+    if (failed !== null) notifyFailure(failed, t);
+    else {
       toast.positive(t("jobs.late.saved"));
       reload();
     }

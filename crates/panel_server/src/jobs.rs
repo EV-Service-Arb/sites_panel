@@ -80,6 +80,7 @@ struct ProgressBody {
 /// 404 for a lead not theirs; 409 `not_booked`, `arrived` (on site already); 400 for an ETA
 /// on site, or none on the way.
 async fn progress(State(panel): State<Panel>, caller: Caller, Ids(LeadPath { brand, lead }): Ids<LeadPath>, Body(b): Body<ProgressBody>) -> ApiResult<Json<Journaled>> {
+	panel.bind_worker(caller.user_id, &caller.email, caller.email_verified).await?;
 	let id = panel.progress_job(caller.by, caller.user_id, &brand, &lead, b.step, b.eta_minutes, Timestamp::now()).await?;
 	Ok(Json(Journaled { event_id: id.raw() }))
 }
@@ -88,6 +89,7 @@ async fn progress(State(panel): State<Panel>, caller: Caller, Ids(LeadPath { bra
 ///
 /// 404 for a lead not theirs; 409 `not_booked`.
 async fn called(State(panel): State<Panel>, caller: Caller, Ids(LeadPath { brand, lead }): Ids<LeadPath>) -> ApiResult<Json<Journaled>> {
+	panel.bind_worker(caller.user_id, &caller.email, caller.email_verified).await?;
 	let id = panel.called_job(caller.by, caller.user_id, &brand, &lead, Timestamp::now()).await?;
 	Ok(Json(Journaled { event_id: id.raw() }))
 }
@@ -179,6 +181,7 @@ async fn add_photo(
 	Params(q): Params<PhotoQuery>,
 	Jpeg(bytes): Jpeg,
 ) -> ApiResult<Json<PhotoAdded>> {
+	panel.bind_worker(caller.user_id, &caller.email, caller.email_verified).await?;
 	let id = panel
 		.add_photo(photos.as_ref(), caller.by, caller.user_id, &brand, &lead, q.role, &bytes, Timestamp::now())
 		.await?;
@@ -248,6 +251,7 @@ async fn job_payment(State(panel): State<Panel>, caller: Caller, Ids(LeadPath { 
 		Paid::Card => PaymentMethod::Card,
 	};
 	let amount = crate::api::amount("amount", b.amount)?;
+	panel.bind_worker(caller.user_id, &caller.email, caller.email_verified).await?;
 	let id = panel
 		.job_payment(caller.by, caller.user_id, &brand, &lead, amount, <&str>::from(b.currency), method, Timestamp::now())
 		.await?;

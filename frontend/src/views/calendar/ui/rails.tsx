@@ -6,8 +6,9 @@ import { type Appointment, type Calendar, hhmm, wallOf } from "@/entities/calend
 import { type Lead, contactOf } from "@/entities/lead";
 import { useLocale, useT } from "@/shared/i18n";
 import { formatCents, formatMoney } from "@/shared/lib/format";
+import { useNow } from "@/shared/lib/use-now";
 
-import type { Need } from "../model/needs";
+import { type Need, lateBy } from "../model/needs";
 import type { Dragged } from "../model/use-place";
 import { matches } from "../model/use-waiting";
 import { Countdown, useWish, waitText } from "./parts";
@@ -88,6 +89,7 @@ function Section({ title, count, children }: { title: string; count: number; chi
 }
 
 const NEED_LOOK = {
+  late: { icon: Clock, frame: "border-tint-warn-edge bg-tint-warn-wash", ink: "text-accent-warn" },
   unclosed: { icon: TriangleAlert, frame: "border-tint-warn-edge bg-tint-warn-wash", ink: "text-accent-warn" },
   no_show: { icon: Ban, frame: "border-tint-error-edge bg-tint-error-wash", ink: "text-accent-error" },
   unpaid: { icon: Euro, frame: "border-tint-warn-edge bg-tint-warn-wash", ink: "text-accent-warn" },
@@ -101,10 +103,13 @@ export function NeedCard({ need, calendar, onOpen }: { need: Need; calendar: Cal
   const b = appt.booking;
   const c = contactOf(appt.pii);
   const look = NEED_LOOK[need.kind];
+  const now = useNow(30_000);
   const worker = calendar.workers.find((w) => w.worker_id === b.worker_id)?.name.split(" ")[0];
   const start = b.start_at === null ? "" : hhmm(wallOf(b.start_at, calendar.time_zone).minutes);
   const line =
-    need.kind === "unclosed"
+    need.kind === "late"
+      ? t(b.progress?.step === "on_the_way" ? "cal.need.lateOnTheWay" : "cal.need.late", { min: lateBy(appt, now) ?? 0 })
+      : need.kind === "unclosed"
       ? t("cal.need.unclosed", { time: b.end_at === null ? "" : hhmm(wallOf(b.end_at, calendar.time_zone).minutes) })
       : need.kind === "no_show"
         ? t(calendar.settings.prepay === null ? "cal.need.noShow" : "cal.need.noShowDeposit")

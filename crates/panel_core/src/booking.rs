@@ -921,12 +921,12 @@ vocabulary! {
 
 impl BookingStatus {
 	/// Whether an operator may do `action` to a booking that stands here: set a slot unless
-	/// it is done; give a worker a slot asked for, booked or held, or rebook a no-show; clear one that is there to
+	/// it is done; give a worker a slot (to a lead that never asked or whose slot was canceled too), or rebook a no-show; clear one that is there to
 	/// clear (not from none, not once done); close a booked one, and cancel a held one.
 	pub fn allows(self, action: OperatorAction) -> bool {
 		match action {
 			OperatorAction::Set => self != Self::Done,
-			OperatorAction::Assign => matches!(self, Self::Requested | Self::Booked | Self::Held | Self::NoShow),
+			OperatorAction::Assign => self != Self::Done,
 			OperatorAction::Clear => matches!(self, Self::Requested | Self::Held | Self::Booked | Self::Canceled | Self::NoShow),
 			OperatorAction::Close(Closed::Canceled) => matches!(self, Self::Booked | Self::Held),
 			OperatorAction::Close(_) => self == Self::Booked,

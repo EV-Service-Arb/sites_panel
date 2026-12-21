@@ -82,7 +82,7 @@ function Body({ calendar, leadRef, appointment, appointments, layout, onLayout, 
   const tel = dialable(c.phone);
   const paid = events.findLast((e) => e.type === "booking.paid");
   const deposit = paid === undefined ? null : moneyOf(paid);
-  const refunded = events.some((e) => e.type === "booking.refunded");
+  const refunded = paid !== undefined && events.some((e) => e.type === "booking.refunded" && fieldsOf(e.properties).externalRef === fieldsOf(paid.properties).externalRef); // a stray payment's refund is not this deposit's
   const start = b.start_at === null ? null : wallOf(b.start_at, tz);
   const slot = start === null ? null : `${dayTitle(start.date, locale)} · ${hhmm(start.minutes)}${b.end_at === null ? "" : `–${hhmm(wallOf(b.end_at, tz).minutes)}`}`;
   const d: Dragged | null = appointment === null ? null : { kind: "appt", appt: appointment };

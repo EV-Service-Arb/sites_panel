@@ -8,6 +8,7 @@ import { WhyChip, useWhyLabel } from "@/entities/routing";
 import { useLocale, useT } from "@/shared/i18n";
 import { formatCents } from "@/shared/lib/format";
 
+import { lateBy } from "../model/needs";
 import { Countdown } from "./parts";
 
 /** Where a slot may be moved from the board: a provider's slot moves at the provider. */
@@ -49,8 +50,14 @@ export function useSubLine(a: Appointment, tz: string, now: number): { text: str
     case "unclosed":
       if (end === null) throw new Error("an unclosed slot has an end");
       return { text: t("cal.block.unclosed", { time: hhmm(wallOf(end, tz).minutes) }), tone: "text-accent-warn" };
-    default:
+    default: {
+      const late = lateBy(a, now);
+      const p = a.booking.progress;
+      if (late !== null) return { text: t(p?.step === "on_the_way" ? "cal.block.lateOnTheWay" : "cal.block.late", { min: late }), tone: "text-accent-warn" };
+      if (p?.step === "on_the_way" && p.eta_at !== null) return { text: t("cal.block.onTheWay", { time: hhmm(wallOf(p.eta_at, tz).minutes) }), tone: "text-accent-info-ink" };
+      if (p?.step === "on_site") return { text: t("cal.block.onSite", { time: hhmm(wallOf(p.at, tz).minutes) }), tone: "text-accent-info-ink" };
       return { text: [c.need, a.postal_code].filter(Boolean).join(" · "), tone: "text-ink-soft" };
+    }
   }
 }
 

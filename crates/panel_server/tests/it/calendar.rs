@@ -180,6 +180,11 @@ async fn an_operator_runs_a_calendar_and_a_worker_sees_their_jobs() {
 		who: As::User(worker_sub, contractor.clone()),
 	};
 	assert_eq!(ana.get("/api/v1/calendars").await.0, StatusCode::FORBIDDEN, "a worker reads their own jobs only");
+	assert_eq!(
+		ana.post(&format!("/api/v1/jobs/aquafix/{LEAD}/called"), json!({})).await.0,
+		StatusCode::OK,
+		"a worker's first call binds them, whichever route it is"
+	);
 	let (status, jobs) = ana.get(&format!("/api/v1/jobs?{window}")).await;
 	assert_eq!(status, StatusCode::OK, "{jobs}");
 	assert_eq!(
@@ -285,6 +290,25 @@ async fn an_operator_runs_a_calendar_and_a_worker_sees_their_jobs() {
 		admin.post(&format!("/api/v1/leads/aquafix/{LEAD}/booking/assign"), json!({"worker_id": w})).await.1["code"],
 		"booking_done"
 	);
+	const PHONED: &str = "lead-2-0000000b";
+	let phoned = event(
+		"lead.created",
+		Timestamp::now(),
+		"site",
+		json!({"brandId": "aquafix", "locationId": "royat", "leadId": PHONED}),
+		json!({"channel": "form"}),
+	);
+	panel
+		.ingest(&grant("aquafix-site", SourceKind::Site, &["aquafix"]), &batch("aquafix-site", &[phoned]), Timestamp::now())
+		.await
+		.unwrap();
+	let (status, body) = admin
+		.post(
+			&format!("/api/v1/leads/aquafix/{PHONED}/booking/assign"),
+			json!({"worker_id": w, "start_at": (start + SignedDuration::from_hours(3)).to_string()}),
+		)
+		.await;
+	assert_eq!(status, StatusCode::CREATED, "a lead that never asked for a slot, waiting on the board, is given one: {body}");
 
 	let current = admin.get(&format!("/api/v1/calendars/{id}")).await.1;
 	let (status, body) = admin

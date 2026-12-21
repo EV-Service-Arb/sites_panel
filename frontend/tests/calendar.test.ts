@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { addDays, mondayOf, wallOf } from "@/entities/calendar";
+import { NO_BOOKING } from "./fixtures";
+
+import { type Appointment, addDays, mondayOf, wallOf } from "@/entities/calendar";
 import { gaps, offOn, placeDay } from "@/views/calendar/model/board";
+import { lateBy, needsOf } from "@/views/calendar/model/needs";
 import { brandCurrencyOf } from "@/entities/pricing";
 import { paymentFrom } from "@/features/record-payment/model/payment";
 import { EMPTY_DRAFT, NO_ROUTING, bodyOf, memberRoutingOf, routingCurrencyOf, routingDraftOf } from "@/views/calendar/model/draft";
@@ -83,5 +86,34 @@ describe("the currency a brand says", () => {
     const deposit = { ...EMPTY_DRAFT, duration: "60", step: "30", buffer: "0", notice: "60", horizon: "30", explore: "10", window: "90", maturity: "14", prior: "3", routingCurrency: "EUR" as const };
     expect(bodyOf({ ...deposit, deposit: { amount: "20", currency: null } })).toBeNull();
     expect(bodyOf({ ...deposit, deposit: { amount: "20", currency: "EUR" } })?.settings.prepay).toEqual({ amount_cents: 2_000, currency: "EUR" });
+  });
+});
+
+describe("a booked job running late (sites tells job_late 10 min past its start or ETA)", () => {
+  const start = "2026-12-21T09:00:00Z";
+  const job = (progress: Appointment["booking"]["progress"]): Appointment =>
+    ({ brand: "aquafix", lead_id: "p-1", booking: { ...NO_BOOKING, status: "booked", provider: "native", worker_id: 1, start_at: start, end_at: "2026-12-21T10:00:00Z", progress }, paid_at: null }) as unknown as Appointment;
+  const at = (iso: string) => Date.parse(iso);
+
+  it("is late past its start with nobody on the way, by the minutes since the start", () => {
+    expect(lateBy(job(null), at("2026-12-21T09:10:00Z"))).toBeNull();
+    expect(lateBy(job(null), at("2026-12-21T09:12:00Z"))).toBe(12);
+  });
+
+  it("on the way, is late past its ETA, not its start", () => {
+    const otw = job({ step: "on_the_way", at: "2026-12-21T08:50:00Z", eta_at: "2026-12-21T09:20:00Z" });
+    expect(lateBy(otw, at("2026-12-21T09:25:00Z"))).toBeNull();
+    expect(lateBy(otw, at("2026-12-21T09:31:00Z"))).toBe(11);
+  });
+
+  it("is never late on site, and needs the operator first", () => {
+    expect(lateBy(job({ step: "on_site", at: "2026-12-21T09:40:00Z", eta_at: null }), at("2026-12-21T09:50:00Z"))).toBeNull();
+    expect(needsOf([job(null)], "Europe/Paris", at("2026-12-21T09:15:00Z")).map((n) => n.kind)).toEqual(["late"]);
+  });
+
+  it("a no-show needs the operator until they decide it", () => {
+    const absent = (decision: "close" | null) => ({ ...job(null), booking: { ...job(null).booking, status: "no_show", no_show_decision: decision } }) as Appointment;
+    expect(needsOf([absent(null)], "Europe/Paris", at("2026-12-21T09:15:00Z")).map((n) => n.kind)).toEqual(["no_show"]);
+    expect(needsOf([absent("close")], "Europe/Paris", at("2026-12-21T09:15:00Z"))).toEqual([]);
   });
 });

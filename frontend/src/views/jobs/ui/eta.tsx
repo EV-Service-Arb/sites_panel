@@ -1,43 +1,16 @@
-import { JOB_LIMITS } from "@evinvest/sites-contract";
 import { Button } from "@evinvest/uikit";
 import { Car, MessageSquare } from "lucide-react";
 import { useState } from "react";
 
 import { dialable } from "@/entities/lead";
-import { api } from "@/shared/api";
-import { type T, useT } from "@/shared/i18n";
+import { useT } from "@/shared/i18n";
 import { notifyFailure } from "@/shared/ui/notify";
 import { PanelOverlay } from "@/shared/ui/panel-overlay";
 
+import { etaSms, tellEta } from "../model/eta";
 import { type Slotted, clock, customerOf, firstName } from "../model/job";
 
 const MINUTES = [10, 15, 20, 30, 45, 60, 90] as const;
-
-/** The text telling the customer when the worker will be there; null without a number to text. */
-export function etaSms(job: Slotted, worker: string, etaAt: string | number, t: T): string | null {
-  const tel = dialable(customerOf(job).phone);
-  if (tel === null) return null;
-  const name = firstName(customerOf(job).name);
-  const vars = { worker: firstName(worker) ?? worker, brand: job.brand, time: clock(job, etaAt) };
-  const body = name === null ? t("jobs.eta.sms.noName", vars) : t("jobs.eta.sms", { ...vars, name });
-  return `sms:${tel}?body=${encodeURIComponent(body)}`;
-}
-
-/** On the way, there in `minutes` (again while on the way: a new ETA), then the customer's text opened. */
-export async function tellEta(job: Slotted, worker: string, minutes: number, t: T): Promise<boolean> {
-  if (minutes < 1 || minutes > JOB_LIMITS.etaMaxMinutes) throw new Error(`eta of ${minutes} min is out of 1..${JOB_LIMITS.etaMaxMinutes}`);
-  const { error } = await api().POST("/jobs/{brand}/{lead}/progress", {
-    params: { path: { brand: job.brand, lead: job.lead_id } },
-    body: { step: "on_the_way", eta_minutes: minutes },
-  });
-  if (error) {
-    notifyFailure(error, t);
-    return false;
-  }
-  const sms = etaSms(job, worker, Date.now() + minutes * 60_000, t);
-  if (sms !== null) window.location.assign(sms);
-  return true;
-}
 
 /** "On my way": how long until there, picked from a sheet, never assumed. */
 export function OnMyWay({ job, worker, onDone }: { job: Slotted; worker: string; onDone: () => void }) {
@@ -47,9 +20,9 @@ export function OnMyWay({ job, worker, onDone }: { job: Slotted; worker: string;
   const who = firstName(customerOf(job).name) ?? t("jobs.review.customer");
   const pick = async (minutes: number) => {
     setBusy(true);
-    const ok = await tellEta(job, worker, minutes, t);
+    const failed = await tellEta(job, worker, minutes, t);
     setBusy(false);
-    if (!ok) return;
+    if (failed !== null) return notifyFailure(failed, t);
     setOpen(false);
     onDone();
   };
