@@ -24,7 +24,7 @@ export function ScreenFrame({ title, description, actions, width = "full", child
   const isDesktop = useMediaQuery(DESKTOP_QUERY);
   const appBar = <MobileAppBar title={title} hideFrom="md" right={<LiveStatusIndicator compact />} />;
   const desktopActions = (
-    <div className="flex items-center gap-4">
+    <div className="flex min-w-0 items-center gap-4">
       <LiveStatusIndicator />
       {actions}
     </div>
