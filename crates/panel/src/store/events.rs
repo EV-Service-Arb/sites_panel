@@ -199,6 +199,20 @@ pub async fn of_experiments(conn: &mut SqliteConnection, brand: &BrandId) -> eyr
 	.collect()
 }
 
+/// The brand's name as its landing last declared it (`brand.declared`); `None`: never declared.
+pub async fn brand_name(conn: &mut SqliteConnection, brand: &str) -> eyre::Result<Option<String>> {
+	let raw: Option<String> = sqlx::query_scalar(
+		"SELECT json_extract(properties, '$.name') FROM events WHERE brand_id = $1 AND type = 'brand.declared' AND status = 'registered' \
+		 ORDER BY occurred_at DESC, id DESC LIMIT 1",
+	)
+	.bind(brand)
+	.fetch_optional(&mut *conn)
+	.await
+	.wrap_err_with(|| format!("reading the declared name of {brand}"))?;
+	raw.map(|n| panel_core::fact::brand_name(&n).wrap_err_with(|| format!("{brand}'s registered brand.declared")))
+		.transpose()
+}
+
 /// The next page of the whole journal in `(occurred_at, id)` order, after `after`.
 pub async fn page(conn: &mut SqliteConnection, after: Option<(Timestamp, EventId)>, limit: i64) -> eyre::Result<Vec<Stored>> {
 	let rows = match after {

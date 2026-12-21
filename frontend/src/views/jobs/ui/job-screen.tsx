@@ -13,6 +13,7 @@ import { EtaCard, OnMyWay } from "./eta";
 import { CollectForm } from "./finish";
 import { BackRow, InfoCard, JobRow, Line, SectionTitle, StageBadge, Stepper, useMoney } from "./parts";
 import { Photos } from "./photos";
+import { useTextLanguage } from "./language-pick";
 import { AskReview } from "./review-sheet";
 
 const STEP_AT = { on_the_way: 0, on_site: 1, done: 3, paid: 4 } as const;
@@ -39,6 +40,7 @@ export function JobScreen({ job, worker, now, after, onBack, onOpen, onFinish, o
   const stage = stageOf(job);
   const at = stage in STEP_AT ? STEP_AT[stage as keyof typeof STEP_AT] : null;
   const closed = isClosed(stage);
+  const text = useTextLanguage(job);
 
   const arrive = async () => {
     setBusy(true);
@@ -51,7 +53,7 @@ export function JobScreen({ job, worker, now, after, onBack, onOpen, onFinish, o
     const eta = job.booking.progress?.eta_at;
     if (eta === null || eta === undefined) throw new Error(`${job.lead_id}: running late without an ETA`);
     setBusy(true);
-    const failed = await tellEta(job, worker, Math.max(0, Math.ceil((Date.parse(eta) - Date.now()) / 60_000)) + 15, t);
+    const failed = await tellEta(job, worker, Math.max(0, Math.ceil((Date.parse(eta) - Date.now()) / 60_000)) + 15, text.language);
     setBusy(false);
     if (failed !== null) notifyFailure(failed, t);
     else {
@@ -90,7 +92,7 @@ export function JobScreen({ job, worker, now, after, onBack, onOpen, onFinish, o
         </div>
         {c.need && <p className="text-ink">{c.need}</p>}
 
-        {stage === "on_the_way" && <EtaCard job={job} worker={worker} />}
+        {stage === "on_the_way" && <EtaCard job={job} worker={worker} language={text.language} />}
         {!closed && (
           <InfoCard job={job}>
             {stage === "on_site" && job.booking.progress && (
@@ -122,7 +124,8 @@ export function JobScreen({ job, worker, now, after, onBack, onOpen, onFinish, o
               <MapPin aria-hidden />
               {t("jobs.arrive")}
             </Button>
-            <Button variant="outline" size="touch" disabled={busy} onClick={() => void late()}>
+            {text.ask}
+            <Button variant="outline" size="touch" disabled={busy || text.blocked} onClick={() => void late()}>
               <Clock aria-hidden />
               {t("jobs.late")}
             </Button>

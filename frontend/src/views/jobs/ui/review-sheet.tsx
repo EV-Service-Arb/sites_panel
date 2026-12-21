@@ -4,10 +4,13 @@ import qrcode from "qrcode-generator";
 import { useEffect, useState } from "react";
 
 import type { Job } from "@/entities/calendar";
-import { contactOf, dialable } from "@/entities/lead";
+import { contactOf } from "@/entities/lead";
 import { useT } from "@/shared/i18n";
 import { REVIEW_EVENT, tellHost } from "@/shared/lib/host-events";
 import { PanelOverlay } from "@/shared/ui/panel-overlay";
+
+import { reviewSms } from "../model/customer-text";
+import { useTextLanguage } from "./language-pick";
 
 /** The host's `sa:review`, read as untrusted: the url, `null` (no review page), or `undefined` when it is another job's. */
 function urlOf(detail: unknown, brand: string, lead: string): string | null | undefined {
@@ -36,7 +39,7 @@ export function AskReview({ job }: { job: Job }) {
 
   const c = contactOf(job.customer ?? undefined);
   const who = c.name?.trim().split(/\s+/)[0] ?? t("jobs.review.customer");
-  const tel = dialable(c.phone);
+  const text = useTextLanguage(job);
   const ready = typeof url === "string" ? url : null;
   return (
     <div className="flex flex-col gap-2">
@@ -51,7 +54,7 @@ export function AskReview({ job }: { job: Job }) {
         {t("jobs.review.ask")}
       </Button>
       <p className="text-center text-xs text-ink-soft">{t("jobs.review.hint")}</p>
-      <PanelOverlay open={open} onOpenChange={setOpen} title={[job.brand, job.location].filter(Boolean).join(" · ")} desktop="dialog">
+      <PanelOverlay open={open} onOpenChange={setOpen} title={[job.brand_name ?? job.brand, job.location].filter(Boolean).join(" · ")} desktop="dialog">
         <div className="flex flex-col items-center gap-3 text-center">
           {url === undefined ? (
             <div className="flex aspect-square w-64 items-center justify-center rounded-xl bg-muted" role="status" aria-label={t("jobs.review.loading")}>
@@ -76,11 +79,12 @@ export function AskReview({ job }: { job: Job }) {
               <p className="text-sm text-ink-soft">{t("jobs.review.show.why")}</p>
             </>
           )}
-          {tel !== null && (
+          {url !== null && text.ask}
+          {(text.language !== null || text.blocked) && (
             <Button asChild size="touch" className="w-full">
               <a
-                href={ready === null ? undefined : `sms:${tel}?body=${encodeURIComponent(ready)}`}
-                aria-disabled={ready === null}
+                href={ready === null || text.language === null ? undefined : reviewSms(job, ready, text.language)}
+                aria-disabled={ready === null || text.language === null}
                 className="aria-disabled:pointer-events-none aria-disabled:opacity-50"
               >
                 <MessageSquare aria-hidden />

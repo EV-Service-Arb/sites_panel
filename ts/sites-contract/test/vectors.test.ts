@@ -144,6 +144,7 @@ describe("ingest", () => {
     analyticsId: s => new RegExp(LEAD_LIMITS.analyticsId).test(s),
     messageRef: s => new RegExp(LEAD_LIMITS.messageRef).test(s),
     leadRef: isLeadRef,
+    locale: s => new RegExp(LEAD_LIMITS.locale).test(s),
   };
   it.each(Object.entries(ids).flatMap(([kind, vs]) => vs.map(v => [kind, v.value, v.ok] as const)))("%s %j: %s", (kind, value, ok) => {
     expect(patterns[kind]!(value)).toBe(ok);

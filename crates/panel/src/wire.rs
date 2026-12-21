@@ -11,7 +11,7 @@ use panel_core::{
 	booking::{self, BookingMatch, Closed, NoShowDecision, PhotoRole},
 	event::{Envelope, Source, Subject, TypeKey, may_write},
 	experiment::{Declaration, Patch, check_declared, label},
-	fact::{AnalyticsId, CallOutcome, ContactChannel, Fact, LeadChannel, LeadOffer, LeadSuspect, MessageRef, Messenger, bounded, day, instant},
+	fact::{AnalyticsId, CallOutcome, ContactChannel, CustomerLocale, Fact, LeadChannel, LeadOffer, LeadSuspect, MessageRef, Messenger, bounded, brand_name, day, instant},
 	ids::{JobId, LeadId, LocationId, parse_event_id},
 	routing::{Excluded, Mode, Out, PostalCode, Scored, Why},
 };
@@ -57,6 +57,7 @@ pub const REGISTERED: &[(&str, u32, &str)] = &[
 	("booking.no_show_decided", 1, "sa.v1.BookingNoShowDecidedV1"),
 	("booking.hold_extended", 1, "sa.v1.BookingHoldExtendedV1"),
 	("experiments.declared", 1, "sa.v1.ExperimentsDeclaredV1"),
+	("brand.declared", 1, "sa.v1.BrandDeclaredV1"),
 	("experiment.configured", 1, "sa.v1.ExperimentConfiguredV1"),
 ];
 
@@ -205,6 +206,7 @@ pub fn check(key: &TypeKey, kind: SourceKind, properties: &Value, subject: &Subj
 					.as_deref()
 					.map(|c| PostalCode::parse(c).map_err(|e| Invalid::new(format!("properties.postal_code {e}"))))
 					.transpose()?,
+				locale: p.locale.as_deref().map(CustomerLocale::parse).transpose()?,
 			})
 		}),
 		("lead.messaged", 1) => props::<v1::LeadMessagedV1>(key, properties).and_then(|p| {
@@ -248,6 +250,7 @@ pub fn check(key: &TypeKey, kind: SourceKind, properties: &Value, subject: &Subj
 			check_declared(&declared)?;
 			Ok(Fact::ExperimentsDeclared(declared))
 		}),
+		("brand.declared", 1) => props::<v1::BrandDeclaredV1>(key, properties).and_then(|p| Ok(Fact::BrandDeclared { name: brand_name(&p.name)? })),
 		("experiment.configured", 1) => props::<v1::ExperimentConfiguredV1>(key, properties).and_then(|p| {
 			Ok(Fact::ExperimentConfigured {
 				patch: Patch::parse(&p.key, p.enabled, p.weights, p.holdout, &p.reset)?,
@@ -541,6 +544,7 @@ mod tests {
 				analytics_id: None,
 				message_ref: None,
 				postal_code: None,
+				locale: None,
 			})
 		);
 	}
@@ -564,6 +568,7 @@ mod tests {
 					analytics_id: None,
 					message_ref: None,
 					postal_code: None,
+					locale: None,
 				})
 			);
 		}

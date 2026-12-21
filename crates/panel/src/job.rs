@@ -11,7 +11,10 @@
 //! purge pass ─ past PHOTO_RETENTION, or never journaled ─▶ the object deleted, the row purged
 //! ```
 
-use std::path::{Path, PathBuf};
+use std::{
+	collections::BTreeMap,
+	path::{Path, PathBuf},
+};
 
 use eyre::WrapErr;
 use jiff::{SignedDuration, Timestamp};
@@ -32,6 +35,7 @@ use crate::{
 	seal::photo_aad,
 	store::{
 		calendars::{self, StoredWorker},
+		events,
 		jobs::{self, StoredPayment, StoredPhoto},
 		reads::{self, LeadRow},
 	},
@@ -116,6 +120,8 @@ pub struct Job {
 	pub time_zone: Option<String>,
 	/// The worker's share there, in basis points; `None`: not agreed.
 	pub commission_bp: Option<u32>,
+	/// Its brand as the customer knows it; `None`: no landing of it has declared it.
+	pub brand_name: Option<String>,
 	pub photos: Vec<StoredPhoto>,
 	pub payments: Vec<StoredPayment>,
 }
@@ -175,6 +181,7 @@ impl Panel {
 		let appointed = self.appointed(rows, Pii::Reveal).await?;
 		let mut conn = self.store.pool().acquire().await.wrap_err("a connection")?;
 		let mut jobs = Vec::with_capacity(appointed.len());
+		let mut names: BTreeMap<String, Option<String>> = BTreeMap::new();
 		for a in appointed {
 			let brand = BrandId::parse(&a.lead.brand_id)?;
 			let calendar = match &a.lead.location_id {
@@ -185,7 +192,16 @@ impl Panel {
 				(Some(c), Some(w)) => calendars::members(&mut conn, c.id).await?.into_iter().find(|m| m.worker == w.id).and_then(|m| m.commission_bp),
 				_ => None,
 			};
+			let brand_name = match names.get(&a.lead.brand_id) {
+				Some(n) => n.clone(),
+				None => {
+					let n = events::brand_name(&mut conn, &a.lead.brand_id).await?;
+					names.insert(a.lead.brand_id.clone(), n.clone());
+					n
+				}
+			};
 			jobs.push(Job {
+				brand_name,
 				photos: jobs::photos(&mut conn, &a.lead.brand_id, &a.lead.lead_id).await?,
 				payments: jobs::payments(&mut conn, &a.lead.brand_id, &a.lead.lead_id).await?,
 				time_zone: calendar.map(|c| c.time_zone),

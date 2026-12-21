@@ -10,7 +10,7 @@ use std::{
 use panel_core::{
 	booking::{self, PageProvider, check_config, check_url},
 	experiment::{Declaration, holdout_ok, weights_ok},
-	fact::{AnalyticsId, MessageRef},
+	fact::{AnalyticsId, CustomerLocale, MessageRef},
 	ids::is_opaque,
 	phone,
 	place::PlaceLive,
@@ -184,6 +184,7 @@ fn every_id_and_ref_a_lead_carries() {
 	each("analyticsId", &|s| AnalyticsId::parse(s).is_ok());
 	each("messageRef", &|s| MessageRef::parse(s).is_ok());
 	each("leadRef", &booking::is_lead_ref);
+	each("locale", &|s| CustomerLocale::parse(s).is_ok());
 }
 
 #[test]

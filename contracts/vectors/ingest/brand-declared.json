@@ -1,0 +1,36 @@
+{
+  "name": "a landing's brand at start",
+  "key": "brand.declared@1",
+  "head": {
+    "id": "0199b3a0-6c00-7000-8000-000000000031",
+    "occurredAt": "2026-10-05T08:00:00.000Z",
+    "sourceId": "aquafix-site",
+    "subject": {
+      "brandId": "aquafix"
+    }
+  },
+  "properties": {
+    "name": "Aquafix"
+  },
+  "body": {
+    "events": [
+      {
+        "id": "0199b3a0-6c00-7000-8000-000000000031",
+        "schema": "sa.funnel.v1",
+        "type": "brand.declared",
+        "typeVersion": 1,
+        "occurredAt": "2026-10-05T08:00:00.000Z",
+        "source": {
+          "kind": "site",
+          "id": "aquafix-site"
+        },
+        "subject": {
+          "brandId": "aquafix"
+        },
+        "properties": {
+          "name": "Aquafix"
+        }
+      }
+    ]
+  }
+}

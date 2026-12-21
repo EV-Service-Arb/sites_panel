@@ -7,7 +7,7 @@ use eyre::WrapErr;
 use jiff::{Timestamp, civil::Date};
 use panel_core::{
 	booking::{BookingMatch, BookingState, BookingStatus, DayPart, Deposit, NoShowDecision, Progress, Provider, Step},
-	fact::{Currency, LeadChannel, LeadFlow, LeadSuspect, LostReason, MessageRef, Messenger, Money},
+	fact::{Currency, CustomerLocale, LeadChannel, LeadFlow, LeadSuspect, LostReason, MessageRef, Messenger, Money},
 	funnel::Totals,
 	ids::LeadId,
 	lead::Stage,
@@ -55,6 +55,8 @@ pub struct LeadRow {
 	pub messaged: Option<(Timestamp, Messenger)>,
 	/// Where the job is, from its `lead.created`.
 	pub postal_code: Option<PostalCode>,
+	/// The language of the page it was sent from, from its `lead.created`.
+	pub locale: Option<CustomerLocale>,
 	/// Its booking: none, asked for, booked, …
 	pub booking: BookingState,
 	pub last_event_at: Timestamp,
@@ -107,7 +109,7 @@ macro_rules! lead_select {
 		 l.flow, l.quoted_cents, l.pricing_valid_from, l.estimate_inputs, \
 		 l.booking_status, l.booking_provider, l.booking_start_at, l.booking_end_at, l.booking_external_ref, l.booking_match, \
 		 l.booking_preferred_date, l.booking_preferred_part, l.message_ref, l.messaged_at, l.messaged_channel, \
-		 l.booking_worker, l.booking_hold_until, l.postal_code, \
+		 l.booking_worker, l.booking_hold_until, l.postal_code, l.locale, \
 		 l.booking_progress, l.booking_progress_at, l.booking_eta_at, l.booking_no_show_decision, \
 		 l.booking_deposit_ref, l.booking_deposit_cents, l.booking_deposit_currency, \
 		 COALESCE(l.created_at, l.last_event_at) AS sort_at, \
@@ -637,6 +639,7 @@ struct Row {
 	messaged_at: Option<i64>,
 	messaged_channel: Option<String>,
 	postal_code: Option<String>,
+	locale: Option<String>,
 	last_event_at: i64,
 	sort_at: i64,
 	creation_id: Option<Uuid>,
@@ -700,6 +703,12 @@ impl TryFrom<Row> for LeadRow {
 				.map(PostalCode::parse)
 				.transpose()
 				.wrap_err_with(|| format!("stored postal code of lead {lead}"))?,
+			locale: r
+				.locale
+				.as_deref()
+				.map(CustomerLocale::parse)
+				.transpose()
+				.wrap_err_with(|| format!("stored locale of lead {lead}"))?,
 			message_ref: r.message_ref,
 			flow: r.flow.as_deref().map(LeadFlow::parse).transpose().wrap_err_with(|| format!("stored flow of lead {lead}"))?,
 			quoted_cents: r.quoted_cents,

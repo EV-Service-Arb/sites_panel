@@ -12,7 +12,8 @@
     }
   },
   "properties": {
-    "channel": "form"
+    "channel": "form",
+    "locale": "fr"
   },
   "pii": {
     "name": "Jeanne Martin",
@@ -38,7 +39,8 @@
           "leadId": "lead-42-0a1b2c3d"
         },
         "properties": {
-          "channel": "form"
+          "channel": "form",
+          "locale": "fr"
         },
         "pii": {
           "name": "Jeanne Martin",

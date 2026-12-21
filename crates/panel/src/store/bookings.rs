@@ -83,7 +83,8 @@ pub async fn insert_event_row(conn: &mut SqliteConnection, e: &Recorded) -> eyre
 		| Fact::CallLogged { .. }
 		| Fact::RetiredCount
 		| Fact::ExperimentsDeclared(_)
-		| Fact::ExperimentConfigured { .. } => return Ok(()),
+		| Fact::ExperimentConfigured { .. }
+		| Fact::BrandDeclared { .. } => return Ok(()),
 	};
 	sqlx::query(
 		"INSERT INTO booking_events (event_id, brand_id, kind, provider, external_ref, lead_id, status, start_at, occurred_at, worker_id) \

@@ -136,6 +136,9 @@ message LeadCreatedV1 {
   // text, so not PII. What routes a native booking to the workers covering it. Absent: the form
   // did not ask, or the visitor gave an address without one.
   optional string postal_code = 10;
+  // The language of the page the form was sent from, ISO 639-1 ("fr", "en"): what the panel
+  // writes to the customer in. Absent: no page (entered by hand, a bot), or a page from before.
+  optional string locale = 11;
 }
 
 // lead.messaged@1 — the customer actually wrote the brand on a messenger. Written by a bot or
@@ -204,6 +207,14 @@ message CallLoggedV1 {
   string outcome = 1;
   // The id of the call.attempted event this closes, when there was one.
   optional string attempt_id = 2;
+}
+
+// brand.declared@1 — the brand as its landing names it to customers; sent by the landing
+// (source.kind site) at every start, a new id each time. subject: the brand alone. The panel keeps
+// the latest by occurred_at.
+message BrandDeclaredV1 {
+  // 1–60 characters, no control character, not blank: "Aquafix".
+  string name = 1;
 }
 
 // ── experiments: configuration, not statistics (those are PostHog's) ───────────────────

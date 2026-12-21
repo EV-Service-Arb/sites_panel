@@ -32,7 +32,7 @@ use panel::{
 use panel_core::{
 	booking::{BookingStatus, Closed, PhotoRole, Rejection},
 	calendar::{LIMITS, Settings, TimeOff},
-	fact::{LeadFlow, PaymentMethod},
+	fact::{CustomerLocale, LeadFlow, PaymentMethod},
 	ids::{LeadId, LocationId},
 	place::{FieldErrors, OpeningHours},
 	pricing::InputId,
@@ -1344,6 +1344,11 @@ struct JobDto {
 	estimate_inputs: Option<BTreeMap<InputId, InputId>>,
 	/// The customer's name, phone, address, need and locality, as they left them.
 	customer: Option<Value>,
+	/// The language of the page the customer sent the lead from, ISO 639-1: what they are written
+	/// to in. Null: unknown (entered by hand, a messenger bot, a landing from before).
+	locale: Option<CustomerLocale>,
+	/// The brand as the customer knows it, from its landing; null: no landing of it has said.
+	brand_name: Option<String>,
 	/// IANA: the clock of its place's calendar; null: its place left every calendar since.
 	time_zone: Option<String>,
 	/// The caller's share there, in basis points; null: not agreed, their payment refused.
@@ -1377,6 +1382,7 @@ impl From<Job> for JobDto {
 		let r = a.lead;
 		Self {
 			commission_bp: j.commission_bp,
+			brand_name: j.brand_name,
 			photos: j
 				.photos
 				.into_iter()
@@ -1404,6 +1410,7 @@ impl From<Job> for JobDto {
 			flow: r.flow,
 			quoted_cents: r.quoted_cents,
 			estimate_inputs: r.estimate_inputs,
+			locale: r.locale,
 			customer: picked(a.pii, &["name", "phone", "address", "need", "locality"]),
 			time_zone,
 		}

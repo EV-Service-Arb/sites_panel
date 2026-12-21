@@ -10,7 +10,7 @@ use sa_wire::ids::BrandId;
 
 use crate::{
 	event::Subject,
-	fact::{AnalyticsId, Fact, LeadChannel, LeadOffer, LeadSuspect, LostReason, MessageRef, Messenger},
+	fact::{AnalyticsId, CustomerLocale, Fact, LeadChannel, LeadOffer, LeadSuspect, LostReason, MessageRef, Messenger},
 	ids::{EventId, JobId, LeadId, LocationId},
 	routing::PostalCode,
 };
@@ -63,6 +63,7 @@ impl Stage {
 			| Fact::RetiredCount
 			| Fact::ExperimentsDeclared(_)
 			| Fact::ExperimentConfigured { .. }
+			| Fact::BrandDeclared { .. }
 			| Fact::BookingRequested { .. }
 			| Fact::BookingAssigned { .. }
 			| Fact::BookingPaid { .. }
@@ -148,6 +149,8 @@ pub struct LeadState {
 	pub message_ref: Option<MessageRef>,
 	/// Where the job is, from its `lead.created`.
 	pub postal_code: Option<PostalCode>,
+	/// The language of the page it was sent from, from its `lead.created`.
+	pub locale: Option<CustomerLocale>,
 	/// When the customer first wrote on a messenger (`lead.messaged`), and on which.
 	pub messaged: Option<(Timestamp, Messenger)>,
 	/// Its `lead.created` was typed in by a person (spec §10a).
@@ -196,6 +199,7 @@ pub fn fold(events: &[Recorded], done: Option<EventId>) -> Option<LeadState> {
 		analytics_id: None,
 		message_ref: None,
 		postal_code: None,
+		locale: None,
 		messaged: None,
 		manual: false,
 		last_event_id: first.id,
@@ -217,6 +221,7 @@ pub fn fold(events: &[Recorded], done: Option<EventId>) -> Option<LeadState> {
 			analytics_id,
 			message_ref,
 			postal_code,
+			locale,
 			..
 		} = &e.fact
 		{
@@ -226,6 +231,7 @@ pub fn fold(events: &[Recorded], done: Option<EventId>) -> Option<LeadState> {
 			state.analytics_id = analytics_id.clone();
 			state.message_ref = message_ref.clone();
 			state.postal_code = postal_code.clone();
+			state.locale = locale.clone();
 			state.manual = e.source_kind.is_manual();
 		}
 		// The first message: the events are in time order, so a later one leaves it.
@@ -294,6 +300,7 @@ mod tests {
 			analytics_id: None,
 			message_ref: None,
 			postal_code: None,
+			locale: None,
 		}
 	}
 
@@ -343,6 +350,7 @@ mod tests {
 					analytics_id: None,
 					message_ref: None,
 					postal_code: None,
+					locale: None,
 				},
 			),
 			ev(5, SourceKind::Panel, Fact::LeadContacted { channel: None }),
@@ -386,6 +394,7 @@ mod tests {
 				analytics_id: None,
 				message_ref: None,
 				postal_code: None,
+				locale: None,
 			},
 		);
 		let mut back_dated = ev(0, SourceKind::Site, created());
@@ -411,6 +420,7 @@ mod tests {
 				analytics_id: None,
 				message_ref: None,
 				postal_code: None,
+				locale: None,
 			},
 		);
 		let s = fold(&[doubted.clone(), ev(5, SourceKind::Panel, Fact::LeadContacted { channel: None })], None).unwrap();
@@ -438,6 +448,7 @@ mod tests {
 				analytics_id: None,
 				message_ref: None,
 				postal_code: None,
+				locale: None,
 			},
 		);
 		let mut again = ev(1, SourceKind::Site, created());
@@ -460,6 +471,7 @@ mod tests {
 					analytics_id: Some(AnalyticsId::parse(id).unwrap()),
 					message_ref: None,
 					postal_code: None,
+					locale: None,
 				},
 			);
 			e.received_at = at(received);
@@ -486,6 +498,7 @@ mod tests {
 				analytics_id: None,
 				message_ref: Some(MessageRef::parse("AQ-7K3F").unwrap()),
 				postal_code: None,
+				locale: None,
 			},
 		);
 		let events = [

@@ -143,7 +143,8 @@ pub async fn insert_row(conn: &mut SqliteConnection, e: &Recorded) -> eyre::Resu
 		| Fact::BookingNoShowDecided(_)
 		| Fact::BookingHoldExtended { .. }
 		| Fact::ExperimentsDeclared(_)
-		| Fact::ExperimentConfigured { .. } => {}
+		| Fact::ExperimentConfigured { .. }
+		| Fact::BrandDeclared { .. } => {}
 	}
 	Ok(())
 }
@@ -283,9 +284,9 @@ async fn upsert_lead(conn: &mut SqliteConnection, s: &LeadState, b: &BookingStat
 		 flow, quoted_cents, pricing_valid_from, estimate_inputs, booking_status, booking_provider, booking_start_at, booking_end_at, \
 		 booking_external_ref, booking_match, booking_preferred_date, booking_preferred_part, message_ref, messaged_at, messaged_channel, \
 		 booking_worker, booking_hold_until, postal_code, booking_progress, booking_progress_at, booking_eta_at, booking_no_show_decision, \
-		 booking_deposit_ref, booking_deposit_cents, booking_deposit_currency) \
+		 booking_deposit_ref, booking_deposit_cents, booking_deposit_currency, locale) \
 		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, \
-		 $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36, $37, $38, $39, $40, $41, $42, $43) \
+		 $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36, $37, $38, $39, $40, $41, $42, $43, $44) \
 		 ON CONFLICT (brand_id, lead_id) DO UPDATE SET \
 		 location_id = EXCLUDED.location_id, job_id = EXCLUDED.job_id, stage = EXCLUDED.stage, channel = EXCLUDED.channel, manual = EXCLUDED.manual, \
 		 created_at = EXCLUDED.created_at, contacted_at = EXCLUDED.contacted_at, quoted_at = EXCLUDED.quoted_at, won_at = EXCLUDED.won_at, \
@@ -301,7 +302,7 @@ async fn upsert_lead(conn: &mut SqliteConnection, s: &LeadState, b: &BookingStat
 		 booking_progress = EXCLUDED.booking_progress, booking_progress_at = EXCLUDED.booking_progress_at, \
 		 booking_eta_at = EXCLUDED.booking_eta_at, booking_no_show_decision = EXCLUDED.booking_no_show_decision, \
 		 booking_deposit_ref = EXCLUDED.booking_deposit_ref, booking_deposit_cents = EXCLUDED.booking_deposit_cents, \
-		 booking_deposit_currency = EXCLUDED.booking_deposit_currency",
+		 booking_deposit_currency = EXCLUDED.booking_deposit_currency, locale = EXCLUDED.locale",
 	)
 	.bind(s.brand_id.as_str())
 	.bind(s.lead_id.as_str())
@@ -346,6 +347,7 @@ async fn upsert_lead(conn: &mut SqliteConnection, s: &LeadState, b: &BookingStat
 	.bind(b.deposit.as_ref().map(|d| d.external_ref.as_str()))
 	.bind(b.deposit.as_ref().map(|d| d.amount.minor))
 	.bind(b.deposit.as_ref().map(|d| d.amount.currency.as_str()))
+	.bind(s.locale.as_ref().map(|l| l.as_str()))
 	.execute(&mut *conn)
 	.await
 	.wrap_err_with(|| format!("writing lead {}/{}", s.brand_id, s.lead_id))?;

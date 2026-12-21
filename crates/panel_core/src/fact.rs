@@ -19,8 +19,12 @@ pub const LIMITS: Limits = Limits {
 	analytics_id: "^[A-Za-z0-9._:-]{1,128}$",
 	message_ref: "^[A-Z]{2,4}-[0-9A-HJKMNP-TV-Z]{4,8}$",
 	postal_code: crate::routing::LIMITS.postal_code,
+	locale: "^[a-z]{2}$",
 	max_estimate_inputs: MAX_ESTIMATE_INPUTS,
+	max_brand_name: MAX_BRAND_NAME,
 };
+
+const MAX_BRAND_NAME: usize = 60;
 
 /// The most estimate inputs one lead may carry.
 pub const MAX_ESTIMATE_INPUTS: usize = 12;
@@ -73,8 +77,12 @@ pub struct Limits {
 	pub message_ref: &'static str,
 	/// [`PostalCode`].
 	pub postal_code: &'static str,
+	/// [`CustomerLocale`].
+	pub locale: &'static str,
 	/// `estimate_inputs`' pairs, at most.
 	pub max_estimate_inputs: usize,
+	/// [`brand_name`], in characters.
+	pub max_brand_name: usize,
 }
 
 /// An amount in minor units (cents) of its currency.
@@ -304,6 +312,22 @@ impl AnalyticsId {
 	}
 }
 
+checked_str! {
+	/// The language of the page a lead was sent from, ISO 639-1: what its customer is written to in.
+	pub struct CustomerLocale, pattern = "^[a-z]{2}$", example = "fr", refused = "properties.locale is not an ISO 639-1 language like \"fr\"",
+	|s| s.len() == 2 && s.bytes().all(|b| b.is_ascii_lowercase())
+}
+
+/// A brand as its landing names it to customers: one line of 1–60 characters.
+pub fn brand_name(raw: &str) -> Result<String, Invalid> {
+	let n = raw.trim();
+	if (1..=MAX_BRAND_NAME).contains(&n.chars().count()) && !n.chars().any(char::is_control) {
+		Ok(n.to_owned())
+	} else {
+		Err(Invalid::new(format!("properties.name is one line of 1–{MAX_BRAND_NAME} characters")))
+	}
+}
+
 /// What a registered event says.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Fact {
@@ -320,6 +344,7 @@ pub enum Fact {
 		message_ref: Option<MessageRef>,
 		/// Where the job is: what routes it to a worker covering it.
 		postal_code: Option<PostalCode>,
+		locale: Option<CustomerLocale>,
 	},
 	/// The customer actually wrote the brand on a messenger (`lead.messaged`). Its subject
 	/// names the lead, or the ref does and the panel finds the lead as it journals the event.
@@ -357,6 +382,10 @@ pub enum Fact {
 	RetiredCount,
 	/// What a brand's landing declares of its experiments at start: about no lead.
 	ExperimentsDeclared(Vec<Declaration>),
+	/// The brand's name, as its landing declares it at start.
+	BrandDeclared {
+		name: String,
+	},
 	/// An admin's change to one experiment of the brand; `by` names them as the screens show it
 	/// ([`crate::experiment::label`]).
 	ExperimentConfigured {
@@ -611,12 +640,12 @@ impl Fact {
 			Self::LeadMessaged { .. } => Needs::Lead,
 			Self::BookingCreated { .. } | Self::BookingCanceled { .. } => Needs::Anything,
 			Self::RetiredCount => Needs::NoLeadNoJob,
-			Self::ExperimentsDeclared(_) | Self::ExperimentConfigured { .. } => Needs::BrandOnly,
+			Self::ExperimentsDeclared(_) | Self::ExperimentConfigured { .. } | Self::BrandDeclared { .. } => Needs::BrandOnly,
 		};
 		match needs {
 			Needs::NoLeadNoJob if subject.lead_id.is_some() || subject.job_id.is_some() => Err(Invalid::new("a count names no lead and no job")),
 			Needs::BrandOnly if subject.location_id.is_some() || subject.lead_id.is_some() || subject.job_id.is_some() =>
-				Err(Invalid::new("an experiment is the brand's: subject names no location, lead or job")),
+				Err(Invalid::new("this type is the brand's: subject names no location, lead or job")),
 			Needs::Lead if matches!(self, Self::LeadMessaged { .. }) && subject.lead_id.is_none() =>
 				Err(Invalid::new("subject.lead_id or properties.message_ref is required for lead.messaged")),
 			Needs::Lead | Needs::LeadAndJob if subject.lead_id.is_none() => Err(Invalid::new("subject.lead_id is required for this type")),

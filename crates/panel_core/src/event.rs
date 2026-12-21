@@ -110,7 +110,7 @@ pub fn may_write(kind: SourceKind, type_name: &str) -> bool {
 		"booking.paid" | "booking.refunded" => matches!(kind, Booking),
 		"booking.progressed" | "booking.called" | "booking.photo_added" | "booking.no_show_decided" | "booking.hold_extended" => matches!(kind, Panel),
 		"site.metrics" | "contact.metrics" | "experiment.metrics" => matches!(kind, Posthog),
-		"experiments.declared" => matches!(kind, Site),
+		"experiments.declared" | "brand.declared" => matches!(kind, Site),
 		"experiment.configured" => matches!(kind, Panel),
 		"lead.contacted" | "call.attempted" | "call.logged" => matches!(kind, Panel | Telephony),
 		"lead.quoted" | "job.won" | "lead.lost" | "job.completed" | "payment.received" => matches!(kind, Panel),
@@ -190,7 +190,7 @@ mod tests {
 	#[test]
 	fn who_writes_what() {
 		use SourceKind::*;
-		let table: [(&str, &[SourceKind]); 30] = [
+		let table: [(&str, &[SourceKind]); 31] = [
 			("lead.created", &[Site, Panel, Bot]),
 			("lead.messaged", &[Bot, Panel]),
 			("lead.contacted", &[Panel, Telephony]),
@@ -220,6 +220,7 @@ mod tests {
 			("booking.no_show_decided", &[Panel]),
 			("booking.hold_extended", &[Panel]),
 			("experiments.declared", &[Site]),
+			("brand.declared", &[Site]),
 			("experiment.configured", &[Panel]),
 		];
 		for (name, allowed) in table {

@@ -156,7 +156,7 @@ pub fn capture_of(e: &Recorded) -> Option<Capture> {
 		}
 		// A job's own course is the operation's, not the visitor's funnel.
 		Fact::BookingProgressed { .. } | Fact::BookingCalled | Fact::BookingPhotoAdded { .. } | Fact::BookingNoShowDecided(_) | Fact::BookingHoldExtended { .. } => return None,
-		Fact::CallAttempted | Fact::RetiredCount | Fact::ExperimentsDeclared(_) | Fact::ExperimentConfigured { .. } => return None,
+		Fact::CallAttempted | Fact::RetiredCount | Fact::ExperimentsDeclared(_) | Fact::ExperimentConfigured { .. } | Fact::BrandDeclared { .. } => return None,
 	};
 	e.subject.lead_id.as_ref()?;
 	p.insert("brand_id", json!(e.subject.brand_id.as_str()));
@@ -228,6 +228,7 @@ mod tests {
 			analytics_id: None,
 			message_ref: Some(MessageRef::parse("AQ-7K3F").unwrap()),
 			postal_code: None,
+			locale: None,
 		}))
 		.unwrap();
 		assert_eq!(created.event, "sa_lead_created");

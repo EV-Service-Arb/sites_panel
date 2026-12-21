@@ -167,8 +167,8 @@ panel_core's checks and arithmetic ◀─ contracts/vectors ─▶ ts/sites-cont
 - **Problems are codes.** A check answers `{path, code}` (`PRICING_CODES`, `BOOKING_CODES`,
   `PLACE_CODES`): a site logs them, the editor says each in its own words; the Rust also keeps
   an English `why` for the CLI and a 422's text.
-- **A site builds no event by hand.** sites-tools sends `lead.created`, `booking.requested` and
-  `experiments.declared` through the package's `siteEvent`: the envelope in protojson's
+- **A site builds no event by hand.** sites-tools sends `lead.created`, `booking.requested`,
+  `experiments.declared` and `brand.declared` through the package's `siteEvent`: the envelope in protojson's
   camelCase, `properties` in the protos' snake_case (kept as sent by `wire::decode`).
 
 ## Ingest → journal → projections
@@ -1043,6 +1043,12 @@ held ─ operator: hold {until} (past the hold, before the start, ≤ 23 h ahead
 - **The worker's payment** is a hand entry like any, its `method` said; our commission is their
   share in the calendar (`commission_bp`, set by `PUT …/workers/{worker}/commission`), and while
   none is agreed their payment is refused (409 `commission_unsaid`): no default.
+- **Texts to the customer** (the ETA, the review ask) go from the worker's own phone (`sms:`), in
+  the customer's language and naming the brand as they know it: the job's `locale` (`lead.created`'s,
+  the page the lead was sent from) and `brand_name` (the brand's latest `brand.declared`, which
+  its landing sends at every start, read from the journal). The wording per language is the
+  front end's (`views/jobs/model/customer-text.ts`, fr and en). No locale, or one without
+  texts: the worker picks the language; no name declared: no text, and the worker is told why.
 - **A no-show's deposit** is the operator's call, once (`Idempotency-Key` required; 409
   `already_decided`): close keeps it; refund asks Stripe under a key derived from the
   decision's, then journals the decision and `booking.refunded` (kind booking) in one
@@ -1083,7 +1089,8 @@ held ─ operator: hold {until} (past the hold, before the start, ≤ 23 h ahead
   `panel` or `bot`; `lead.contacted` and the calls from `panel` or `telephony`; quotes, wins,
   losses, completed jobs and payments from `panel` alone (payments are entered by hand), and so a
   job's course (`booking.progressed`, `.called`, `.photo_added`, `.no_show_decided`,
-  `.hold_extended`: a worker's word is typed by hand through the panel too).
+  `.hold_extended`: a worker's word is typed by hand through the panel too); a brand's
+  declarations (`experiments.declared`, `brand.declared`) from `site` alone.
   Unknown types are open to every kind. Checked on the grant at ingest and again by the
   registry, so the rebuild drops anything that slipped in.
 - **A lead is created once.** Of several `lead.created`, the first journaled counts (by

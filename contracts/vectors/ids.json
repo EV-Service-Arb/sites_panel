@@ -190,5 +190,31 @@
       "value": "lead--0a1b2c3d",
       "ok": false
     }
+  ],
+  "locale": [
+    {
+      "value": "fr",
+      "ok": true
+    },
+    {
+      "value": "en",
+      "ok": true
+    },
+    {
+      "value": "fr-FR",
+      "ok": false
+    },
+    {
+      "value": "FR",
+      "ok": false
+    },
+    {
+      "value": "fra",
+      "ok": false
+    },
+    {
+      "value": "",
+      "ok": false
+    }
   ]
 }

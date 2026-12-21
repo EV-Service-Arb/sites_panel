@@ -172,6 +172,17 @@ export type BookingStatusChangedV1 = {
   status: string;
 };
 /**
+ * brand.declared@1 — the brand as its landing names it to customers; sent by the landing
+ * (source.kind site) at every start, a new id each time. subject: the brand alone. The panel keeps
+ * the latest by occurred_at.
+ */
+export type BrandDeclaredV1 = {
+  /**
+   * 1–60 characters, no control character, not blank: "Aquafix".
+   */
+  name: string;
+};
+/**
  * call.attempted@1 — an outgoing call started from the panel; subject.lead_id required.
  */
 export type CallAttemptedV1 = Record<string, never>;
@@ -447,6 +458,11 @@ export type LeadCreatedV1 = {
    * did not ask, or the visitor gave an address without one.
    */
   postal_code?: string;
+  /**
+   * The language of the page the form was sent from, ISO 639-1 ("fr", "en"): what the panel
+   * writes to the customer in. Absent: no page (entered by hand, a bot), or a page from before.
+   */
+  locale?: string;
 };
 /**
  * lead.lost@1 — subject.lead_id required.
@@ -546,6 +562,7 @@ export type Registered = {
   "booking.no_show_decided@1": BookingNoShowDecidedV1;
   "booking.hold_extended@1": BookingHoldExtendedV1;
   "experiments.declared@1": ExperimentsDeclaredV1;
+  "brand.declared@1": BrandDeclaredV1;
   "experiment.configured@1": ExperimentConfiguredV1;
 };
 export type RoutingCandidate = {
@@ -665,5 +682,5 @@ export type Subject = {
   jobId?: string;
 };
 
-export const SITE_EVENTS = ["lead.created@1", "booking.requested@1", "experiments.declared@1"] as const;
+export const SITE_EVENTS = ["lead.created@1", "booking.requested@1", "experiments.declared@1", "brand.declared@1"] as const;
 export type SiteEventKey = (typeof SITE_EVENTS)[number];
