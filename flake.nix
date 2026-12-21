@@ -55,6 +55,7 @@
                 entry = "bash -c '${gen}/bin/gen && git add -A frontend/src/entities/lead/model/generated.ts frontend/src/shared/api/hop.generated.ts frontend/src/shared/api/openapi.json frontend/src/shared/api/schema.ts frontend/src/shared/api/validators.ts frontend/src/shared/lib/views.generated.ts ts/sites-contract/src/generated'";
                 pass_filenames = false;
                 require_serial = true;
+                files = "^(crates/.*\\.(rs|toml)|Cargo\\.(toml|lock)|contracts/.*)$"; # what the mirror is built from: a commit touching none of it skips the build, which compiles the whole working tree
               };
             };
           }
