@@ -23,7 +23,7 @@ use crate::{
 	Panel,
 	calendar::{CalendarError, as_member, grid},
 	store::{
-		calendars::{self, StoredCalendar, StoredChange, StoredMember},
+		calendars::{self, StoredCalendar, StoredChange, StoredMember, StoredWorker},
 		routing::{self as picks, Counted, Made, Outcome},
 	},
 };
@@ -537,6 +537,30 @@ impl Panel {
 			workers,
 			calendar: c,
 		})
+	}
+
+	/// The worker `sub` signed in as, and each calendar of theirs as routing stands now, its
+	/// workers narrowed to them; `None`: no worker has signed in as `sub`.
+	pub async fn own_standing(&self, sub: uuid::Uuid, now: Timestamp) -> Result<Option<(StoredWorker, Vec<Standing>)>, CalendarError> {
+		let (worker, theirs) = {
+			let mut conn = self.store.pool().acquire().await.wrap_err("a connection")?;
+			let Some(worker) = calendars::worker_by_sub(&mut conn, sub).await? else { return Ok(None) };
+			let mut theirs = Vec::new();
+			for c in calendars::calendars(&mut conn, None).await? {
+				if calendars::members(&mut conn, c.id).await?.iter().any(|m| m.worker == worker.id) {
+					theirs.push(c.id);
+				}
+			}
+			(worker, theirs)
+		};
+		let mut out = Vec::with_capacity(theirs.len());
+		for id in theirs {
+			let mut s = self.standing(id, now).await?;
+			s.workers.retain(|w| w.member.worker == worker.id);
+			assert_eq!(s.workers.len(), 1, "worker {} was listed a member of calendar {id}", worker.id);
+			out.push(s);
+		}
+		Ok(Some((worker, out)))
 	}
 
 	/// Who a request from `area` (`None`: one that said none) at `start` would go to now, and the

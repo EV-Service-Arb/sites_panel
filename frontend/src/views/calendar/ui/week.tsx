@@ -2,12 +2,12 @@ import { Button, Popover, PopoverAnchor, PopoverContent, cn } from "@evinvest/ui
 import { Check } from "lucide-react";
 import { useState } from "react";
 
-import { type Appointment, type Calendar, dayHead, hhmm, wallOf, workerColor } from "@/entities/calendar";
+import { type Appointment, type Calendar, type Span, dayHead, hhmm, hoursOn, wallOf, workerColor } from "@/entities/calendar";
 import { contactOf } from "@/entities/lead";
 import { shortName } from "@/entities/calendar";
 import { useLocale, useT } from "@/shared/i18n";
 
-import { type Span, gridHours, hoursOn, spanOf, workedOn } from "../model/board";
+import { gridHours, spanOf, workedOn } from "../model/board";
 import { type Target, freeStarts, verdictOf } from "../model/rules";
 import { type Dragged, placingOf } from "../model/use-place";
 import { WorkerAvatar } from "./parts";

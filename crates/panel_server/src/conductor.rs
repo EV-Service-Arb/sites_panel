@@ -200,7 +200,7 @@ fn note(n: &Notification) -> ApiResult<Note> {
 	let buttons = lead.iter().flat_map(|lead| n.buttons.iter().map(|b| button(*b, lead))).collect();
 	let view = match n.rule {
 		Rule::InvoicePaid | Rule::InvoiceLost => Some(View::Invoices),
-		Rule::Job => Some(View::Jobs),
+		Rule::Job => Some(View::Jobs { tab: None, day: None }),
 		Rule::CalendarLost => {
 			let brand = n.brand.as_deref().ok_or_else(|| Refusal::from(eyre::eyre!("note {} has no brand", n.seq)))?;
 			let brand = BrandId::parse(brand).map_err(|e| eyre::eyre!("note {}'s brand {brand}: {e}", n.seq))?;

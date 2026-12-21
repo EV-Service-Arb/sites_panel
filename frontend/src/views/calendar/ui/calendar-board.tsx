@@ -1,10 +1,11 @@
 import { useResource } from "@evinvest/api/react";
 import { Button, Input, ToggleGroup, ToggleGroupItem, cn } from "@evinvest/uikit";
-import { ChevronLeft, ChevronRight, Settings } from "lucide-react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { type Appointment, type Calendar, addDays, dayTitle, hhmm, mondayOf, rangeText, wallOf, windowOf } from "@/entities/calendar";
 import { type Lead, contactOf } from "@/entities/lead";
+import { CalendarTabs } from "@/entities/routing";
 import { useMe } from "@/entities/session";
 import { api } from "@/shared/api";
 import { useLocale, useT } from "@/shared/i18n";
@@ -243,11 +244,7 @@ export function CalendarBoard({ calendar, calendars, onCreate }: { calendar: Cal
                 <ToggleGroupItem value="lanes">{t("cal.lanes")}</ToggleGroupItem>
                 <ToggleGroupItem value="map">{t("cal.splitMap")}</ToggleGroupItem>
               </ToggleGroup>
-              {calendar.can_edit && (
-                <Button variant="ghost" size="sm" icon aria-label={t("cal.settings")} onClick={() => go({ settings: true })}>
-                  <Settings aria-hidden />
-                </Button>
-              )}
+              <CalendarTabs calendar={calendar} at="board" />
             </div>
           </div>
           <div className="flex flex-wrap items-center justify-between gap-2">

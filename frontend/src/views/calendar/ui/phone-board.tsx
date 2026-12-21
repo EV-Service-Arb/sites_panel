@@ -1,22 +1,24 @@
 import { Button, Count, cn } from "@evinvest/uikit";
-import { Ban, CalendarDays, Check, ChevronRight, Hourglass, List, Map as MapIcon, Settings, TriangleAlert, User } from "lucide-react";
+import { ArrowUpRight, Ban, CalendarDays, Check, ChevronRight, Hourglass, List, Map as MapIcon, MapPinned, Route, Settings, TriangleAlert, User } from "lucide-react";
 import { useState } from "react";
 
 import { type Appointment, type Calendar, dayTitle, hhmm, wallOf, workerColor } from "@/entities/calendar";
 import { type Lead, contactOf } from "@/entities/lead";
+import { coverageHref } from "@/entities/routing";
 import { useLocale, useT } from "@/shared/i18n";
+import { hrefOf } from "@/shared/lib/router";
 
 import { spanOf, workedOn } from "../model/board";
 import type { Need } from "../model/needs";
 import type { Target, Verdict } from "../model/rules";
+import type { Dragged } from "../model/use-place";
 import { unclosed, useSubLine } from "./appointment-block";
 import { CalendarPicker } from "./calendar-picker";
-import type { Dragged } from "../model/use-place";
 import { Countdown, useWish, waitText } from "./parts";
 import { NeedCard, WaitingCard } from "./rails";
 import { SplitMap } from "./split-map";
 
-type Tab = "today" | "waiting" | "map";
+type Tab = "today" | "waiting" | "map" | "unit";
 
 export interface PhoneBoardProps {
   calendar: Calendar;
@@ -35,7 +37,7 @@ export interface PhoneBoardProps {
   onPlace: ((d: Dragged, at: Target, verdict: Verdict) => void) | null;
 }
 
-/** The board on a phone (Figma P1): what needs you, the day's jobs by worker, the leads waiting, the map. */
+/** The board on a phone (Figma P1, N3): what needs you, the day's jobs by worker, the leads waiting, the map, the unit's pages. */
 export function PhoneBoard({ calendar, calendars, onCreate, onCalendar, day, appointments, waiting, needs, held, now, onOpen, onPick, onSettings, onPlace }: PhoneBoardProps) {
   const t = useT();
   const locale = useLocale();
@@ -60,6 +62,7 @@ export function PhoneBoard({ calendar, calendars, onCreate, onCalendar, day, app
     { id: "today", icon: CalendarDays, label: t("cal.today"), badge: 0 },
     { id: "waiting", icon: List, label: t("cal.phone.waiting"), badge: waiting.length },
     { id: "map", icon: MapIcon, label: t("cal.phone.map"), badge: 0 },
+    { id: "unit", icon: Settings, label: t("cal.phone.unit"), badge: 0 },
   ] as const;
 
   return (
@@ -132,6 +135,7 @@ export function PhoneBoard({ calendar, calendars, onCreate, onCalendar, day, app
           ))}
         </section>
       )}
+      {tab === "unit" && <Unit calendar={calendar} day={day} appointments={appointments} onSettings={onSettings} />}
       {tab === "map" && (
         <div className="-mx-4 flex h-[70dvh]">
           <SplitMap calendar={calendar} date={day} appointments={appointments} waiting={waiting} now={now} onPlace={onPlace === null ? null : (l, at, v) => onPlace({ kind: "lead", lead: l }, at, v)} />
@@ -148,14 +152,66 @@ export function PhoneBoard({ calendar, calendars, onCreate, onCalendar, day, app
             {x.label}
           </button>
         ))}
-        {onSettings !== null && (
-          <button type="button" onClick={onSettings} className="flex flex-1 flex-col items-center gap-0.5 py-2 text-xs text-ink-soft">
-            <Settings aria-hidden className="size-5" />
-            {t("cal.phone.unit")}
-          </button>
-        )}
       </nav>
     </div>
+  );
+}
+
+/** The calendar's own pages, each a row, and its workers (Figma N3): what the bar has no room for. */
+function Unit({ calendar, day, appointments, onSettings }: { calendar: Calendar; day: string; appointments: Appointment[]; onSettings: (() => void) | null }) {
+  const t = useT();
+  const pages = [
+    { key: "routing", icon: Route, href: hrefOf({ view: "routing", params: { calendar: calendar.id } }) },
+    { key: "jobs", icon: List, href: hrefOf({ view: "calendar_jobs", params: { calendar: calendar.id } }) },
+    { key: "coverage", icon: MapPinned, href: coverageHref(calendar.id) },
+  ] as const;
+  const row = "flex items-center gap-3 rounded-md border border-border bg-card px-3.5 py-3 text-left";
+  const jobsOf = (id: number) => appointments.filter((a) => a.booking.worker_id === id && a.booking.status !== "canceled" && a.booking.start_at !== null && spanOf(a, calendar).date === day).length;
+  return (
+    <>
+      <section className="flex flex-col gap-2">
+        <h2 className="font-mono text-caption tracking-wide text-ink-faint uppercase">{t("cal.unit.pages")}</h2>
+        {pages.map((p) => (
+          <a key={p.key} href={p.href} className={row}>
+            <p.icon aria-hidden className="size-5 text-ink-soft" />
+            <span className="flex min-w-0 flex-1 flex-col">
+              <span className="text-sm font-semibold text-ink">{t(`routing.tab.${p.key}`)}</span>
+              <span className="truncate text-xs text-ink-soft">{t(`cal.unit.${p.key}`)}</span>
+            </span>
+            {p.key === "coverage" ? <ArrowUpRight aria-hidden className="size-4 text-ink-faint" /> : <ChevronRight aria-hidden className="size-4 text-ink-faint" />}
+          </a>
+        ))}
+        {onSettings !== null && (
+          <button type="button" onClick={onSettings} className={row}>
+            <Settings aria-hidden className="size-5 text-ink-soft" />
+            <span className="flex min-w-0 flex-1 flex-col">
+              <span className="text-sm font-semibold text-ink">{t("routing.tab.settings")}</span>
+              <span className="truncate text-xs text-ink-soft">{t("cal.unit.settings")}</span>
+            </span>
+            <ChevronRight aria-hidden className="size-4 text-ink-faint" />
+          </button>
+        )}
+      </section>
+      <section className="flex flex-col gap-2">
+        <h2 className="flex justify-between font-mono text-caption tracking-wide text-ink-faint uppercase">
+          {t("cal.unit.workers")}
+          <span>{calendar.workers.filter((w) => w.active).length}</span>
+        </h2>
+        {calendar.workers.map((w) => {
+          const on = w.active && workedOn(calendar, w.worker_id, day).length > 0;
+          return (
+            <a key={w.worker_id} href={hrefOf({ view: "worker", params: { calendar: calendar.id, worker: w.worker_id } })} className={cn(row, "py-2.5", !w.active && "opacity-60")}>
+              <span aria-hidden className="size-2 rounded-full" style={{ background: workerColor(calendar.workers, w.worker_id) }} />
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className="truncate text-sm font-semibold text-ink">{w.name}</span>
+                <span className="text-xs text-ink-soft">{!w.active ? t("cal.unit.inactive") : on ? t("cal.unit.on", { n: jobsOf(w.worker_id) }) : t("cal.unit.off")}</span>
+              </span>
+              <ChevronRight aria-hidden className="size-4 text-ink-faint" />
+            </a>
+          );
+        })}
+      </section>
+    </>
   );
 }
 

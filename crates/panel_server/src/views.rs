@@ -44,12 +44,26 @@ pub(crate) enum View {
 	/// A calendar's routing: how its workers stand, who the next request would go to, its settings.
 	#[view("/calendar/{calendar}/routing", needs = Work::Read)]
 	Routing { calendar: i64 },
+	/// A calendar's jobs, by day.
+	#[view("/calendar/{calendar}/jobs", needs = Work::Read)]
+	CalendarJobs {
+		calendar: i64,
+		/// The week shown holds this day; absent: this week.
+		day: Option<jiff::civil::Date>,
+		/// Absent: every job of the week.
+		show: Option<JobsShow>,
+	},
 	/// A worker as a calendar's routing sees them: their score built up, their picks.
 	#[view("/calendar/{calendar}/workers/{worker}", needs = Work::Read)]
 	Worker { calendar: i64, worker: i64 },
-	/// A subcontracted worker's own appointments.
+	/// A subcontracted worker's own appointments: today's, a week's, or who they are.
 	#[view("/jobs", needs = Jobs::Own, key = 'j')]
-	Jobs,
+	Jobs {
+		/// Absent: today.
+		tab: Option<JobsTab>,
+		/// The week shown holds this day; absent: this week.
+		day: Option<jiff::civil::Date>,
+	},
 	/// The invoices asked of banking, and a new one.
 	#[view("/invoices", needs = Work::Read, key = 'i')]
 	Invoices,
@@ -66,6 +80,21 @@ pub(crate) enum View {
 pub(crate) enum CalendarMode {
 	Day,
 	Week,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum JobsTab {
+	Week,
+	Me,
+}
+
+/// Which of a calendar's jobs: those still to be closed, or those closed.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum JobsShow {
+	Coming,
+	Closed,
 }
 
 /// The days the overview's funnel spans, ending today; absent, the funnel's own window.
@@ -104,7 +133,16 @@ mod tests {
 			},
 			View::Routing { calendar: 3 },
 			View::Worker { calendar: 3, worker: 7 },
-			View::Jobs,
+			View::Jobs { tab: None, day: None },
+			View::Jobs {
+				tab: Some(JobsTab::Week),
+				day: Some("2026-12-21".parse().unwrap()),
+			},
+			View::CalendarJobs {
+				calendar: 3,
+				day: None,
+				show: Some(JobsShow::Coming),
+			},
 			View::Invoices,
 			View::Overview {
 				period: Some(Period::Quarter),

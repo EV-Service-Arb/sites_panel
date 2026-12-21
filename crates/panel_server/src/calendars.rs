@@ -91,6 +91,7 @@ pub(crate) fn routes() -> Vec<ApiRoute> {
 		ApiRoute::new(M::PUT, "/workers/{id}", edit, set_worker),
 		ApiRoute::new(M::POST, "/leads/{brand}/{lead}/booking/assign", Gate::USER.needs(Leads::Edit), assign),
 		ApiRoute::new(M::GET, "/jobs", own, jobs),
+		ApiRoute::new(M::GET, "/jobs/me", own, jobs_me),
 		ApiRoute::new(M::POST, "/jobs/{brand}/{lead}/status", own, close_job),
 	]
 }
@@ -1441,6 +1442,113 @@ async fn jobs(State(panel): State<Panel>, caller: Caller, Params(q): Params<Jobs
 	Ok(Json(JobsDto {
 		worker: j.worker.map(|w| JobsWorkerDto { id: w.id, name: w.name }),
 		jobs: j.jobs.into_iter().map(Into::into).collect(),
+	}))
+}
+
+#[derive(JsonSchema, Serialize)]
+#[schemars(rename = "JobsMe")]
+struct JobsMeDto {
+	/// Who the caller is; null: no worker has their verified email.
+	worker: Option<JobsMeWorkerDto>,
+	/// The calendars they are a member of, as the calendars are listed.
+	calendars: Vec<OwnCalendarDto>,
+}
+
+#[derive(JsonSchema, Serialize)]
+#[schemars(rename = "JobsMeWorker")]
+struct JobsMeWorkerDto {
+	id: i64,
+	name: String,
+	email: String,
+	phone: Option<String>,
+}
+
+/// A calendar of the caller's: their week, coverage and share there, and their own record in it.
+#[derive(JsonSchema, Serialize)]
+#[schemars(rename = "OwnCalendar")]
+struct OwnCalendarDto {
+	calendar_id: i64,
+	name: String,
+	time_zone: String,
+	/// ISO 4217: what `record`'s money is counted in.
+	currency: String,
+	/// Given slots.
+	active: bool,
+	/// Their week, in the calendar's time zone.
+	hours: Vec<OpeningHours>,
+	time_off: Vec<TimeOff>,
+	coverage: Coverage,
+	/// Our share of what they collect, in basis points; null: not agreed, and their payments are
+	/// refused.
+	commission_bp: Option<u32>,
+	/// The record counts the slots started in `[counted_from, counted_to)`.
+	counted_from: Timestamp,
+	counted_to: Timestamp,
+	record: OwnRecordDto,
+}
+
+/// A worker's own counted assignments: closed done, no-show, still booked, with a payment, done
+/// without one; what the payments billed and the commission they brought, in minor units.
+#[derive(JsonSchema, Serialize)]
+#[schemars(rename = "OwnRecord")]
+struct OwnRecordDto {
+	assignments: i64,
+	done: u32,
+	no_show: u32,
+	open: u32,
+	paid: u32,
+	done_unpaid: u32,
+	billed: i64,
+	commission: i64,
+}
+
+/// Who the caller is, and where they work: each calendar's hours, coverage and share, and their
+/// own record there. Nothing routing weighs them by against the others (rank, score, ev,
+/// priority, the random share, the calendar's mean) is the worker's to read.
+async fn jobs_me(State(panel): State<Panel>, caller: Caller) -> ApiResult<Json<JobsMeDto>> {
+	panel.bind_worker(caller.user_id, &caller.email, caller.email_verified).await?;
+	let Some((w, standings)) = panel.own_standing(caller.user_id, Timestamp::now()).await? else {
+		return Ok(Json(JobsMeDto {
+			worker: None,
+			calendars: Vec::new(),
+		}));
+	};
+	Ok(Json(JobsMeDto {
+		worker: Some(JobsMeWorkerDto {
+			id: w.id,
+			name: w.name,
+			email: w.email,
+			phone: w.phone,
+		}),
+		calendars: standings
+			.into_iter()
+			.map(|s| {
+				let [me] = <[_; 1]>::try_from(s.workers).expect("narrowed to the caller");
+				OwnCalendarDto {
+					calendar_id: s.calendar.id,
+					name: s.calendar.name,
+					time_zone: s.calendar.time_zone,
+					currency: s.calendar.settings.routing.currency,
+					active: me.member.active,
+					hours: me.member.hours,
+					time_off: me.member.time_off,
+					coverage: me.member.coverage,
+					commission_bp: me.member.commission_bp,
+					counted_from: s.counted_from,
+					counted_to: s.counted_to,
+					record: OwnRecordDto {
+						assignments: me.scored.assignments,
+						done: me.done,
+						no_show: me.no_show,
+						open: me.open,
+						paid: me.paid,
+						done_unpaid: me.done_unpaid,
+						billed: me.billed,
+						commission: me.scored.value,
+					},
+				}
+			})
+			.collect(),
 	}))
 }
 

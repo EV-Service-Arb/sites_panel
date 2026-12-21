@@ -2,11 +2,11 @@ import { cn } from "@evinvest/uikit";
 import { Ban, Clock, TriangleAlert } from "lucide-react";
 import { useState } from "react";
 
-import { type Appointment, type Calendar, hhmm, wallOf, workerColor } from "@/entities/calendar";
+import { type Appointment, type Calendar, type Span, gaps, hhmm, wallOf, workerColor } from "@/entities/calendar";
 import { contactOf } from "@/entities/lead";
 import { useLocale, useT } from "@/shared/i18n";
 
-import { type Span, gaps, gridHours, placeDay, spanOf, workedOn } from "../model/board";
+import { gridHours, placeDay, spanOf, workedOn } from "../model/board";
 import { type Dragged, placingOf } from "../model/use-place";
 import { type Target, type Verdict, freeStarts, verdictOf } from "../model/rules";
 import { AppointmentBlock } from "./appointment-block";

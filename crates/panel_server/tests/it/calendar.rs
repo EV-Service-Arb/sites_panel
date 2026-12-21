@@ -271,6 +271,56 @@ async fn an_operator_runs_a_calendar_and_a_worker_sees_their_jobs() {
 		),
 		(&json!("card"), &json!("work"), &json!(2500))
 	);
+	let (status, me) = ana.get("/api/v1/jobs/me").await;
+	assert_eq!(status, StatusCode::OK, "{me}");
+	assert_eq!(me["worker"], json!({"id": w, "name": "Ana", "email": email.to_lowercase(), "phone": null}));
+	let [theirs] = me["calendars"].as_array().unwrap().as_slice() else {
+		panic!("ana's one calendar: {me}")
+	};
+	assert_eq!(
+		(
+			&theirs["calendar_id"],
+			&theirs["name"],
+			&theirs["time_zone"],
+			&theirs["currency"],
+			&theirs["active"],
+			&theirs["coverage"],
+			&theirs["commission_bp"],
+			&theirs["hours"],
+			&theirs["time_off"]
+		),
+		(
+			&json!(id),
+			&json!("Plumbing · Clermont"),
+			&json!("Europe/Paris"),
+			&json!("EUR"),
+			&json!(true),
+			&json!("all"),
+			&json!(2500),
+			&every_day,
+			&json!([])
+		)
+	);
+	assert_eq!(
+		theirs["record"],
+		json!({"assignments": 0, "done": 0, "no_show": 0, "open": 0, "paid": 0, "done_unpaid": 0, "billed": 0, "commission": 0}),
+		"the job is days ahead: not counted yet"
+	);
+	for operators in [
+		"rank",
+		"priority_bp",
+		"score_millicents",
+		"ev_millicents",
+		"mean_millicents",
+		"measured_millicents",
+		"explored_assignments",
+		"shares",
+		"weeks",
+	] {
+		assert!(theirs.get(operators).is_none(), "{operators}: the operator's to see");
+		assert!(theirs["record"].get(operators).is_none(), "{operators}: the operator's to see");
+	}
+	assert_eq!(stranger.get("/api/v1/jobs/me").await.1, json!({"worker": null, "calendars": []}));
 	let (status, page) = hub.get("/api/conductor/jobs?after=0&limit=50").await;
 	assert_eq!(status, StatusCode::OK, "{page}");
 	let [job] = page["jobs"].as_array().unwrap().as_slice() else {

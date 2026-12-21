@@ -11,21 +11,30 @@ import { dayOfDate } from "@/shared/lib/instant";
 import { useNow } from "@/shared/lib/use-now";
 import { EmptyState } from "@/shared/ui/empty-state";
 import { ErrorState } from "@/shared/ui/error-state";
+import { useViewParams } from "@/shared/lib/router";
 import { ScreenFrame } from "@/shared/ui/screen-frame";
 
 import { type Slotted, customerOf, depositOf, isClosed, keyOf, slotted, span, stageOf, textOf } from "../model/job";
-import { AbsentScreen } from "./absent";
 import { OnMyWay } from "./eta";
-import { FinishScreen } from "./finish";
-import { JobScreen } from "./job-screen";
+import { type Open, OpenJob, TabBarRoom } from "./open-job";
+import { MeScreen } from "./me";
+import { JobsTabs } from "./tabs";
+import { WeekScreen } from "./week";
 import { CallLink, JobRow, Line, MoneyLine, NavigateLink, SectionTitle, StageBadge, useMoney } from "./parts";
 
-type Open = { key: string; at: "job" | "finish" | "absent" };
 
 const OPEN_STAGES = new Set(["booked", "on_the_way", "on_site"]);
 
-/** A worker's own jobs (Figma Jobs J1–J6): today with the next one up top, then one job through its course. */
+/** A worker's own jobs: today (Figma J1–J6), their week (N1), or who they are (N2). */
 export function JobsView() {
+  const { tab } = useViewParams("jobs");
+  if (tab === "week") return <WeekScreen />;
+  if (tab === "me") return <MeScreen />;
+  return <TodayScreen />;
+}
+
+/** Today with the next job up top, then one job through its course. */
+function TodayScreen() {
   const t = useT();
   const locale = useLocale();
   const now = useNow(30_000);
@@ -60,26 +69,7 @@ export function JobsView() {
 
   if (shown && open) {
     if (worker === null) throw new Error("jobs without a worker");
-    const back = () => go(shown);
-    const closedNow = () => {
-      jobs.reload();
-      back();
-    };
-    if (open.at === "finish") return <FinishScreen job={shown} onBack={back} onPhotos={jobs.reload} onClosed={closedNow} />;
-    if (open.at === "absent") return <AbsentScreen job={shown} now={now} onBack={back} onPhotos={jobs.reload} onClosed={closedNow} />;
-    return (
-      <JobScreen
-        job={shown}
-        worker={worker.name}
-        now={now}
-        after={openOnes.find((j) => j !== shown) ?? null}
-        onBack={() => setOpen(null)}
-        onOpen={(j) => go(j)}
-        onFinish={() => go(shown, "finish")}
-        onAbsent={() => go(shown, "absent")}
-        reload={jobs.reload}
-      />
-    );
+    return <OpenJob job={shown} at={open.at} worker={worker.name} now={now} after={openOnes.find((j) => j !== shown) ?? null} go={go} onBack={() => setOpen(null)} reload={jobs.reload} />;
   }
 
   const nextDeposit = next && depositOf(next);
@@ -89,11 +79,14 @@ export function JobsView() {
       title={worker?.name ?? t("jobs.title")}
       description={worker ? dayTitle(today, locale) : t("jobs.noWorker")}
       actions={
-        worker && (
-          <span aria-hidden className="flex size-9 items-center justify-center rounded-full bg-muted font-mono text-sm text-ink">
-            {initials(worker.name)}
-          </span>
-        )
+        <>
+          <JobsTabs at="today" />
+          {worker && (
+            <span aria-hidden className="hidden size-9 items-center justify-center rounded-full bg-muted font-mono text-sm text-ink md:flex">
+              {initials(worker.name)}
+            </span>
+          )}
+        </>
       }
     >
       <div className="mx-auto flex w-full max-w-md flex-col gap-4">
@@ -166,6 +159,7 @@ export function JobsView() {
           </section>
         )}
       </div>
+      <TabBarRoom />
     </ScreenFrame>
   );
 }

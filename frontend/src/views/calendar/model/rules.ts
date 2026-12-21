@@ -1,7 +1,7 @@
 import type { Appointment, Calendar } from "@/entities/calendar";
-import { instantAt } from "@/entities/calendar";
+import { hoursOn, instantAt } from "@/entities/calendar";
 
-import { hoursOn, workedOn } from "./board";
+import { workedOn } from "./board";
 
 /** Why a drop asks before it books: each an operator's call the API would take without a word. */
 export type Ask =

@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import { NO_BOOKING } from "./fixtures";
 
-import { type Appointment, addDays, mondayOf, wallOf } from "@/entities/calendar";
-import { gaps, offOn, placeDay } from "@/views/calendar/model/board";
+import { type Appointment, addDays, gaps, mondayOf, offOn, wallOf } from "@/entities/calendar";
+import { placeDay } from "@/views/calendar/model/board";
 import { lateBy, needsOf } from "@/views/calendar/model/needs";
 import { brandCurrencyOf } from "@/entities/pricing";
 import { paymentFrom } from "@/features/record-payment/model/payment";

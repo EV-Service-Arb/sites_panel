@@ -475,6 +475,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/jobs/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Who the caller is, and where they work: each calendar's hours, coverage and share, and their own record there. Nothing routing weighs them by against the others (rank, score, ev, priority, the random share, the calendar's mean) is the worker's to read. */
+        get: operations["jobs_me"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/jobs/{brand}/{lead}/called": {
         parameters: {
             query?: never;
@@ -1939,6 +1956,19 @@ export interface components {
             /** @description Who the caller is; null: no worker has their verified email. */
             worker: components["schemas"]["JobsWorker"] | null;
         };
+        JobsMe: {
+            /** @description The calendars they are a member of, as the calendars are listed. */
+            calendars: components["schemas"]["OwnCalendar"][];
+            /** @description Who the caller is; null: no worker has their verified email. */
+            worker: components["schemas"]["JobsMeWorker"] | null;
+        };
+        JobsMeWorker: {
+            email: string;
+            /** Format: int64 */
+            id: number;
+            name: string;
+            phone: string | null;
+        };
         JobsWorker: {
             /** Format: int64 */
             id: number;
@@ -2318,6 +2348,57 @@ export interface components {
             days: components["schemas"]["DayOfWeek"][];
             /** @description `HH:MM`. */
             opens: string;
+        };
+        /** @description A calendar of the caller's: their week, coverage and share there, and their own record in it. */
+        OwnCalendar: {
+            /** @description Given slots. */
+            active: boolean;
+            /** Format: int64 */
+            calendar_id: number;
+            /**
+             * Format: uint32
+             * @description Our share of what they collect, in basis points; null: not agreed, and their payments are
+             *     refused.
+             */
+            commission_bp: number | null;
+            /**
+             * Format: date-time
+             * @description The record counts the slots started in `[counted_from, counted_to)`.
+             */
+            counted_from: string;
+            /** Format: date-time */
+            counted_to: string;
+            coverage: components["schemas"]["Coverage"];
+            /** @description ISO 4217: what `record`'s money is counted in. */
+            currency: string;
+            /** @description Their week, in the calendar's time zone. */
+            hours: components["schemas"]["OpeningHours"][];
+            name: string;
+            record: components["schemas"]["OwnRecord"];
+            time_off: components["schemas"]["TimeOff"][];
+            time_zone: string;
+        };
+        /**
+         * @description A worker's own counted assignments: closed done, no-show, still booked, with a payment, done
+         *     without one; what the payments billed and the commission they brought, in minor units.
+         */
+        OwnRecord: {
+            /** Format: int64 */
+            assignments: number;
+            /** Format: int64 */
+            billed: number;
+            /** Format: int64 */
+            commission: number;
+            /** Format: uint32 */
+            done: number;
+            /** Format: uint32 */
+            done_unpaid: number;
+            /** Format: uint32 */
+            no_show: number;
+            /** Format: uint32 */
+            open: number;
+            /** Format: uint32 */
+            paid: number;
         };
         /** @description What a slice's leads were paid in one currency, in its minor units; never converted. */
         Paid: {
@@ -3387,6 +3468,8 @@ export type JobProgress = components['schemas']['JobProgress'];
 export type JobProgressState = components['schemas']['JobProgressState'];
 export type JobStatus = components['schemas']['JobStatus'];
 export type Jobs = components['schemas']['Jobs'];
+export type JobsMe = components['schemas']['JobsMe'];
+export type JobsMeWorker = components['schemas']['JobsMeWorker'];
 export type JobsWorker = components['schemas']['JobsWorker'];
 export type Journaled = components['schemas']['Journaled'];
 export type Lead = components['schemas']['Lead'];
@@ -3422,6 +3505,8 @@ export type NoShowDecision = components['schemas']['NoShowDecision'];
 export type NoShowDecision2 = components['schemas']['NoShowDecision2'];
 export type NoShowDecisionInput = components['schemas']['NoShowDecisionInput'];
 export type OpeningHours = components['schemas']['OpeningHours'];
+export type OwnCalendar = components['schemas']['OwnCalendar'];
+export type OwnRecord = components['schemas']['OwnRecord'];
 export type Paid = components['schemas']['Paid'];
 export type Payment = components['schemas']['Payment'];
 export type PaymentMethod = components['schemas']['PaymentMethod'];
@@ -6460,6 +6545,106 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Jobs"];
+                };
+            };
+            /** @description `bad_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `forbidden` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `not_found` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `already_attached`, `already_decided`, `arrived`, `booking_done`, `commission_unsaid`, `consent_expired`, `email_taken`, `gmb_taken`, `google_refused`, `idempotency_conflict`, `idempotency_key_taken`, `invoice_not_open`, `invoice_processing`, `ledger_refused`, `no_booking`, `no_calendar`, `no_deposit`, `no_won_job`, `not_arrived`, `not_booked`, `not_done`, `not_held`, `not_no_show`, `photo_limit`, `photo_required`, `place_exists`, `place_taken`, `routing_currency_in_use`, `scope_frozen`, `stale`, `worker_busy`, `worker_unavailable` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `gone` */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `invalid_calendar`, `invalid_pricing`, `invalid_settings`, `native_without_calendar` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `internal` */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `google_unavailable`, `invoices_unavailable`, `ledger_unavailable`, `not_granted`, `payments_unavailable` */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    jobs_me: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobsMe"];
                 };
             };
             /** @description `bad_request` */

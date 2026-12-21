@@ -22,6 +22,7 @@ const SCREENS: Record<Exclude<ViewName, "start">, ComponentType> = {
   jobs: lazy(() => import("@/views/jobs").then((m) => ({ default: m.JobsView }))),
   routing: lazy(() => import("@/views/routing").then((m) => ({ default: m.RoutingView }))),
   worker: lazy(() => import("@/views/worker").then((m) => ({ default: m.WorkerView }))),
+  calendar_jobs: lazy(() => import("@/views/calendar-jobs").then((m) => ({ default: m.CalendarJobsView }))),
 };
 
 /** Where `base` itself leads (spec §10): the queue of new leads for whoever works them, else the funnel. */
