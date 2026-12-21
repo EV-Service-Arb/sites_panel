@@ -25,9 +25,10 @@ import { ScoreBuilt } from "./score-built";
 export function WorkerView() {
   const t = useT();
   const params = useViewParams("worker");
-  const calendars = useResource(api(), "/calendars", { params: { query: { gmb: gmbParam(useGmbs()) } } });
+  const gmb = gmbParam(useGmbs());
+  const calendars = useResource(api(), "/calendars", { params: { query: { gmb } } });
   const standing = useResource(api(), "/calendars/{id}/routing", { params: { path: { id: params.calendar } } });
-  const picks = useResource(api(), "/calendars/{id}/routing/workers/{worker}", { params: { path: { id: params.calendar, worker: params.worker } } });
+  const picks = useResource(api(), "/calendars/{id}/routing/workers/{worker}", { params: { path: { id: params.calendar, worker: params.worker }, query: { gmb } } });
   const calendar = calendars.status === "ok" ? calendars.data.calendars.find((c) => c.id === params.calendar) : undefined;
   const member = calendar?.workers.find((w) => w.worker_id === params.worker);
   if (calendars.status === "ok" && member === undefined)
@@ -77,7 +78,10 @@ function Worker({ calendar, calendars, member, standing, w, picks, reload }: Pro
   const money = (minor: number) => formatCents(Math.round(minor), cur, locale);
   const routed = standing.workers.filter((x) => x.active).length;
   const x = (w.priority_bp / 10_000).toFixed(2);
-  const rank = w.active ? t("worker.rankOf", { rank: w.rank, n: routed }) : t("worker.inactive");
+  const rankOf = (rank: number | null, n: number) => (rank === null ? t("worker.inactive") : t("worker.rankOf", { rank, n }));
+  const none = "—";
+  const rate = (ppm: number | null) => (ppm === null ? none : pct(ppm, locale));
+  const since = new Date(picks.joined_at).toLocaleDateString(locale, { day: "numeric", month: "short", year: "numeric", timeZone: calendar.time_zone });
   const prio = (
     <PriorityPopover calendar={calendar} member={member} request={free === undefined ? null : { start_at: free.start_at, postal_code: area }} currency={cur} onSaved={reload}>
       <Button variant="outline" size="sm" disabled={!calendar.can_edit} className="border-accent-info-ink font-mono text-accent-info-ink">
@@ -86,28 +90,43 @@ function Worker({ calendar, calendars, member, standing, w, picks, reload }: Pro
     </PriorityPopover>
   );
   const metrics: { label: string; value: string; hint: string; warn?: boolean }[] = [
-    { label: t("worker.m.score"), value: formatCents(cents(w.score_millicents), cur, locale), hint: t("worker.m.score.hint", { rank: w.rank, n: routed, x }) },
-    { label: t("worker.m.ev"), value: formatCents(cents(w.ev_millicents), cur, locale), hint: t("worker.m.ev.hint", { m: w.assignments === 0 ? "—" : money(w.value / w.assignments), n: w.assignments }) },
+    { label: t("worker.m.score"), value: formatCents(cents(w.score_millicents), cur, locale), hint: t("worker.m.score.hint", { rank: rankOf(w.rank, routed), x }) },
+    { label: t("worker.m.ev"), value: formatCents(cents(w.ev_millicents), cur, locale), hint: t("worker.m.ev.hint", { m: w.measured_millicents === null ? none : formatCents(cents(w.measured_millicents), cur, locale), n: w.assignments }) },
     { label: t("worker.m.recv"), value: `${w.shares.received} / ${(w.shares.implied_ppm / 1e6).toFixed(1)}`, hint: t("worker.m.recv.hint", { n: w.operator_assigns }) },
-    { label: t("worker.m.paid"), value: t("worker.m.paid.of", { paid: w.paid, n: w.assignments }), hint: t("worker.m.paid.hint", { pct: w.assignments === 0 ? "—" : pct((w.paid / w.assignments) * 1e6, locale) }) },
-    { label: t("worker.m.noShow"), value: w.assignments === 0 ? "—" : pct((w.no_show / w.assignments) * 1e6, locale), hint: t("worker.m.noShow.hint", { n: w.no_show, of: w.assignments }), warn: w.no_show > 0 },
-    { label: t("worker.m.doneUnpaid"), value: String(w.done_unpaid), hint: t("worker.m.doneUnpaid.hint"), warn: w.done_unpaid > 0 },
+    { label: t("worker.m.paid"), value: t("worker.m.paid.of", { paid: w.paid, n: w.assignments }), hint: t("worker.m.paid.hint", { pct: rate(w.rates.paid_ppm), cal: rate(standing.rates.paid_ppm) }) },
+    {
+      label: t("worker.m.billed"),
+      value: w.rates.billed_per_paid === null ? none : money(w.rates.billed_per_paid),
+      hint: t("worker.m.billed.hint", { cal: standing.rates.billed_per_paid === null ? none : money(standing.rates.billed_per_paid) }),
+    },
+    { label: t("worker.m.noShow"), value: rate(w.rates.no_show_ppm), hint: t("worker.m.noShow.hint", { n: w.no_show, of: w.assignments, cal: rate(standing.rates.no_show_ppm) }), warn: w.no_show > 0 },
+    {
+      label: t("worker.m.doneUnpaid"),
+      value: String(w.done_unpaid),
+      hint: t("worker.m.doneUnpaid.hint", { cal: standing.done_unpaid_per_worker_milli === null ? none : (standing.done_unpaid_per_worker_milli / 1000).toFixed(1) }),
+      warn: w.done_unpaid > 0,
+    },
   ];
   const exploited = w.assignments - w.explored_assignments;
   const read =
     w.explored_assignments > 0 && exploited > 0
-      ? t("worker.signals.read", { a: money(w.explored_value / w.explored_assignments), na: w.explored_assignments, b: money((w.value - w.explored_value) / exploited), nb: exploited })
+      ? t("worker.signals.read", {
+          a: money(w.explored_value / w.explored_assignments),
+          na: w.explored_assignments,
+          b: money((w.value - w.explored_value) / exploited),
+          nb: exploited,
+          mean: standing.mean_millicents === null ? none : formatCents(cents(standing.mean_millicents), cur, locale),
+        })
       : null;
   const insight = read !== null && <p className="rounded-md border border-tint-warn-edge bg-tint-warn-fill p-3 text-sm text-accent-warn">{read}</p>;
   const built = <ScoreBuilt standing={standing} w={w} compact={!isDesktop} />;
-  const memberships = calendars.filter((c) => c.workers.some((m) => m.worker_id === w.worker_id));
 
   if (!isDesktop)
     return (
-      <ScreenFrame title={w.name} description={t("worker.phone.sub", { cal: calendar.name, rank: w.rank, n: routed })} actions={<div className="flex flex-wrap gap-2">{prio}</div>}>
+      <ScreenFrame title={w.name} description={t("worker.phone.sub", { cal: calendar.name, rank: rankOf(w.rank, routed) })} actions={<div className="flex flex-wrap gap-2">{prio}</div>}>
         <div className="grid grid-cols-2 gap-3">
           {metrics
-            .filter((_, i) => i !== 1 && i !== 5)
+            .filter((_, i) => i !== 1 && i !== 4 && i !== 6)
             .map((m) => (
               <Metric key={m.label} {...m} />
             ))}
@@ -121,7 +140,7 @@ function Worker({ calendar, calendars, member, standing, w, picks, reload }: Pro
   return (
     <ScreenFrame
       title={w.name}
-      {...(who === undefined ? {} : { description: t("worker.contact", { email: who.email, phone: who.phone === null ? "" : ` · ${who.phone}`, signed: t(who.signed_in ? "worker.signedIn" : "worker.invited") }) })}
+      {...(who === undefined ? {} : { description: t("worker.contact", { email: who.email, phone: who.phone === null ? "" : ` · ${who.phone}`, signed: t(who.signed_in ? "worker.signedIn" : "worker.invited"), since }) })}
       actions={
         <div className="flex items-center gap-2">
           {prio}
@@ -155,15 +174,17 @@ function Worker({ calendar, calendars, member, standing, w, picks, reload }: Pro
       </Breadcrumb>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <nav className="flex gap-0.5 rounded-md bg-muted p-0.5">
-          {memberships.map((c) => (
-            <Membership key={c.id} calendar={c} worker={w.worker_id} current={c.id === calendar.id} rank={c.id === calendar.id ? rank : null} />
-          ))}
+          {picks.memberships.map((m) => {
+            const c = calendars.find((x) => x.id === m.calendar_id);
+            if (c === undefined) throw new Error(`worker ${w.worker_id} is in calendar ${m.calendar_id}, not among the calendars read`);
+            return <Membership key={m.calendar_id} calendar={c} worker={w.worker_id} current={m.calendar_id === calendar.id} rank={rankOf(m.rank, m.routed)} />;
+          })}
         </nav>
         <span className="font-mono text-xs text-ink-faint">
           {t("worker.window", { w: standing.routing.window_days, m: standing.routing.maturity_days, k: standing.routing.prior_assignments, rev: standing.revision })}
         </span>
       </div>
-      <div className="grid gap-3 md:grid-cols-3 xl:grid-cols-6">
+      <div className="grid gap-3 md:grid-cols-4 xl:grid-cols-7">
         {metrics.map((m) => (
           <Metric key={m.label} {...m} />
         ))}
@@ -178,7 +199,7 @@ function Worker({ calendar, calendars, member, standing, w, picks, reload }: Pro
             <span className="font-medium tracking-wide text-ink-soft uppercase">{t("worker.signals")}</span>
             <span className="text-ink-faint">{t("worker.signals.note")}</span>
           </h2>
-          <Signals w={w} currency={cur} layout="rows" />
+          <Signals w={w} standing={standing} layout="rows" />
           {insight}
         </section>
       </div>
@@ -188,12 +209,12 @@ function Worker({ calendar, calendars, member, standing, w, picks, reload }: Pro
 }
 
 /** A calendar the worker is a member of, with their rank in it. */
-function Membership({ calendar, worker, current, rank }: { calendar: Calendar; worker: number; current: boolean; rank: string | null }) {
+function Membership({ calendar, worker, current, rank }: { calendar: Calendar; worker: number; current: boolean; rank: string }) {
   return (
     <a href={hrefOf({ view: "worker", params: { calendar: calendar.id, worker } })} aria-current={current ? "page" : undefined} className={cn("flex items-center gap-2 rounded-sm px-3 py-1 text-sm", current ? "bg-primary text-on-primary" : "text-ink-mid hover:bg-hover")}>
       <span aria-hidden className="size-2 rounded-full" style={{ background: workerColor(calendar.workers, worker) }} />
       {calendar.name}
-      {rank !== null && <span className="font-mono text-xs">{rank}</span>}
+      <span className="font-mono text-xs">{rank}</span>
     </a>
   );
 }

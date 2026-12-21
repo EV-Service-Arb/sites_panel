@@ -312,6 +312,22 @@ pub(crate) fn new_uuid(now: Timestamp) -> Uuid {
 }
 
 impl Panel {
+	/// Keeps who an assertion said a user is (`name` `None`: one acting in another's account, whose
+	/// assertion names no one), writing only what changed: the reads name operators by it.
+	pub async fn saw_user(&self, id: Uuid, name: Option<&str>, email: &str, now: Timestamp) -> eyre::Result<()> {
+		let name = name.map(str::trim).filter(|n| !n.is_empty());
+		let kept = {
+			let mut conn = self.store.pool().acquire().await.wrap_err("a connection")?;
+			crate::store::users::seen(&mut conn, id).await?
+		};
+		if kept.as_ref().is_some_and(|(n, e)| (name.is_none() || n.as_deref() == name) && e == email) {
+			return Ok(());
+		}
+		let mut tx = self.store.begin_write().await?;
+		crate::store::users::saw(&mut tx, id, name, email, now).await?;
+		tx.commit().await.wrap_err("committing a user")
+	}
+
 	/// Records a lead taken by hand: `lead.created{channel}` (phone_inbound, whatsapp or
 	/// telegram), what it needs and the number in its PII. Its id is made here.
 	pub async fn create_lead(&self, by: Actor, lead: NewLead, now: Timestamp) -> Result<(LeadId, EventId), ActionError> {

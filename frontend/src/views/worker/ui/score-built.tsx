@@ -10,7 +10,8 @@ export function ScoreBuilt({ standing, w, compact }: { standing: RoutingStanding
   const t = useT();
   const locale = useLocale();
   const cur = standing.routing.currency;
-  const mean = standing.assignments === 0 ? 0 : (standing.value * 1000) / standing.assignments;
+  const mean = standing.mean_millicents ?? 0;
+  const prio = standing.markers.findLast((m) => m.worker_id === w.worker_id && m.changed === "priority");
   const ev = w.ev_millicents;
   const score = w.score_millicents;
   const scale = Math.max(1, mean, ev, score) * 1.04;
@@ -24,7 +25,10 @@ export function ScoreBuilt({ standing, w, compact }: { standing: RoutingStanding
     {
       label: t("worker.built.edge"),
       short: t("worker.built.edge.short"),
-      hint: t("worker.built.edge.hint", { k: standing.routing.prior_assignments }),
+      hint:
+        w.measured_millicents === null
+          ? t("worker.built.edge.none", { k: standing.routing.prior_assignments })
+          : t("worker.built.edge.hint", { m: money(w.measured_millicents), n: w.assignments, k: standing.routing.prior_assignments, w: (w.own_ppm / 1_000_000).toFixed(2) }),
       bar: <span className={cn("absolute inset-y-0 rounded-xs", ev >= mean ? "bg-positive" : "bg-accent-warn")} style={span(mean, ev)} />,
       value: signed(ev - mean),
       tone: ev >= mean ? "text-positive-ink" : "text-accent-warn",
@@ -33,7 +37,7 @@ export function ScoreBuilt({ standing, w, compact }: { standing: RoutingStanding
     {
       label: t("worker.built.prio", { x }),
       short: `× ${x}`,
-      hint: t("worker.built.prio.hint"),
+      hint: prio === undefined ? t("worker.built.prio.hint") : t("worker.built.prio.set", { by: prio.by, at: new Date(prio.at).toLocaleDateString(locale, { day: "numeric", month: "short" }) }),
       bar: <span className="absolute inset-y-0 rounded-xs border border-dashed border-accent-info-ink" style={span(ev, score)} />,
       value: signed(score - ev),
       tone: "text-accent-info-ink",
@@ -60,7 +64,7 @@ export function ScoreBuilt({ standing, w, compact }: { standing: RoutingStanding
         </div>
       ))}
       {!compact && w.assignments > 0 && (
-        <p className="pt-2 text-xs text-ink-faint">{t("worker.built.foot", { m: formatCents(Math.round(w.value / w.assignments), cur, locale), v: formatCents(w.value, cur, locale), n: w.assignments })}</p>
+        <p className="pt-2 text-xs text-ink-faint">{t("worker.built.foot", { m: w.measured_millicents === null ? "—" : money(w.measured_millicents), v: formatCents(w.value, cur, locale), n: w.assignments })}</p>
       )}
     </section>
   );

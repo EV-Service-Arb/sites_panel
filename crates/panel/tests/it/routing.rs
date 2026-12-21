@@ -17,7 +17,7 @@ use panel_core::{
 	calendar::{Settings, start_at},
 	ids::{LeadId, LocationId},
 	place::{Editor, PlaceSettings},
-	routing::{Changed, Coverage, Everywhere, Excluded, Mode, PostalCode},
+	routing::{Changed, Coverage, Everywhere, Excluded, Mode, PostalCode, Setting},
 };
 use sa_auth::SourceKind;
 use sa_wire::ids::BrandId;
@@ -239,7 +239,7 @@ async fn a_request_goes_only_to_the_workers_covering_its_area() {
 	panel.rebuild_projections().await.unwrap();
 	assert_eq!(picks(&db).await, before, "the rebuild re-decides nothing");
 	let appointments = panel.appointments(cal, at("00:00"), at("23:30"), None, Pii::Withhold).await.unwrap();
-	assert!(appointments.iter().all(|a| a.pick.as_ref().is_some_and(|p| p.mode == Mode::Exploit)), "each carries its pick");
+	assert!(appointments.iter().all(|a| a.pick.as_ref().is_some_and(|p| p.why.mode == Mode::Exploit)), "each carries its pick");
 }
 
 #[tokio::test]
@@ -272,8 +272,8 @@ async fn the_score_is_the_operators_priority_times_the_measured_ev() {
 	assert_eq!(worker_of(&panel, 3).await, Some(bo), "bo earned more: ahead of ana's lower id");
 	let s = panel.standing(cal, now()).await.unwrap();
 	assert_eq!((s.total.assignments, s.total.value), (2, 5_000));
-	let ranked: Vec<(i64, usize, u32, u32, u32)> = s.workers.iter().map(|w| (w.member.worker, w.rank, w.done, w.paid, w.done_unpaid)).collect();
-	assert_eq!(ranked, [(bo, 1, 1, 1, 0), (ana, 2, 1, 0, 1)]);
+	let ranked: Vec<(i64, Option<usize>, u32, u32, u32)> = s.workers.iter().map(|w| (w.member.worker, w.rank, w.done, w.paid, w.done_unpaid)).collect();
+	assert_eq!(ranked, [(bo, Some(1), 1, 1, 0), (ana, Some(2), 1, 0, 1)]);
 	// ev = (v·N + k·V) / ((n + k)·N): bo (5000·2 + 5·5000)/(6·2), ana (0 + 5·5000)/(6·2), in thousandths.
 	assert_eq!(s.workers[0].scored.ev_millicents, 35_000_000 / 12);
 	assert_eq!(s.workers[1].scored.ev_millicents, 25_000_000 / 12);
@@ -311,11 +311,11 @@ async fn the_score_is_the_operators_priority_times_the_measured_ev() {
 	let p = panel.preview(cal, tuesday(now(), "14:00"), None, Some((bo, 0)), now()).await.unwrap();
 	assert_eq!(p.what_if.unwrap().implied_ppm[&ana], (1_000_000, 2_000_000), "bo at 0: ana first for lead 3");
 
-	let theirs = panel.worker_picks(cal, bo, now()).await.unwrap();
+	let theirs = panel.worker_picks(cal, bo, None, now()).await.unwrap();
 	let outcomes: Vec<(String, BookingStatus, i64)> = theirs.picks.iter().map(|o| (o.lead.clone(), o.status, o.commission)).collect();
 	assert_eq!(outcomes, [(lead_ref(3), BookingStatus::Booked, 0), (lead_ref(2), BookingStatus::Done, 5_000)], "newest first");
 	assert_eq!(theirs.series.len(), 3, "a candidate of all three");
-	assert_eq!(theirs.series[2].1, 35_000_000 / 12, "lead 3 weighed bo's 50 €");
+	assert_eq!(theirs.series[2].ev_millicents, 35_000_000 / 12, "lead 3 weighed bo's 50 €");
 }
 
 #[tokio::test]
@@ -401,4 +401,153 @@ async fn the_routing_currency_does_not_change_under_picks_in_its_window() {
 	assert!(set("EUR", now()).await.is_ok(), "the same currency");
 	let past = then() + jiff::SignedDuration::from_hours(24 * 91);
 	assert_eq!(set("USD", past).await.unwrap().calendar.settings.routing.currency.as_str(), "USD", "the pick has left the window");
+}
+
+/// What the routing screens draw, each from the read it belongs to: the pick's chosen worker and
+/// the settings it ran under, the ev's split between a worker's own record and the calendar's
+/// mean, the calendar's rates beside a worker's, names for the operators who changed or moved
+/// something, each change's values, and where a worker stands in each of their calendars.
+#[tokio::test]
+async fn the_reads_carry_what_the_screens_draw() {
+	let db = TestDb::create().await;
+	let panel = panel(&db).await;
+	let (cal, w) = calendar(&panel, 0, &[json!("all"), json!("all"), json!("all")]).await;
+	let (ana, bo, cy) = (w[0], w[1], w[2]);
+	panel.saw_user(editor().id, Some("Admin"), &editor().label, then()).await.unwrap();
+	panel.saw_user(by().0, None, "dispatch@evinvest.ltd", then()).await.unwrap();
+	assert_eq!(request(&panel, 1, Some("63000"), tuesday(then(), "10:00"), then()).await, ACCEPTED);
+	assert_eq!(request(&panel, 2, Some("63100"), tuesday(then(), "10:00"), then()).await, ACCEPTED);
+	assert_eq!((worker_of(&panel, 1).await, worker_of(&panel, 2).await), (Some(ana), Some(bo)));
+	let done = tuesday(then(), "12:00");
+	for n in [1, 2] {
+		panel.close_booking_once(by(), &brand(), &lead(n), Closed::Done, done, None).await.unwrap();
+	}
+	let pay = Payment {
+		billed: 30_000,
+		commission: 5_000,
+		currency: "EUR".into(),
+		method: None,
+	};
+	panel.record_payment(by(), &brand(), &lead(2), pay, done).await.unwrap();
+	assert_eq!(request(&panel, 3, Some("63000"), tuesday(now(), "10:00"), now()).await, ACCEPTED);
+	assert_eq!(worker_of(&panel, 3).await, Some(bo));
+
+	let view = panel.calendar(cal).await.unwrap().unwrap();
+	let expected = |w: i64| view.members.iter().find(|m| m.member.worker == w).unwrap().member.updated_at;
+	panel.set_member(&editor(), cal, bo, member(json!("all"), 8_000), Some(expected(bo)), now()).await.unwrap();
+	let mut off = member(json!("all"), 10_000);
+	off.active = false;
+	panel.set_member(&editor(), cal, cy, off, Some(expected(cy)), now()).await.unwrap();
+
+	let s = panel.standing(cal, now()).await.unwrap();
+	assert_eq!(s.revision.by, "Admin", "the name the panel saw the editor under");
+	assert_eq!(s.mean_millicents, Some(2_500_000), "5 000 cents over 2 assignments");
+	let by_id = |id: i64| s.workers.iter().find(|w| w.member.worker == id).unwrap();
+	assert_eq!(
+		(by_id(bo).measured_millicents, by_id(bo).own_ppm),
+		(Some(5_000_000), 166_666),
+		"one assignment of their own against k = 5: mostly the calendar's mean"
+	);
+	assert_eq!((by_id(ana).measured_millicents, by_id(cy).measured_millicents, by_id(cy).own_ppm), (Some(0), None, 0));
+	assert_eq!(
+		s.workers.iter().map(|w| (w.member.worker, w.rank)).collect::<Vec<_>>(),
+		[(cy, None), (bo, Some(1)), (ana, Some(2))],
+		"cy's mean ev scores above bo's cut one and ana's, but cy is out: ranks count the active"
+	);
+	assert_eq!(
+		(by_id(bo).billed, by_id(bo).rates.billed_per_paid, by_id(bo).rates.paid_ppm),
+		(30_000, Some(30_000), Some(1_000_000))
+	);
+	assert_eq!((by_id(cy).rates.paid_ppm, by_id(cy).rates.no_show_ppm), (None, None), "nothing counted, no rate");
+	assert_eq!(
+		(s.rates.no_show_ppm, s.rates.paid_ppm, s.rates.billed_per_paid, s.done_unpaid_per_worker_milli),
+		(Some(0), Some(500_000), Some(30_000), Some(500)),
+		"the calendar: one of two paid, ana's done unpaid over the two who worked"
+	);
+	let marker = s.markers.iter().find(|m| m.changed == Changed::Priority).unwrap();
+	assert_eq!(
+		(marker.worker, marker.by.as_str(), &marker.from, &marker.to),
+		(Some(bo), "Admin", &Some(Setting::Priority(10_000)), &Some(Setting::Priority(8_000)))
+	);
+	let marker = s.markers.iter().find(|m| m.changed == Changed::Active).unwrap();
+	assert_eq!((&marker.from, &marker.to), (&Some(Setting::Active(true)), &Some(Setting::Active(false))));
+	let joined = s.markers.iter().find(|m| m.changed == Changed::Joined).unwrap();
+	assert_eq!((&joined.from, &joined.to), (&None, &None));
+
+	let c = panel.calendar(cal).await.unwrap().unwrap();
+	let mut narrower = serde_json::to_value(&c.calendar.settings).unwrap();
+	narrower["routing"]["window_days"] = json!(60);
+	let new = NewCalendar {
+		name: c.calendar.name.clone(),
+		time_zone: c.calendar.time_zone.clone(),
+		settings: serde_json::from_value(narrower).unwrap(),
+		places: c.calendar.places.clone(),
+	};
+	let later = now() + jiff::SignedDuration::from_mins(1);
+	panel.set_calendar(&editor(), cal, new, c.calendar.updated_at, later).await.unwrap();
+	assert_eq!(request(&panel, 4, Some("63000"), tuesday(now(), "14:00"), later).await, ACCEPTED);
+	let changed = panel.standing(cal, later).await.unwrap().markers.into_iter().find(|m| m.changed == Changed::Settings).unwrap();
+	let window = |s: &Option<Setting>| match s {
+		Some(Setting::Routing(r)) => r.window_days,
+		other => panic!("a settings marker carries the routing settings, not {other:?}"),
+	};
+	assert_eq!((window(&changed.from), window(&changed.to)), (90, 60));
+
+	panel.assign_once(by(), &brand(), &lead(3), ana, None, later, None).await.unwrap();
+	let appointments = panel.appointments(cal, tuesday(now(), "00:00"), tuesday(now(), "23:30"), None, Pii::Withhold).await.unwrap();
+	let of = |n: u32| appointments.iter().find(|a| a.lead.lead_id == lead_ref(n)).unwrap();
+	let pick = of(3).pick.as_ref().unwrap();
+	assert_eq!((pick.worker, pick.revision, pick.window_days), (bo, 1, 90), "the panel chose bo under the settings as created");
+	let assigned = of(3).assigned.clone().unwrap();
+	assert_eq!(
+		(assigned.by, assigned.by_name.as_deref()),
+		(Some(by().0), Some("dispatch@evinvest.ltd")),
+		"seen only acting in another's account: their email"
+	);
+	let pick = of(4).pick.as_ref().unwrap();
+	assert_eq!((pick.revision, pick.window_days), (2, 60), "lead 4 was picked after the window changed");
+	assert_eq!(of(4).assigned.clone().unwrap().by_name, None, "the panel's own pick");
+
+	let other = panel
+		.create_calendar(
+			&editor(),
+			&brand(),
+			NewCalendar {
+				name: "Débouchage · Clermont".into(),
+				time_zone: "Europe/Paris".into(),
+				settings: settings(0),
+				places: vec![LocationId::parse("chamalieres").unwrap()],
+			},
+			then(),
+		)
+		.await
+		.unwrap();
+	panel.set_member(&editor(), other.calendar.id, bo, member(json!("all"), 10_000), None, now()).await.unwrap();
+	let theirs = panel.worker_picks(cal, bo, None, later).await.unwrap();
+	assert_eq!(theirs.joined_at, then(), "works here since they were added");
+	assert_eq!(
+		theirs.memberships.iter().map(|m| (m.calendar, m.rank, m.routed)).collect::<Vec<_>>(),
+		[(other.calendar.id, Some(1), 1), (cal, Some(1), 2)],
+		"by name, as the calendars are listed"
+	);
+	let picks: Vec<_> = theirs
+		.picks
+		.iter()
+		.map(|o| (o.lead.clone(), o.area.as_ref().map(|a| a.as_str().to_owned()), o.candidates, o.paid, o.billed))
+		.collect();
+	assert_eq!(
+		picks,
+		[
+			(lead_ref(4), Some("63000".to_owned()), 2, false, 0),
+			(lead_ref(3), Some("63000".to_owned()), 3, false, 0),
+			(lead_ref(2), Some("63100".to_owned()), 2, true, 30_000)
+		],
+		"newest first, each with its area, how many could take it (ana had 10:00 of lead 2), and what it brought"
+	);
+	let measured: Vec<_> = theirs.series.iter().map(|p| p.measured_millicents).collect();
+	assert_eq!(
+		measured,
+		[None, None, Some(5_000_000), Some(5_000_000)],
+		"nothing measured until lead 2 matured; then their own 50 €"
+	);
 }

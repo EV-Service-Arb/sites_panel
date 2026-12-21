@@ -15,10 +15,11 @@ import type { Request } from "./next-request";
 /** Each member as routing ranks them now (Figma R1 standing): ev against the calendar's mean, the priority's cut, the score, received against implied. */
 export function Standing({ calendar, standing, request, onSaved }: { calendar: Calendar; standing: RoutingStanding; request: Request | null; onSaved: () => void }) {
   const t = useT();
+  const locale = useLocale();
   const isDesktop = useMediaQuery(DESKTOP_QUERY);
   const [open, setOpen] = useState<number | null>(null);
   const ws = standing.workers;
-  const mean = standing.assignments === 0 ? null : (standing.value * 1000) / standing.assignments;
+  const mean = standing.mean_millicents;
   const scale = Math.max(1, ...ws.flatMap((w) => [w.ev_millicents, w.score_millicents]), mean ?? 0) * 1.08;
   const recvScale = Math.max(1, ...ws.flatMap((w) => [w.shares.received, w.shares.implied_ppm / 1e6 + Math.sqrt(w.shares.variance_ppm / 1e6)])) * 1.1;
   const bar = (w: WorkerStanding) => <EvBar w={w} mean={mean} scale={scale} color={workerColor(calendar.workers, w.worker_id)} />;
@@ -49,7 +50,7 @@ export function Standing({ calendar, standing, request, onSaved }: { calendar: C
           <a key={w.worker_id} href={hrefOf({ view: "worker", params: { calendar: calendar.id, worker: w.worker_id } })} className={cn("flex flex-col gap-2 rounded-lg border border-border bg-card p-4", !w.active && "opacity-50")}>
             <span className="flex items-center justify-between gap-2">
               <span className="flex items-center gap-2 text-ink">
-                <span className="font-mono text-xs text-ink-faint">{w.active ? w.rank : "–"}</span>
+                <span className="font-mono text-xs text-ink-faint">{w.rank ?? "–"}</span>
                 <Dot calendar={calendar} id={w.worker_id} />
                 {w.name}
               </span>
@@ -76,7 +77,8 @@ export function Standing({ calendar, standing, request, onSaved }: { calendar: C
           <span className="text-ink-faint">{t("routing.standing.note", { routed, inactive: ws.length - routed })}</span>
         </span>
         <span className="flex items-center gap-3 font-mono text-xs text-ink-soft">
-          <Legend swatch="h-2 w-5 rounded-xs bg-ink-mid" label={t("routing.legend.ev")} />
+          <Legend swatch="h-2 w-5 rounded-xs bg-ink-mid" label={t("routing.legend.measured")} />
+          <Legend swatch="h-2 w-5 rounded-xs bg-ink-faint" label={mean === null ? t("routing.legend.priorNone") : t("routing.legend.prior", { mean: formatCents(cents(mean), standing.routing.currency, locale), k: standing.routing.prior_assignments })} />
           <Legend swatch="h-2 w-5 rounded-xs border border-dashed border-accent-info-ink" label={t("routing.legend.cut")} />
           <Legend swatch="h-3 w-0.5 bg-ink" label={t("routing.legend.score")} />
           <Legend swatch="h-3 w-px bg-ink-faint" label={t("routing.legend.mean")} />
@@ -96,7 +98,7 @@ export function Standing({ calendar, standing, request, onSaved }: { calendar: C
         {ws.map((w) => (
           <Fragment key={w.worker_id}>
             <div role="row" className={cn("grid grid-cols-(--grid-routing-standing) items-center gap-2 border-b border-border-subtle px-4 py-3", open === w.worker_id && "bg-active", !w.active && "opacity-50")}>
-              <span role="cell" className="font-mono text-ink-soft">{w.active ? w.rank : "–"}</span>
+              <span role="cell" className="font-mono text-ink-soft">{w.rank ?? "–"}</span>
               <span role="cell" className="flex min-w-0 flex-col">
                 <a href={hrefOf({ view: "worker", params: { calendar: calendar.id, worker: w.worker_id } })} className="flex min-w-0 items-center gap-2 text-ink hover:underline">
                   <Dot calendar={calendar} id={w.worker_id} />
@@ -104,6 +106,7 @@ export function Standing({ calendar, standing, request, onSaved }: { calendar: C
                 </a>
                 <button type="button" aria-expanded={open === w.worker_id} aria-label={t("routing.expand", { name: w.name })} onClick={() => setOpen(open === w.worker_id ? null : w.worker_id)} className="text-left text-xs text-ink-soft hover:text-ink">
                   {w.active ? t("routing.worker.line", { n: w.assignments, e: w.explored_assignments }) : t("routing.worker.inactive")}
+                  {w.active && w.own_ppm < 500_000 && <span className="text-accent-warn"> · {t("routing.worker.mostlyPrior")}</span>}
                 </button>
               </span>
               <span role="cell" className="flex min-w-0 flex-col font-mono text-xs">
@@ -118,7 +121,7 @@ export function Standing({ calendar, standing, request, onSaved }: { calendar: C
             </div>
             {open === w.worker_id && (
               <div className="border-b border-border-subtle bg-active px-4 py-3">
-                <Signals w={w} currency={standing.routing.currency} layout="tiles" />
+                <Signals w={w} standing={standing} layout="tiles" />
               </div>
             )}
           </Fragment>
@@ -154,14 +157,16 @@ function Money({ mc, currency, className, role }: { mc: number; currency: string
   );
 }
 
-/** Ev as a bar, the priority's cut (or raise) dashed beyond it to the score's tick, the calendar's mean a faint tick. */
+/** Ev as a bar split by weight into the worker's own record and the calendar's mean, the priority's cut (or raise) dashed beyond it to the score's tick, the calendar's mean a faint tick. */
 function EvBar({ w, mean, scale, color }: { w: WorkerStanding; mean: number | null; scale: number; color: string }) {
   const at = (mc: number) => `${(mc / scale) * 100}%`;
   const low = Math.min(w.ev_millicents, w.score_millicents);
   const high = Math.max(w.ev_millicents, w.score_millicents);
+  const own = (low * w.own_ppm) / 1_000_000;
   return (
     <span className="relative block h-2.5 w-full">
-      <span className={cn("absolute inset-y-0 left-0 rounded-xs", w.active ? "bg-ink-mid" : "bg-ink-faint")} style={{ width: at(low) }} />
+      <span className={cn("absolute inset-y-0 left-0 rounded-l-xs", w.active ? "bg-ink-mid" : "bg-ink-faint")} style={{ width: at(own) }} />
+      <span className="absolute inset-y-0 rounded-r-xs bg-ink-faint" style={{ left: at(own), width: at(low - own) }} />
       {high > low && <span className="absolute inset-y-0 rounded-xs border border-dashed border-accent-info-ink" style={{ left: at(low), width: `${((high - low) / scale) * 100}%` }} />}
       {mean !== null && <span className="absolute -inset-y-1 w-px bg-ink-faint" style={{ left: at(mean) }} />}
       <span className="absolute -inset-y-1 w-0.5" style={{ left: at(w.score_millicents), background: w.active ? "var(--color-ink)" : color }} />

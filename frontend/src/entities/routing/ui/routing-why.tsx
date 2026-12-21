@@ -3,13 +3,13 @@ import { ArrowUpRight } from "lucide-react";
 import { useState } from "react";
 
 import { type Calendar, dayTitle, hhmm, wallOf, workerColor } from "@/entities/calendar";
-import type { RoutingPick } from "@/shared/api/schema";
+import type { RoutingPicked } from "@/shared/api/schema";
 import { useLocale, useT } from "@/shared/i18n";
 import { formatCents } from "@/shared/lib/format";
 import { hrefOf } from "@/shared/lib/router";
 import { DESKTOP_QUERY, useMediaQuery } from "@/shared/lib/use-media-query";
 
-import { type Routed, cents, chosenOf, pct, prob } from "../lib/why";
+import { type Routed, cents, prob } from "../lib/why";
 import { WhyChip, useWhyLabel } from "./why-chip";
 
 export interface RoutingWhyProps extends Routed {
@@ -64,7 +64,9 @@ export function RoutingWhy(props: RoutingWhyProps) {
         </>
       )}
       {props.byline === true && props.assigned !== null && (
-        <span className="text-xs text-ink-soft">{t(props.assigned.by === null ? "routing.line.byPanel" : "routing.line.byOperator", { at: at(props.assigned.at) })}</span>
+        <span className="text-xs text-ink-soft">
+          {props.assigned.by === null ? t("routing.line.byPanel", { at: at(props.assigned.at) }) : t("routing.line.byOperator", { by: props.assigned.by_name ?? t("routing.line.anOperator"), at: at(props.assigned.at) })}
+        </span>
       )}
     </span>
   );
@@ -72,7 +74,6 @@ export function RoutingWhy(props: RoutingWhyProps) {
 
 function WhyCard({ calendar, brand, leadId, workerId, startAt, assigned, pick, at }: RoutingWhyProps & { at: (iso: string) => string }) {
   const t = useT();
-  const locale = useLocale();
   const { kind, label } = useWhyLabel({ assigned, pick });
   const name = nameOf(calendar, workerId);
   const head = (
@@ -91,7 +92,7 @@ function WhyCard({ calendar, brand, leadId, workerId, startAt, assigned, pick, a
         ) : (
           <>
             <p className="text-sm text-ink-mid">
-              {t("routing.why.operatorBody", { name, at: given ?? "—" })} {pick !== null && t("routing.why.operatorHad", { name: nameOf(calendar, chosenOf(pick).worker_id) })}
+              {t("routing.why.operatorBody", { name, by: assigned?.by_name ?? t("routing.line.anOperator"), at: given ?? "—" })} {pick !== null && t("routing.why.operatorHad", { name: nameOf(calendar, pick.worker_id) })}
             </p>
             {pick !== null && <PanelPick calendar={calendar} pick={pick} />}
             <p className="text-xs text-ink-faint">{t("routing.why.operatorNote", { name })}</p>
@@ -106,14 +107,14 @@ function WhyCard({ calendar, brand, leadId, workerId, startAt, assigned, pick, a
     <div className="flex flex-col gap-3">
       {head}
       <p className="text-sm text-ink-soft">
-        {t("routing.why.picked", { slot: slot ?? "—", area: pick.area ?? t("routing.why.noArea"), at: assigned === null ? "—" : at(assigned.at) })}
+        {t("routing.why.picked", { slot: slot ?? "—", area: pick.area ?? t("routing.why.noArea"), at: at(pick.picked_at) })}
         {kind === "explore" && <> {t("routing.why.explored", { name })}</>}
       </p>
       {kind === "only" ? <p className="text-sm text-ink-mid">{t("routing.why.onlyBody")}</p> : <Draw pick={pick} />}
-      {kind !== "only" && <Candidates calendar={calendar} pick={pick} chosen={workerId} />}
+      {kind !== "only" && <Candidates calendar={calendar} pick={pick} />}
       <Excluded calendar={calendar} pick={pick} />
       <div className="flex items-center justify-between text-xs text-ink-faint">
-        <span>{t("routing.why.footer", { k: pick.prior_assignments, eps: pct(pick.explore_bp * 100, locale) })}</span>
+        <span>{t("routing.why.footer", { rev: pick.revision, w: pick.window_days, k: pick.prior_assignments })}</span>
         <a href={hrefOf({ view: "leads", params: { lead: [brand, leadId] } })} className="inline-flex items-center gap-0.5 text-primary-ink hover:underline">
           {t("routing.why.journal")}
           <ArrowUpRight aria-hidden className="size-3" />
@@ -130,7 +131,7 @@ function nameOf(calendar: Calendar, id: number): string {
 }
 
 /** The draw against ε on 0–10 000: under ε the random share, else the top score. */
-function Draw({ pick }: { pick: RoutingPick }) {
+function Draw({ pick }: { pick: RoutingPicked }) {
   const t = useT();
   const d = pick.draw % 10_000;
   const n = pick.candidates.length;
@@ -153,7 +154,7 @@ function Draw({ pick }: { pick: RoutingPick }) {
   );
 }
 
-function Candidates({ calendar, pick, chosen }: { calendar: Calendar; pick: RoutingPick; chosen: number }) {
+function Candidates({ calendar, pick }: { calendar: Calendar; pick: RoutingPicked }) {
   const t = useT();
   const locale = useLocale();
   const money = (mc: number) => formatCents(cents(mc), pick.currency, locale);
@@ -171,7 +172,7 @@ function Candidates({ calendar, pick, chosen }: { calendar: Calendar; pick: Rout
       </thead>
       <tbody>
         {pick.candidates.map((c) => (
-          <tr key={c.worker_id} className={cn(c.worker_id === chosen && "bg-active")}>
+          <tr key={c.worker_id} className={cn(c.worker_id === pick.worker_id && "bg-active")}>
             <td className="rounded-l-md py-2 pl-2">
               <span className="flex items-center gap-2 text-ink">
                 <span aria-hidden className="size-2 flex-none rounded-full" style={{ background: workerColor(calendar.workers, c.worker_id) }} />
@@ -190,7 +191,7 @@ function Candidates({ calendar, pick, chosen }: { calendar: Calendar; pick: Rout
   );
 }
 
-function Excluded({ calendar, pick }: { calendar: Calendar; pick: RoutingPick }) {
+function Excluded({ calendar, pick }: { calendar: Calendar; pick: RoutingPicked }) {
   const t = useT();
   if (pick.excluded.length === 0) return null;
   return (
@@ -207,13 +208,13 @@ function Excluded({ calendar, pick }: { calendar: Calendar; pick: RoutingPick })
 }
 
 /** What the panel picked before an operator moved it. */
-function PanelPick({ calendar, pick }: { calendar: Calendar; pick: RoutingPick }) {
+function PanelPick({ calendar, pick }: { calendar: Calendar; pick: RoutingPicked }) {
   const t = useT();
   const { kind, label } = useWhyLabel({ assigned: null, pick });
   return (
     <div className="flex items-center justify-between gap-2 text-sm text-ink-mid">
       {t("routing.why.panelPick")}
-      <WhyChip kind={kind} label={`${nameOf(calendar, chosenOf(pick).worker_id)} · ${label}`} />
+      <WhyChip kind={kind} label={`${nameOf(calendar, pick.worker_id)} · ${label}`} />
     </div>
   );
 }

@@ -1,5 +1,5 @@
 import { type Calendar } from "@/entities/calendar";
-import { cents } from "@/entities/routing";
+import { cents, markerValues } from "@/entities/routing";
 import type { RoutingStanding, WorkerPicks, WorkerStanding } from "@/shared/api/schema";
 import { useLocale, useT } from "@/shared/i18n";
 import { formatCents } from "@/shared/lib/format";
@@ -14,13 +14,25 @@ export function EvChart({ calendar, standing, w, picks }: { calendar: Calendar; 
   const s = picks.series;
   const from = Date.parse(standing.counted_from);
   const to = Date.parse(standing.counted_to);
-  const mean = standing.assignments === 0 ? null : (standing.value * 1000) / standing.assignments;
-  const ys = [...s.flatMap((p) => [p.ev_millicents, p.score_millicents]), ...(mean === null ? [] : [mean])];
+  const mean = standing.mean_millicents;
+  const ys = [...s.flatMap((p) => [p.ev_millicents, p.score_millicents, ...(p.measured_millicents === null ? [] : [p.measured_millicents])]), ...(mean === null ? [] : [mean])];
   const lo = Math.min(...ys) * 0.9;
   const hi = Math.max(...ys) * 1.08;
   const x = (iso: string) => ((Date.parse(iso) - from) / Math.max(1, to - from)) * W;
   const y = (mc: number) => H - ((mc - lo) / Math.max(1, hi - lo)) * H;
-  const line = (k: "ev_millicents" | "score_millicents") => s.map((p, i) => `${i === 0 ? "M" : "L"}${x(p.at).toFixed(1)},${y(p[k]).toFixed(1)}`).join(" ");
+  const line = (k: "ev_millicents" | "score_millicents" | "measured_millicents") => {
+    let d = "";
+    let up = true;
+    for (const p of s) {
+      const v = p[k];
+      if (v === null) up = true;
+      else {
+        d += `${up ? "M" : "L"}${x(p.at).toFixed(1)},${y(v).toFixed(1)} `;
+        up = false;
+      }
+    }
+    return d;
+  };
   const marks = standing.markers.filter((m) => m.worker_id === w.worker_id);
   const ticks = [lo, (lo + hi) / 2, hi];
   return (
@@ -32,6 +44,7 @@ export function EvChart({ calendar, standing, w, picks }: { calendar: Calendar; 
         </span>
         <span className="flex items-center gap-3 text-ink-soft">
           <Key className="bg-primary-ink" label={t("worker.ev.worker")} />
+          <Key className="bg-ink-soft" label={t("worker.ev.measured")} />
           <Key className="border-t border-dashed border-accent-info-ink" label={t("worker.ev.score")} />
           <Key className="border-t border-dashed border-ink-faint" label={t("worker.ev.mean")} />
         </span>
@@ -45,6 +58,7 @@ export function EvChart({ calendar, standing, w, picks }: { calendar: Calendar; 
             {marks.map((m) => (
               <line key={m.at + m.changed} x1={x(m.at)} x2={x(m.at)} y1={0} y2={H} stroke="var(--color-ink-soft)" vectorEffect="non-scaling-stroke" />
             ))}
+            <path d={line("measured_millicents")} fill="none" stroke="var(--color-ink-soft)" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
             <path d={line("score_millicents")} fill="none" stroke="var(--color-accent-info-ink)" strokeDasharray="5 4" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
             <path d={line("ev_millicents")} fill="none" stroke="var(--color-primary-ink)" strokeWidth={2} vectorEffect="non-scaling-stroke" />
           </svg>
@@ -55,7 +69,7 @@ export function EvChart({ calendar, standing, w, picks }: { calendar: Calendar; 
           </span>
         </div>
       )}
-      {marks.length > 0 && <span className="text-xs text-ink-soft">{marks.map((m) => `${new Date(m.at).toLocaleDateString(locale, { day: "numeric", month: "short", timeZone: calendar.time_zone })}: ${t(`routing.marker.${m.changed}`, { name: w.name })}`).join(" · ")}</span>}
+      {marks.length > 0 && <span className="text-xs text-ink-soft">{marks.map((m) => `${new Date(m.at).toLocaleDateString(locale, { day: "numeric", month: "short", timeZone: calendar.time_zone })}: ${t(`routing.marker.${m.changed}`, { name: w.name, ...markerValues(m, locale) })} (${m.by})`).join(" · ")}</span>}
     </section>
   );
 }

@@ -8,8 +8,9 @@ use std::{borrow::Cow, collections::BTreeMap};
 
 use axum::{
 	Json,
-	extract::{FromRequestParts, State},
+	extract::{FromRef, FromRequestParts, State},
 	http::{StatusCode, request::Parts},
+	response::{IntoResponse, Response},
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use ev_lib::api::{
@@ -282,17 +283,32 @@ pub(crate) struct Caller {
 	pub email_verified: bool,
 }
 
-impl<S: Send + Sync> FromRequestParts<S> for Caller {
-	type Rejection = Refusal<Denied>;
+/// Keeps who the assertion says the user is, and who acts in their account: the reads name
+/// operators by it.
+impl<S: Send + Sync> FromRequestParts<S> for Caller
+where
+	Panel: FromRef<S>,
+{
+	type Rejection = Response;
 
-	async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Refusal<Denied>> {
+	async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Response> {
 		let Ok(user) = User::from_request_parts(parts, state).await;
-		let id = |sub: &str| Uuid::parse_str(sub).map_err(|_| Refusal::new(Denied::Unauthenticated, format!("the assertion's sub {sub:?} is not a user id")));
+		let id = |sub: &str| Uuid::parse_str(sub).map_err(|_| Refusal::new(Denied::Unauthenticated, format!("the assertion's sub {sub:?} is not a user id")).into_response());
 		let user_id = id(&user.sub)?;
 		let (by, by_email) = match &user.actor {
 			Some(actor) => (id(&actor.sub)?, actor.email.clone()),
 			None => (user_id, user.email.clone()),
 		};
+		let panel = Panel::from_ref(state);
+		let now = Timestamp::now();
+		let saw = async {
+			panel.saw_user(user_id, Some(&user.name), &user.email, now).await?;
+			match &user.actor {
+				Some(actor) => panel.saw_user(by, None, &actor.email, now).await,
+				None => Ok(()),
+			}
+		};
+		saw.await.map_err(|e| Refusal::<Code>::from(e).into_response())?;
 		Ok(Self {
 			user_id,
 			permissions: user.permissions,

@@ -78,6 +78,8 @@ crates/panel/                        the engine
   src/routing.rs                     who of a calendar is eligible, the records from leads and
                                      payments; the standing, the preview and a worker's picks
   src/store/routing.rs               the counted assignments, routing_picks
+  src/store/users.rs                 who the assertions said each user is (name, email), as last
+                                     seen: what the reads name an operator by
   src/deposit.rs                     a held slot's deposit: the pay token, a payment journaled and
                                      what became of its slot (booked, given back, refunded)
   src/invoices.rs                    invoices issued through banking, mirrored, confirmed
@@ -980,16 +982,25 @@ while the window holds no pick (409 `routing_currency_in_use`). The migration th
 took each calendar's currency from its brand's pricing, else its prepay, and refused a calendar
 with neither.
 
-Reads (`…:work:read`): `GET …/routing` — the settings and their revision, each worker's record,
-ev, score and rank, counted outcomes (done, no-show, open, paid, done unpaid), received against
-implied (Σp) with Σp(1−p) for the band, overall and by local week, the changes that moved it
-(`calendar_changes`: settings, a worker joined, active, coverage, priority), and the random
-share by month (random picks per worker, ev given up against always the first);
+Reads (`…:work:read`): `GET …/routing` — the settings and their revision, the calendar's mean
+commission (the prior), each worker's record, ev (split: their own mean and its weight
+n / (n + k)), score and rank among the active, counted outcomes (done, no-show, open, paid, done
+unpaid, billed) with their rates beside the calendar's (no-show and paid shares, billed per paid
+job, done unpaid per worker who worked), received against implied (Σp) with Σp(1−p) for the band,
+overall and by local week, the changes that moved it (`calendar_changes`: settings, a worker
+joined, active, coverage, priority, each with its value before and after), and the random share by
+month (random picks per worker, ev given up against always the first);
 `GET …/routing/preview?start_at&postal_code&worker_id&priority_bp` — who a request would go to now
 and each one's chance; with a what-if priority, that ranking under it and the window's implied
 shares as recorded and as they would have been (re-ranked from each pick's journaled candidates);
-`GET …/routing/workers/{worker}` — the window's picks that chose them with their lead's outcome and
-when it matures, and their ev and score at each pick they were a candidate of. Demand by area is
+`GET …/routing/workers/{worker}` — the window's picks that chose them with their lead's postal code,
+how many could take it, its outcome (paid or not, billed, commission) and when it matures; their
+ev, score and own mean at each pick they were a candidate of; when they joined; and their rank in
+each of their calendars (`gmb=` narrowing them). An appointment's `pick` is its journaled why with
+whom it chose (the `booking.assigned`'s worker) and the settings' revision and window it ran under
+(`calendar_changes` as of the pick). Who changed or moved something is named as the panel last
+saw them asserted (`users`, kept as a `Caller` comes: a name, else the email of one who only acted
+in another's account). Demand by area is
 the leads' postal codes, journaled whatever their booking did.
 
 ## Jobs

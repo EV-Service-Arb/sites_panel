@@ -153,6 +153,21 @@ pub struct Record {
 	pub value: i64,
 }
 
+impl Record {
+	/// Their commission per assignment, in thousandths of a minor unit; `None`: none counted.
+	pub fn mean_millicents(self) -> Option<i64> {
+		(self.assignments > 0).then(|| i64::try_from(1000 * i128::from(self.value) / i128::from(self.assignments)).expect("a mean commission fits"))
+	}
+
+	/// The weight of this record in an ev against `prior_assignments` of the calendar's mean:
+	/// n / (n + k), in millionths.
+	pub fn own_ppm(self, prior_assignments: u32) -> u32 {
+		assert!(prior_assignments > 0, "prior_assignments checked on save");
+		let n = i128::from(self.assignments);
+		u32::try_from(n * i128::from(WHOLE_PPM) / (n + i128::from(prior_assignments))).expect("at most a whole")
+	}
+}
+
 impl std::ops::Add for Record {
 	type Output = Self;
 
@@ -336,6 +351,17 @@ impl Why {
 pub struct Out {
 	pub worker_id: i64,
 	pub why: Excluded,
+}
+
+/// What a change of a calendar moved, before or after it.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, schemars::JsonSchema)]
+#[serde(untagged)]
+#[schemars(rename = "RoutingSetting")]
+pub enum Setting {
+	Routing(Box<Routing>),
+	Active(bool),
+	Coverage(Coverage),
+	Priority(u32),
 }
 
 /// Sorts the scored into the exploit order and gives each its chance.

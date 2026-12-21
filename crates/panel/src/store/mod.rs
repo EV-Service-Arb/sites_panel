@@ -24,6 +24,7 @@ pub mod pricing;
 pub mod projections;
 pub mod reads;
 pub mod routing;
+pub mod users;
 
 use std::{path::Path, time::Duration};
 

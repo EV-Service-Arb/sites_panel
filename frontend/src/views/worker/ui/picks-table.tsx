@@ -22,8 +22,10 @@ export function PicksTable({ calendar, picks, standing, compact }: { calendar: C
     return `${dayTitle(w.date, locale)} ${hhmm(w.minutes)}`;
   };
   const chip = (p: Pick) =>
-    p.p_ppm === 1_000_000 ? <WhyChip kind="only" label={t("routing.why.only")} /> : p.mode === "exploit" ? <WhyChip kind="exploit" label={t("routing.why.exploit", { p: pct(p.p_ppm, locale) })} /> : <WhyChip kind="explore" label={t("worker.why.random", { p: pct(p.p_ppm, locale) })} />;
-  const outcome = (p: Pick) => (p.still_theirs ? t(`booking.status.${p.status}`) : t("worker.movedAway"));
+    p.candidates === 1 ? <WhyChip kind="only" label={t("routing.why.only")} /> : p.mode === "exploit" ? <WhyChip kind="exploit" label={t("routing.why.exploit", { p: pct(p.p_ppm, locale) })} /> : <WhyChip kind="explore" label={t("routing.why.explore", { n: p.candidates })} />;
+  const outcome = (p: Pick) => (!p.still_theirs ? t("worker.movedAway") : p.paid ? t("worker.paid") : p.status === "done" ? t("worker.doneUnpaid") : t(`booking.status.${p.status}`));
+  const tone = (p: Pick) => (p.still_theirs && p.status === "done" && !p.paid ? "text-accent-warn" : (OUTCOME_TONE[p.status] ?? "text-ink-mid"));
+  const request = (p: Pick) => [p.postal_code ?? t("routing.why.noArea"), p.start_at === null ? null : at(p.start_at)].filter((x) => x !== null).join(" · ");
   const counts = (p: Pick) => (p.matures_at === null ? "—" : Date.parse(p.matures_at) <= now ? t("worker.counts") : t("worker.matures", { at: dayTitle(wallOf(p.matures_at, tz).date, locale) }));
   const matured = picks.picks.filter((p) => p.matures_at !== null && Date.parse(p.matures_at) <= now).length;
   const moved = picks.picks.filter((p) => !p.still_theirs).length;
@@ -38,11 +40,11 @@ export function PicksTable({ calendar, picks, standing, compact }: { calendar: C
           <a key={p.lead_id} href={lead(p)} className="flex items-center justify-between gap-2 border-b border-border-subtle py-3">
             <span className="flex flex-col items-start gap-1.5">
               <span className="text-sm text-ink">
-                {at(p.picked_at)} · {p.lead_id}
+                {at(p.picked_at)} · {request(p)}
               </span>
               {chip(p)}
             </span>
-            <span className={cn("text-sm", OUTCOME_TONE[p.status] ?? "text-ink-mid")}>{outcome(p)}</span>
+            <span className={cn("text-sm", tone(p))}>{outcome(p)}</span>
           </a>
         ))}
       </section>
@@ -68,6 +70,7 @@ export function PicksTable({ calendar, picks, standing, compact }: { calendar: C
               <th className="text-left font-normal">{t("worker.col.why")}</th>
               <th className="text-right font-normal">{t("worker.col.p")}</th>
               <th className="pl-6 text-left font-normal">{t("worker.col.outcome")}</th>
+              <th className="text-right font-normal">{t("worker.col.billed")}</th>
               <th className="text-right font-normal">{t("worker.col.commission")}</th>
               <th className="px-4 text-left font-normal">{t("worker.col.counts")}</th>
             </tr>
@@ -78,14 +81,14 @@ export function PicksTable({ calendar, picks, standing, compact }: { calendar: C
                 <td className="px-4 py-2.5 text-ink">{at(p.picked_at)}</td>
                 <td>
                   <a href={lead(p)} className="text-ink-mid hover:underline">
-                    {p.lead_id}
-                    {p.start_at !== null && <span className="text-ink-soft"> · {at(p.start_at)}</span>}
+                    {request(p)}
                   </a>
                 </td>
                 <td>{chip(p)}</td>
                 <td className="text-right font-mono text-xs text-ink-soft">{prob(p.p_ppm)}</td>
-                <td className={cn("pl-6", OUTCOME_TONE[p.status] ?? "text-ink-mid")}>{outcome(p)}</td>
-                <td className="text-right font-mono text-ink">{p.commission === 0 ? "—" : formatCents(p.commission, standing.routing.currency, locale)}</td>
+                <td className={cn("pl-6", tone(p))}>{outcome(p)}</td>
+                <td className="text-right font-mono text-ink-soft">{p.paid ? formatCents(p.billed, standing.routing.currency, locale) : "—"}</td>
+                <td className="text-right font-mono text-ink">{p.paid ? formatCents(p.commission, standing.routing.currency, locale) : "—"}</td>
                 <td className="px-4 text-xs text-ink-soft">{counts(p)}</td>
               </tr>
             ))}

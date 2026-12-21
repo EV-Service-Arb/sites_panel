@@ -79,7 +79,8 @@ pub struct StoredChange {
 
 macro_rules! calendar_select {
 	() => {
-		"SELECT c.id, c.brand_id, c.name, c.time_zone, c.settings, c.updated_at, c.updated_by, c.deleted_at FROM calendars c "
+		"SELECT c.id, c.brand_id, c.name, c.time_zone, c.settings, c.updated_at, \
+		 COALESCE((SELECT u.name FROM users u WHERE u.id = c.updated_by_user), c.updated_by), c.deleted_at FROM calendars c "
 	};
 }
 
@@ -268,12 +269,14 @@ pub async fn insert_change(
 
 /// A calendar's changes, newest first.
 pub async fn changes(conn: &mut SqliteConnection, calendar: i64) -> eyre::Result<Vec<StoredChange>> {
-	let rows: Vec<(Uuid, i64, String, Option<i64>, String, Json<Value>, Json<Value>)> =
-		sqlx::query_as("SELECT id, at, kind, worker_id, changed_by, before, after FROM calendar_changes WHERE calendar_id = $1 ORDER BY at DESC, rowid DESC")
-			.bind(calendar)
-			.fetch_all(&mut *conn)
-			.await
-			.wrap_err("reading a calendar's history")?;
+	let rows: Vec<(Uuid, i64, String, Option<i64>, String, Json<Value>, Json<Value>)> = sqlx::query_as(
+		"SELECT ch.id, ch.at, ch.kind, ch.worker_id, COALESCE(u.name, ch.changed_by), ch.before, ch.after FROM calendar_changes ch \
+			 LEFT JOIN users u ON u.id = ch.changed_by_user WHERE ch.calendar_id = $1 ORDER BY ch.at DESC, ch.rowid DESC",
+	)
+	.bind(calendar)
+	.fetch_all(&mut *conn)
+	.await
+	.wrap_err("reading a calendar's history")?;
 	rows.into_iter()
 		.map(|(id, at, kind, worker, by, Json(before), Json(after))| {
 			Ok(StoredChange {
@@ -287,6 +290,33 @@ pub async fn changes(conn: &mut SqliteConnection, calendar: i64) -> eyre::Result
 			})
 		})
 		.collect()
+}
+
+/// A calendar's settings as they stood at `at`, and their revision then (1: as created).
+pub async fn settings_at(conn: &mut SqliteConnection, calendar: i64, at: Timestamp) -> eyre::Result<(u32, Settings)> {
+	let (n, settings): (i64, Option<Json<Settings>>) = sqlx::query_as(
+		"SELECT count(*), (SELECT json_extract(after, '$.settings') FROM calendar_changes WHERE calendar_id = $1 AND kind IN ('create', 'set') AND at <= $2 \
+		 ORDER BY at DESC, rowid DESC LIMIT 1) \
+		 FROM calendar_changes WHERE calendar_id = $1 AND kind IN ('create', 'set') AND at <= $2",
+	)
+	.bind(calendar)
+	.bind(to_db(at))
+	.fetch_one(&mut *conn)
+	.await
+	.wrap_err_with(|| format!("reading calendar {calendar}'s settings as they stood"))?;
+	let Json(settings) = settings.ok_or_else(|| eyre::eyre!("calendar {calendar} had no settings at {at}"))?;
+	Ok((u32::try_from(n).wrap_err("a calendar's revisions fit")?, settings))
+}
+
+/// When a worker joined a calendar: its first change of them.
+pub async fn joined_at(conn: &mut SqliteConnection, calendar: i64, worker: i64) -> eyre::Result<Timestamp> {
+	let at: Option<i64> = sqlx::query_scalar("SELECT min(at) FROM calendar_changes WHERE calendar_id = $1 AND worker_id = $2 AND kind = 'member'")
+		.bind(calendar)
+		.bind(worker)
+		.fetch_one(&mut *conn)
+		.await
+		.wrap_err("reading when a worker joined")?;
+	from_db(at.ok_or_else(|| eyre::eyre!("worker {worker} of calendar {calendar} without the change that added them"))?)
 }
 
 /// Every worker; with `gmbs`, those in a calendar holding a place linked to one of them.
@@ -445,14 +475,16 @@ pub async fn last_assigned(conn: &mut SqliteConnection, brand: &str, lead: &str)
 	.fetch_optional(&mut *conn)
 	.await
 	.wrap_err("reading who gave a slot")?;
-	row.map(|(kind, source, at)| {
-		let by = match kind.as_str() {
-			"panel" => Some(Uuid::parse_str(&source).wrap_err("an operator's event names its user")?),
-			_ => None,
-		};
-		Ok(crate::calendar::Assigned { by, at: from_db(at)? })
-	})
-	.transpose()
+	let Some((kind, source, at)) = row else { return Ok(None) };
+	let by = match kind.as_str() {
+		"panel" => Some(Uuid::parse_str(&source).wrap_err("an operator's event names its user")?),
+		_ => None,
+	};
+	let by_name = match by {
+		Some(id) => super::users::name_of(conn, id).await?,
+		None => None,
+	};
+	Ok(Some(crate::calendar::Assigned { by, by_name, at: from_db(at)? }))
 }
 
 /// The kind of the source that closed a lead's booking last (`booking.status_changed`):

@@ -26,7 +26,7 @@ use panel::{
 	Panel,
 	calendar::{Appointment, CalendarError, CalendarView, LiveSlots, NewCalendar, NewMember, NewWorker},
 	job::Job,
-	routing::Shares,
+	routing::{Rates, Shares},
 	store::calendars::{StoredChange, StoredWorker},
 };
 use panel_core::{
@@ -36,7 +36,7 @@ use panel_core::{
 	ids::{LeadId, LocationId},
 	place::{FieldErrors, OpeningHours},
 	pricing::InputId,
-	routing::{Changed, Coverage, Mode, Out, PostalCode, Routing, Scored, Why},
+	routing::{Changed, Coverage, Mode, Out, PostalCode, Routing, Scored, Setting, Why},
 };
 use sa_auth::{Gate, Jobs, Leads, Places, Work};
 use sa_wire::ids::BrandId;
@@ -456,7 +456,7 @@ struct AppointmentDto {
 	/// Who gave its worker the slot last; null while none did.
 	assigned: Option<AssignedDto>,
 	/// The panel's latest pick for it, as journaled: whom it ranked, the draw, who it left out.
-	pick: Option<Why>,
+	pick: Option<PickDto>,
 	/// While its slot is held for a deposit: the link the customer pays by, the one the landing
 	/// sends them to.
 	pay_url: Option<String>,
@@ -468,7 +468,24 @@ struct AppointmentDto {
 struct AssignedDto {
 	/// The operator's user id; null: the panel picked as the visitor booked (its `pick` says why).
 	by: Option<uuid::Uuid>,
+	/// The operator's name as the panel last saw them (their email when seen only acting in
+	/// another's account); null for the panel, or one not seen since it keeps names.
+	by_name: Option<String>,
 	at: Timestamp,
+}
+
+/// The panel's pick of a lead's worker: its journaled why, whom it chose, and the calendar's
+/// settings then.
+#[derive(JsonSchema, Serialize)]
+#[schemars(rename = "RoutingPicked")]
+struct PickDto {
+	picked_at: Timestamp,
+	worker_id: i64,
+	/// The settings' revision then (1: as created), and their window.
+	revision: u32,
+	window_days: u32,
+	#[serde(flatten)]
+	why: Why,
 }
 
 /// Of a lead's PII, these keys only.
@@ -491,8 +508,18 @@ impl From<Appointment> for AppointmentDto {
 			postal_code: r.postal_code,
 			paid_at: r.paid_at,
 			pii: picked(a.pii, &["name", "phone", "address", "need"]),
-			assigned: a.assigned.map(|x| AssignedDto { by: x.by, at: x.at }),
-			pick: a.pick,
+			assigned: a.assigned.map(|x| AssignedDto {
+				by: x.by,
+				by_name: x.by_name,
+				at: x.at,
+			}),
+			pick: a.pick.map(|p| PickDto {
+				picked_at: p.at,
+				worker_id: p.worker,
+				revision: p.revision,
+				window_days: p.window_days,
+				why: p.why,
+			}),
 			pay_url: None,
 		}
 	}
@@ -617,24 +644,57 @@ struct StandingDto {
 	/// The calendar's record: what a worker's own is weighed against.
 	assignments: i64,
 	value: i64,
+	/// Its mean commission per assignment, in thousandths of a minor unit: the prior every ev is
+	/// pulled toward; null: none counted.
+	mean_millicents: Option<i64>,
+	/// Over every counted assignment, against each worker's own.
+	rates: RatesDto,
+	/// Done without a payment, per worker with a counted assignment, in thousandths.
+	done_unpaid_per_worker_milli: Option<u32>,
 	/// The panel's picks counted.
 	picks: u32,
 	/// The changes within the window that moved the shares, oldest first.
 	markers: Vec<MarkerDto>,
 	/// The random share by local month, oldest first, every month of the window.
 	exploration: Vec<ExploredMonthDto>,
-	/// By rank, the first the one a pick would take with everyone free.
+	/// In the order a pick would rank them with everyone free.
 	workers: Vec<WorkerStandingDto>,
+}
+
+/// Rates over counted assignments; null where nothing is counted to divide by.
+#[derive(JsonSchema, Serialize)]
+#[schemars(rename = "RoutingRates")]
+struct RatesDto {
+	/// Of the assignments, in millionths: the no-shows, and those with a payment.
+	no_show_ppm: Option<u32>,
+	paid_ppm: Option<u32>,
+	/// What a paid one billed on average, in minor units of `routing.currency`.
+	billed_per_paid: Option<i64>,
+}
+
+impl From<Rates> for RatesDto {
+	fn from(r: Rates) -> Self {
+		Self {
+			no_show_ppm: r.no_show_ppm,
+			paid_ppm: r.paid_ppm,
+			billed_per_paid: r.billed_per_paid,
+		}
+	}
 }
 
 #[derive(JsonSchema, Serialize)]
 #[schemars(rename = "RoutingMarker")]
 struct MarkerDto {
 	at: Timestamp,
+	/// Whoever made it, by the name the panel last saw them under.
 	by: String,
 	/// Null: the calendar's settings.
 	worker_id: Option<i64>,
 	changed: Changed,
+	/// What it moved, before and after: the routing settings (null before routing was brought
+	/// in), `active`, the coverage or the priority; both null for a worker joining.
+	from: Option<Setting>,
+	to: Option<Setting>,
 }
 
 #[derive(JsonSchema, Serialize)]
@@ -698,8 +758,8 @@ struct WorkerStandingDto {
 	active: bool,
 	coverage: Coverage,
 	priority_bp: u32,
-	/// 1 the first.
-	rank: usize,
+	/// Among the active, 1 the first; null: inactive.
+	rank: Option<usize>,
 	/// Counted assignments, and the commission they brought (minor units of `routing.currency`).
 	assignments: i64,
 	value: i64,
@@ -707,12 +767,19 @@ struct WorkerStandingDto {
 	/// their priority.
 	ev_millicents: i64,
 	score_millicents: i64,
+	/// The ev's split: their own record's mean commission (null: none counted), and its weight in
+	/// millionths against the calendar's mean (`mean_millicents`), which carries the rest.
+	measured_millicents: Option<i64>,
+	own_ppm: u32,
 	/// Of the counted: closed done, no-show, still booked, with a payment, done without one.
 	done: u32,
 	no_show: u32,
 	open: u32,
 	paid: u32,
 	done_unpaid: u32,
+	/// What the counted ones' payments billed (minor units of `routing.currency`).
+	billed: i64,
+	rates: RatesDto,
 	/// Of the counted, those the random share gave them, and their commission.
 	explored_assignments: i64,
 	explored_value: i64,
@@ -742,6 +809,9 @@ async fn standing(State(panel): State<Panel>, Ids(CalendarPath { id }): Ids<Cale
 		counted_to: s.counted_to,
 		assignments: s.total.assignments,
 		value: s.total.value,
+		mean_millicents: s.mean_millicents,
+		rates: s.rates.into(),
+		done_unpaid_per_worker_milli: s.done_unpaid_per_worker_milli,
 		picks: s.picks,
 		markers: s
 			.markers
@@ -751,6 +821,8 @@ async fn standing(State(panel): State<Panel>, Ids(CalendarPath { id }): Ids<Cale
 				by: m.by,
 				worker_id: m.worker,
 				changed: m.changed,
+				from: m.from,
+				to: m.to,
 			})
 			.collect(),
 		exploration: s
@@ -778,11 +850,15 @@ async fn standing(State(panel): State<Panel>, Ids(CalendarPath { id }): Ids<Cale
 				value: w.scored.value,
 				ev_millicents: w.scored.ev_millicents,
 				score_millicents: w.scored.score_millicents,
+				measured_millicents: w.measured_millicents,
+				own_ppm: w.own_ppm,
 				done: w.done,
 				no_show: w.no_show,
 				open: w.open,
 				paid: w.paid,
 				done_unpaid: w.done_unpaid,
+				billed: w.billed,
+				rates: w.rates.into(),
 				explored_assignments: w.explored.assignments,
 				explored_value: w.explored.value,
 				shares: w.shares.into(),
@@ -896,10 +972,26 @@ struct WorkerPath {
 #[derive(JsonSchema, Serialize)]
 #[schemars(rename = "WorkerPicks")]
 struct WorkerPicksDto {
+	/// When they joined the calendar.
+	joined_at: Timestamp,
+	/// Every calendar of theirs (with `gmb`, those holding a selected place), this one included,
+	/// as the calendars are listed.
+	memberships: Vec<MembershipDto>,
 	/// Newest first.
 	picks: Vec<PickOutcomeDto>,
 	/// Oldest first: at each pick they were a candidate of, their ev and score then.
 	series: Vec<EvPointDto>,
+}
+
+#[derive(JsonSchema, Serialize)]
+#[schemars(rename = "WorkerMembership")]
+struct MembershipDto {
+	calendar_id: i64,
+	name: String,
+	/// Among its active workers, 1 the first; null: inactive there.
+	rank: Option<usize>,
+	/// Its active workers.
+	routed: usize,
 }
 
 #[derive(JsonSchema, Serialize)]
@@ -909,13 +1001,20 @@ struct PickOutcomeDto {
 	picked_at: Timestamp,
 	mode: Mode,
 	p_ppm: u32,
+	/// The lead's postal code; null: it said none.
+	postal_code: Option<PostalCode>,
+	/// How many could take it.
+	candidates: u32,
 	/// The lead's slot now; null once canceled without one.
 	start_at: Option<Timestamp>,
 	status: BookingStatus,
 	/// False: an operator gave the slot to another since.
 	still_theirs: bool,
-	/// Minor units of the calendar's routing currency.
+	/// What its payments brought and billed, in minor units of the calendar's routing currency;
+	/// whether any was recorded.
 	commission: i64,
+	billed: i64,
+	paid: bool,
 	/// When its outcome counts toward their record: the slot's start plus the maturity.
 	matures_at: Option<Timestamp>,
 }
@@ -925,6 +1024,8 @@ struct EvPointDto {
 	at: Timestamp,
 	ev_millicents: i64,
 	score_millicents: i64,
+	/// Their own record's mean commission then; null: none counted.
+	measured_millicents: Option<i64>,
 }
 
 /// The picks of the window that chose a worker, each with what became of its lead and when it
@@ -933,9 +1034,20 @@ struct EvPointDto {
 /// 404 for a calendar not there or a worker not of it.
 async fn worker_picks(State(panel): State<Panel>, Ids(WorkerPath { id, worker }): Ids<WorkerPath>, Params(q): Params<GmbQuery>) -> ApiResult<Json<WorkerPicksDto>> {
 	selected(&panel, id, q.gmb.as_ref()).await?;
-	let w = panel.worker_picks(id, worker, Timestamp::now()).await?;
+	let w = panel.worker_picks(id, worker, q.gmb.as_ref().map(|g| g.0.as_slice()), Timestamp::now()).await?;
 	let maturity = SignedDuration::from_hours(24 * i64::from(w.maturity_days));
 	Ok(Json(WorkerPicksDto {
+		joined_at: w.joined_at,
+		memberships: w
+			.memberships
+			.into_iter()
+			.map(|m| MembershipDto {
+				calendar_id: m.calendar,
+				name: m.name,
+				rank: m.rank,
+				routed: m.routed,
+			})
+			.collect(),
 		picks: w
 			.picks
 			.into_iter()
@@ -945,20 +1057,25 @@ async fn worker_picks(State(panel): State<Panel>, Ids(WorkerPath { id, worker })
 				picked_at: o.at,
 				mode: o.mode,
 				p_ppm: o.p_ppm,
+				postal_code: o.area,
+				candidates: o.candidates,
 				start_at: o.start_at,
 				status: o.status,
 				still_theirs: o.still_theirs,
 				commission: o.commission,
+				billed: o.billed,
+				paid: o.paid,
 				matures_at: o.start_at.map(|s| s + maturity),
 			})
 			.collect(),
 		series: w
 			.series
 			.into_iter()
-			.map(|(at, ev_millicents, score_millicents)| EvPointDto {
-				at,
-				ev_millicents,
-				score_millicents,
+			.map(|p| EvPointDto {
+				at: p.at,
+				ev_millicents: p.ev_millicents,
+				score_millicents: p.score_millicents,
+				measured_millicents: p.measured_millicents,
 			})
 			.collect(),
 	}))

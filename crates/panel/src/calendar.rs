@@ -164,15 +164,28 @@ pub struct Appointment {
 	/// Who gave its worker the slot last.
 	pub assigned: Option<Assigned>,
 	/// The panel's latest pick for it, and why.
-	pub pick: Option<Why>,
+	pub pick: Option<Picked>,
+}
+
+/// The panel's pick of a lead's worker, as journaled, with the settings it ran under.
+#[derive(Clone, Debug)]
+pub struct Picked {
+	pub at: Timestamp,
+	pub worker: i64,
+	pub why: Why,
+	/// The calendar's settings' revision then (1: as created), and their window.
+	pub revision: u32,
+	pub window_days: u32,
 }
 
 /// Who gave a worker a slot, and when: the panel picking as the request was journaled, or an
 /// operator.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Assigned {
 	/// The operator; `None`: the panel's own pick.
 	pub by: Option<Uuid>,
+	/// What the panel calls them (`store::users::name_of`); `None` for the panel, or an operator not seen since it keeps names.
+	pub by_name: Option<String>,
 	pub at: Timestamp,
 }
 
@@ -839,7 +852,19 @@ impl Panel {
 				_ => None,
 			};
 			let assigned = calendars::last_assigned(&mut conn, &lead.brand_id, &lead.lead_id).await?;
-			let pick = crate::store::routing::pick_of(&mut conn, &lead.brand_id, &lead.lead_id).await?.map(|(_, why)| why);
+			let pick = match crate::store::routing::pick_of(&mut conn, &lead.brand_id, &lead.lead_id).await? {
+				Some((at, worker, why)) => {
+					let (revision, settings) = calendars::settings_at(&mut conn, why.calendar_id, at).await?;
+					Some(Picked {
+						at,
+						worker,
+						why,
+						revision,
+						window_days: settings.routing.window_days,
+					})
+				}
+				None => None,
+			};
 			out.push(Appointment { lead, pii, assigned, pick });
 		}
 		Ok(out)

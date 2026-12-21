@@ -1,6 +1,6 @@
 import { type Calendar, wallOf, workerColor } from "@/entities/calendar";
 import type { RoutingMarker, RoutingStanding, WorkerStanding } from "@/shared/api/schema";
-import { pct } from "@/entities/routing";
+import { markerValues, pct } from "@/entities/routing";
 import { useLocale, useT } from "@/shared/i18n";
 
 const W = 240;
@@ -100,7 +100,11 @@ function Worker({ calendar, w, picks, total, marks }: { calendar: Calendar; w: W
         <span>w1</span>
         <span>w{n}</span>
       </span>
-      {last !== undefined && <span className="truncate text-xs text-accent-info-ink">{t("routing.marker.at", { w: last.i + 1, what: t(`routing.marker.${last.m.changed}`, { name: name(last.m.worker_id) }) })}</span>}
+      {last !== undefined && (
+        <span className="truncate text-xs text-accent-info-ink" title={last.m.by}>
+          {t("routing.marker.at", { w: last.i + 1, what: t(`routing.marker.${last.m.changed}`, { name: name(last.m.worker_id), ...markerValues(last.m, locale) }) })}
+        </span>
+      )}
     </figure>
   );
 }
