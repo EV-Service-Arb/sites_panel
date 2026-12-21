@@ -5,6 +5,7 @@ import { Plus, X } from "lucide-react";
 import { useId, useState } from "react";
 
 import { type Calendar, type CalendarWorker, type TimeOff, type Worker, addDays, dayTitle, hhmm, instantAt, wallOf, workerColor } from "@/entities/calendar";
+import { CommissionField } from "@/features/set-commission";
 import { type HoursDraftRow, HoursRowEditor, addHoursRow, hoursDraftOf, hoursValid, removeHoursRow, updateHoursRow } from "@/features/edit-place-settings";
 import { api } from "@/shared/api";
 import { useLocale, useT } from "@/shared/i18n";
@@ -15,7 +16,7 @@ import { notifyFailure } from "@/shared/ui/notify";
 
 import { NO_ROUTING, type RoutingDraft, memberRoutingOf, routingDraftOf } from "../model/draft";
 
-type Member = Omit<CalendarWorker, "worker_id" | "name" | "updated_at">;
+type Member = Omit<CalendarWorker, "worker_id" | "name" | "updated_at" | "commission_bp">;
 
 /** Who works the calendar (Figma 18d): each one's week at a glance, time off, standing; one opened to edit. */
 export function WorkersCard({ calendar, jobs }: { calendar: Calendar; jobs: ReadonlyMap<number, number> }) {
@@ -188,6 +189,7 @@ function WorkerEditor({ calendar, worker, onSave, onClose }: { calendar: Calenda
         </div>
       </section>
       <RoutingFields value={routing} onChange={setRouting} />
+      <CommissionField calendar={calendar.id} worker={worker} />
       <div className="flex gap-2">
         <Button disabled={busy || !hoursValid(rows) || said === null} onClick={() => void save()}>
           {t("cal.workers.save")}

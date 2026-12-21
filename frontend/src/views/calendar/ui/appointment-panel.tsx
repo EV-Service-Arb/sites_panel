@@ -7,17 +7,20 @@ import { type Appointment, type Calendar, dayTitle, hhmm, wallOf } from "@/entit
 import { type LeadCard, type LeadEvent, type LeadRef, contactOf, dialable, fieldsOf } from "@/entities/lead";
 import { RoutingWhy } from "@/entities/routing";
 import { useMe } from "@/entities/session";
+import { type JobPhoto, type PaymentMethod, PhotoTile } from "@/entities/job";
+import { NoShowCall } from "@/features/decide-no-show";
+import { ExtendHold } from "@/features/extend-hold";
 import { useBookingWrite } from "@/features/manage-booking";
 import { PaymentForm, takesPayment } from "@/features/record-payment";
 import { api } from "@/shared/api";
-import { useLocale, useT } from "@/shared/i18n";
+import { type T, useLocale, useT } from "@/shared/i18n";
 import { formatCents, formatMoney } from "@/shared/lib/format";
 import { useNow } from "@/shared/lib/use-now";
 import { useRereadOn } from "@/shared/lib/use-reread-on";
 import { ErrorState } from "@/shared/ui/error-state";
 
 import { type Target, type Verdict, verdictOf } from "../model/rules";
-import { type Step, timelineOf } from "../model/timeline";
+import { type Step, callsOf, photosOf, timelineOf } from "../model/timeline";
 import type { Dragged } from "../model/use-place";
 import { unclosed } from "./appointment-block";
 import { Countdown, Tag, type Tone, WorkerAvatar } from "./parts";
@@ -100,6 +103,9 @@ function Body({ calendar, leadRef, appointment, appointments, layout, onLayout, 
       <Tag tone={STATUS_TONE[isUnclosed ? "unclosed" : b.status] ?? "neutral"}>{isUnclosed ? t("cal.sheet.unclosed") : t(`booking.status.${b.status}`)}</Tag>
       {slot && <span className="font-mono text-xs text-ink-mid">{slot}</span>}
       {b.status === "held" && b.hold_until !== null && <Countdown until={b.hold_until} />}
+      {mayAct && b.status === "held" && b.hold_until !== null && b.start_at !== null && (
+        <ExtendHold brand={lead.brand} lead={lead.lead_id} holdUntil={b.hold_until} startAt={b.start_at} now={now} onMoved={onChanged} />
+      )}
       <span className="ml-auto flex gap-1">
         <Button variant="ghost" size="sm" icon aria-label={t(layout === "sheet" ? "cal.expand" : "cal.collapse")} onClick={onLayout}>
           {layout === "sheet" ? <Maximize2 aria-hidden /> : <Minimize2 aria-hidden />}
@@ -192,7 +198,16 @@ function Body({ calendar, leadRef, appointment, appointments, layout, onLayout, 
       </div>
       {facts}
       {actions}
-      {b.status === "no_show" && deposit !== null && !refunded && <p className="text-xs text-accent-error">{t("cal.sheet.noShowDeposit", { amount: formatMoney(deposit.cents, deposit.currency, locale) })}</p>}
+      {mayAct && b.status === "no_show" && b.no_show_decision === null && (
+        <NoShowCall
+          brand={lead.brand}
+          lead={lead.lead_id}
+          told={noShowTold(card, worker?.name ?? null, tz, t)}
+          deposit={b.deposit === null ? null : { cents: b.deposit.amount_cents, currency: b.deposit.currency }}
+          onRebook={d !== null && onPlace !== null ? () => setMoving(true) : null}
+          onDecided={onChanged}
+        />
+      )}
       {paying && <PaymentForm lead={lead} onSaved={() => (setPaying(false), onChanged())} />}
       <section className="flex flex-col gap-3">
         <h3 className="flex items-center justify-between font-mono text-caption tracking-wide text-ink-faint uppercase">
@@ -300,6 +315,25 @@ function moneyOf(e: LeadEvent): { cents: number; currency: string } {
   return { cents: p.amountCents, currency: p.currency };
 }
 
+/** "Marc waited 09:02 → 09:20, called twice from the app": what the worker reported of a no-show, and their note. */
+function noShowTold({ events }: LeadCard, worker: string | null, tz: string, t: T): string {
+  const closing = events.findLast((e) => e.type === "booking.status_changed" && fieldsOf(e.properties).status === "no_show");
+  if (closing === undefined) throw new Error("a no-show without its booking.status_changed");
+  const arrived = events.slice(0, events.indexOf(closing)).findLast((e) => e.type === "booking.progressed" && fieldsOf(e.properties).step === "on_site");
+  const at = (e: LeadEvent) => hhmm(wallOf(e.occurred_at, tz).minutes);
+  const calls = callsOf(events, closing).length;
+  const note = fieldsOf(closing.pii).note;
+  return [
+    arrived === undefined
+      ? t("noShow.marked", { at: at(closing) })
+      : t("noShow.waited", { name: worker ?? t("noShow.theWorker"), from: at(arrived), to: at(closing), minutes: Math.round((Date.parse(closing.occurred_at) - Date.parse(arrived.occurred_at)) / 60_000) }),
+    calls > 0 && t("noShow.calls", { n: calls }),
+    typeof note === "string" && `“${note}”`,
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
 /** The lead → job steps, taken ones filled, the ones to come hollow. */
 function Timeline({ steps, calendar, appointment, card, today }: { steps: Step[]; calendar: Calendar; appointment: Appointment | null; card: LeadCard; today: string }) {
   const t = useT();
@@ -336,16 +370,48 @@ function Timeline({ steps, calendar, appointment, card, today }: { steps: Step[]
         return { title: t("cal.step.refunded"), detail: null };
       case "cleared":
         return { title: t("cal.step.cleared"), detail: null };
+      case "hold_moved":
+        return { title: t("cal.step.holdMoved", { when: when(p.holdUntil) ?? "" }), detail: null };
+      case "on_the_way":
+        return { title: t("cal.step.onTheWay"), detail: typeof p.etaAt === "string" ? t("cal.step.eta", { at: hhmm(wallOf(p.etaAt, tz).minutes) }) : null };
+      case "on_site":
+        return { title: t("cal.step.onSite"), detail: null };
       case "done":
-        return { title: t("cal.step.done"), detail: s.event === null ? t("cal.step.doneNext") : null };
-      case "no_show":
-        return { title: t("cal.step.noShow"), detail: null };
+      case "no_show": {
+        if (s.event === null) return { title: t("cal.step.done"), detail: t("cal.step.doneNext") };
+        const photos = photosOf(card.events, s.event);
+        const note = fieldsOf(s.event.pii).note;
+        const title = t(s.kind === "done" ? "cal.step.done" : "cal.step.noShow");
+        return {
+          title: photos.length === 0 ? title : t("cal.step.withPhotos", { step: title, n: photos.length }),
+          detail: typeof note === "string" ? note : null,
+          extra: photos.length > 0 && (
+            <div className="mt-1 grid w-60 grid-cols-3 gap-2">
+              {photos.map((ph) => (
+                <PhotoTile
+                  key={ph.id}
+                  photo={{ id: ph.id, role: ph.role as JobPhoto["role"], uploaded_at: ph.at, purged: false }}
+                  src={api().url("/leads/{brand}/{lead}/photos/{photo}", { path: { brand: card.lead.brand, lead: card.lead.lead_id, photo: ph.id } }).href}
+                  at={hhmm(wallOf(ph.at, tz).minutes)}
+                />
+              ))}
+            </div>
+          ),
+        };
+      }
+      case "decided":
+        return s.event === null
+          ? { title: t("cal.step.yourCall"), detail: t(card.lead.booking.deposit === null ? "cal.step.yourCallRebook" : "cal.step.yourCallNext") }
+          : { title: t(p.decision === "refund" ? "cal.step.decidedRefund" : "cal.step.decidedClose"), detail: null };
       case "canceled":
         return { title: t("cal.step.canceled"), detail: null };
       case "payment":
         return s.event === null
           ? { title: t("cal.step.payment"), detail: card.lead.quoted_cents === null ? t("cal.step.paymentNext") : t("cal.step.paymentNextAmount", { amount: formatCents(card.lead.quoted_cents, "EUR", locale) }) }
-          : { title: t("cal.step.paymentDone", { amount: typeof p.billed === "number" && typeof p.currency === "string" ? formatMoney(p.billed, p.currency, locale) : "" }), detail: null };
+          : {
+              title: t("cal.step.paymentDone", { amount: typeof p.billed === "number" && typeof p.currency === "string" ? formatMoney(p.billed, p.currency, locale) : "" }),
+              detail: typeof p.method === "string" ? t(`payment.method.${p.method as PaymentMethod}`) : null,
+            };
     }
   };
   return (
