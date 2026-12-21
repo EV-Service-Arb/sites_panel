@@ -41,6 +41,12 @@ pub(crate) enum View {
 		settings: bool,
 		lead: Option<(BrandId, LeadId)>,
 	},
+	/// A calendar's routing: how its workers stand, who the next request would go to, its settings.
+	#[view("/calendar/{calendar}/routing", needs = Work::Read)]
+	Routing { calendar: i64 },
+	/// A worker as a calendar's routing sees them: their score built up, their picks.
+	#[view("/calendar/{calendar}/workers/{worker}", needs = Work::Read)]
+	Worker { calendar: i64, worker: i64 },
 	/// A subcontracted worker's own appointments.
 	#[view("/jobs", needs = Jobs::Own, key = 'j')]
 	Jobs,
@@ -96,6 +102,8 @@ mod tests {
 				settings: true,
 				lead: None,
 			},
+			View::Routing { calendar: 3 },
+			View::Worker { calendar: 3, worker: 7 },
 			View::Jobs,
 			View::Invoices,
 			View::Overview {

@@ -29,6 +29,15 @@
   /* A worker's row: name, email, the week's bars, time off, active. */
   --grid-free-week: 3.5rem minmax(0, 1fr) 3.5rem;
   --grid-calendar-worker: minmax(6rem, 1fr) minmax(0, 1.3fr) auto minmax(0, 1fr) auto;
+  /* Who the next request reaches: the step's bar, its words, who it left out. */
+  --grid-routing-funnel: 5rem 1fr minmax(0, 1fr);
+  /* The next request's postal code, then its start. */
+  --grid-routing-request: 1fr 1.3fr;
+  /* How a worker's score is built: the term, its bar, its amount. */
+  --grid-score-built: 14rem minmax(0, 1fr) 5rem;
+  --grid-score-built-phone: 6.5rem minmax(0, 1fr) 4rem;
+  /* A calendar's routing standing: rank, worker, covers, the ev bar, ev, priority, score, received vs implied. */
+  --grid-routing-standing: 1.5rem minmax(9rem, 1.2fr) minmax(6rem, 0.8fr) minmax(8rem, 1.6fr) 4.5rem 4rem 4.5rem minmax(9rem, 1.3fr);
 }
 
 /* A row a live update touched (views/leads, `data-flash`): "new" arrives and
