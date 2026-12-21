@@ -37,7 +37,7 @@ use crate::{
 	store::{
 		calendars::{self, StoredCalendar, StoredChange, StoredMember, StoredWorker},
 		places,
-		reads::{self, LeadRow},
+		reads::{self, AreaRow, LeadRow},
 	},
 };
 
@@ -424,9 +424,24 @@ impl Panel {
 		Ok(v)
 	}
 
-	pub async fn workers(&self) -> eyre::Result<Vec<StoredWorker>> {
+	/// Every worker; with `gmbs`, those in a calendar holding a place linked to one of them.
+	pub async fn workers(&self, gmbs: Option<&[i64]>) -> eyre::Result<Vec<StoredWorker>> {
 		let mut conn = self.store.pool().acquire().await.wrap_err("a connection")?;
-		calendars::workers(&mut conn).await
+		calendars::workers(&mut conn, gmbs).await
+	}
+
+	/// The leads of each calendar's places that came in on a UTC day of `[from, to]`, by postal code;
+	/// with `gmbs`, the calendars holding a place linked to one of them and those places' leads.
+	pub async fn areas(&self, from: Date, to: Date, gmbs: Option<&[i64]>) -> eyre::Result<Vec<(i64, Vec<AreaRow>)>> {
+		let mut conn = self.store.pool().acquire().await.wrap_err("a connection")?;
+		let mut rows = reads::areas(&mut conn, from, to, gmbs).await?;
+		let out = calendars::calendars(&mut conn, gmbs)
+			.await?
+			.into_iter()
+			.map(|c| (c.id, rows.extract_if(.., |r| r.calendar == c.id).collect()))
+			.collect();
+		assert!(rows.is_empty(), "a counted lead's place is linked, so its calendar is listed: {rows:?}");
+		Ok(out)
 	}
 
 	pub async fn worker(&self, id: i64) -> eyre::Result<Option<StoredWorker>> {

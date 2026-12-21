@@ -21,7 +21,7 @@ use axum::{
 };
 use ev_lib::api::{Body, Created, Ids, JsonSchema, Params, Refusal, Refuses, Upserted};
 use eyre::WrapErr;
-use jiff::{SignedDuration, Timestamp};
+use jiff::{SignedDuration, Timestamp, civil::Date};
 use panel::{
 	Panel,
 	calendar::{Appointment, CalendarError, CalendarView, LiveSlots, NewCalendar, NewMember, NewWorker},
@@ -81,6 +81,7 @@ pub(crate) fn routes() -> Vec<ApiRoute> {
 		ApiRoute::new(M::GET, "/calendars/{id}/routing/workers/{worker}", work, worker_picks),
 		ApiRoute::new(M::GET, "/calendars/{id}/appointments", work, appointments),
 		ApiRoute::new(M::GET, "/calendars/{id}/appointments/{brand}/{lead}/free", work, free_workers),
+		ApiRoute::new(M::GET, "/coverage", work, coverage),
 		ApiRoute::new(M::GET, "/workers", work, list_workers),
 		ApiRoute::new(M::POST, "/workers", edit, add_worker),
 		ApiRoute::new(M::GET, "/workers/{id}", work, get_worker),
@@ -194,12 +195,20 @@ struct CalendarsDto {
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-struct CalendarsQuery {
+struct GmbQuery {
 	gmb: Option<Gmbs>,
 }
 
+/// 404 for a calendar holding no place linked to one of `gmb`.
+async fn selected(panel: &Panel, id: i64, gmb: Option<&Gmbs>) -> ApiResult<()> {
+	match gmb {
+		Some(g) if !panel.calendars(Some(&g.0)).await?.iter().any(|c| c.calendar.id == id) => Err(Refusal::new(Code::NotFound, "not found")),
+		_ => Ok(()),
+	}
+}
+
 /// The calendars; with `gmb`, those holding a place linked to one of them.
-async fn list_calendars(State(panel): State<Panel>, caller: Caller, Params(q): Params<CalendarsQuery>) -> ApiResult<Json<CalendarsDto>> {
+async fn list_calendars(State(panel): State<Panel>, caller: Caller, Params(q): Params<GmbQuery>) -> ApiResult<Json<CalendarsDto>> {
 	let calendars = panel.calendars(q.gmb.as_ref().map(|g| g.0.as_slice())).await?;
 	Ok(Json(CalendarsDto {
 		calendars: calendars.into_iter().map(|c| calendar_dto(c, &caller)).collect(),
@@ -687,7 +696,8 @@ struct WorkerStandingDto {
 /// that moved it), and what the random share cost by month.
 ///
 /// 500 when a counted lead has a payment in another currency than the calendar routes by.
-async fn standing(State(panel): State<Panel>, Ids(CalendarPath { id }): Ids<CalendarPath>) -> ApiResult<Json<StandingDto>> {
+async fn standing(State(panel): State<Panel>, Ids(CalendarPath { id }): Ids<CalendarPath>, Params(q): Params<GmbQuery>) -> ApiResult<Json<StandingDto>> {
+	selected(&panel, id, q.gmb.as_ref()).await?;
 	let s = panel.standing(id, Timestamp::now()).await?;
 	Ok(Json(StandingDto {
 		calendar_id: s.calendar.id,
@@ -759,6 +769,7 @@ struct PreviewQuery {
 	/// A what-if: this worker at `priority_bp` — both or neither.
 	worker_id: Option<i64>,
 	priority_bp: Option<u32>,
+	gmb: Option<Gmbs>,
 }
 
 /// Who the next request at a start, from an area, would go to.
@@ -807,6 +818,7 @@ struct ImpliedDto {
 /// 422 `invalid_calendar` for one of `worker_id`, `priority_bp` without the other, a priority out
 /// of range or a worker not of the calendar.
 async fn preview(State(panel): State<Panel>, Ids(CalendarPath { id }): Ids<CalendarPath>, Params(q): Params<PreviewQuery>) -> ApiResult<Json<PreviewDto>> {
+	selected(&panel, id, q.gmb.as_ref()).await?;
 	let what_if = match (q.worker_id, q.priority_bp) {
 		(Some(w), Some(bp)) => Some((w, bp)),
 		(None, None) => None,
@@ -886,7 +898,8 @@ struct EvPointDto {
 /// counts; and their ev and score at each pick they were a candidate of.
 ///
 /// 404 for a calendar not there or a worker not of it.
-async fn worker_picks(State(panel): State<Panel>, Ids(WorkerPath { id, worker }): Ids<WorkerPath>) -> ApiResult<Json<WorkerPicksDto>> {
+async fn worker_picks(State(panel): State<Panel>, Ids(WorkerPath { id, worker }): Ids<WorkerPath>, Params(q): Params<GmbQuery>) -> ApiResult<Json<WorkerPicksDto>> {
+	selected(&panel, id, q.gmb.as_ref()).await?;
 	let w = panel.worker_picks(id, worker, Timestamp::now()).await?;
 	let maturity = SignedDuration::from_hours(24 * i64::from(w.maturity_days));
 	Ok(Json(WorkerPicksDto {
@@ -1009,10 +1022,69 @@ struct WorkersDto {
 	workers: Vec<WorkerDto>,
 }
 
-/// Every worker, by name.
-async fn list_workers(State(panel): State<Panel>) -> ApiResult<Json<WorkersDto>> {
+/// Every worker, by name; with `gmb`, those in a calendar holding a place linked to one of them.
+async fn list_workers(State(panel): State<Panel>, Params(q): Params<GmbQuery>) -> ApiResult<Json<WorkersDto>> {
 	Ok(Json(WorkersDto {
-		workers: panel.workers().await?.into_iter().map(Into::into).collect(),
+		workers: panel.workers(q.gmb.as_ref().map(|g| g.0.as_slice())).await?.into_iter().map(Into::into).collect(),
+	}))
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct CoverageQuery {
+	/// A UTC day.
+	from: Date,
+	/// A UTC day, included; at most 366 days from `from`.
+	to: Date,
+	gmb: Option<Gmbs>,
+}
+
+#[derive(JsonSchema, Serialize)]
+#[schemars(rename = "LeadAreas")]
+struct CoverageDto {
+	calendars: Vec<CalendarAreasDto>,
+}
+
+#[derive(JsonSchema, Serialize)]
+#[schemars(rename = "CalendarLeadAreas")]
+struct CalendarAreasDto {
+	calendar_id: i64,
+	/// By postal code, the leads that said none last.
+	areas: Vec<AreaDto>,
+}
+
+#[derive(JsonSchema, Serialize)]
+#[schemars(rename = "LeadArea")]
+struct AreaDto {
+	/// Null: the leads that said none.
+	postal_code: Option<PostalCode>,
+	leads: u64,
+	/// Of them, those whose job was done.
+	completed: u64,
+}
+
+/// Each calendar's leads that came in on a day of `[from, to]`, counted as the funnel counts them,
+/// by the postal code they said; who covers a code is the calendar's `workers`. With `gmb`, the
+/// calendars holding a place linked to one of them, and those places' leads.
+async fn coverage(State(panel): State<Panel>, Params(q): Params<CoverageQuery>) -> ApiResult<Json<CoverageDto>> {
+	let (from, to) = crate::api::window(Some(q.from), Some(q.to))?;
+	Ok(Json(CoverageDto {
+		calendars: panel
+			.areas(from, to, q.gmb.as_ref().map(|g| g.0.as_slice()))
+			.await?
+			.into_iter()
+			.map(|(calendar_id, areas)| CalendarAreasDto {
+				calendar_id,
+				areas: areas
+					.into_iter()
+					.map(|a| AreaDto {
+						postal_code: a.postal_code,
+						leads: a.leads,
+						completed: a.completed,
+					})
+					.collect(),
+			})
+			.collect(),
 	}))
 }
 

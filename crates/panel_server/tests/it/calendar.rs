@@ -251,3 +251,92 @@ async fn an_operator_runs_a_calendar_and_a_worker_sees_their_jobs() {
 		"create, the worker"
 	);
 }
+
+/// Where a calendar's leads came from and what they became, by postal code, against the coverage
+/// its workers say; and the conductor's selection of GMBs over the scheduling reads: a calendar
+/// holding none of their places is not found.
+#[tokio::test]
+async fn a_calendar_s_leads_by_postal_code_and_the_reads_a_selection_of_gmbs_narrows() {
+	let db = TestDb::create().await;
+	let panel = panel(&db).await;
+	let conductor = Conductor::new("k1");
+	let app = app(panel.clone(), &conductor);
+	let admin = Client {
+		app: &app,
+		conductor: &conductor,
+		who: As::user(alias("sa:admin")),
+	};
+	let (status, made) = admin
+		.post("/api/v1/calendars", json!({"brand": "aquafix", "name": "Plumbing · Clermont", "time_zone": "Europe/Paris", "settings": settings(), "places": ["royat"]}))
+		.await;
+	assert_eq!(status, StatusCode::CREATED, "{made}");
+	let id = made["id"].as_i64().unwrap();
+	let w = admin.post("/api/v1/workers", json!({"name": "Ana", "email": "ana@example.com"})).await.1["id"].as_i64().unwrap();
+	admin.post("/api/v1/workers", json!({"name": "Bea", "email": "bea@example.com"})).await;
+	let (status, body) = admin
+		.put(&format!("/api/v1/calendars/{id}/workers/{w}"), json!({"hours": [{"days": ["Monday"], "opens": "08:00", "closes": "18:00"}], "time_off": [], "active": true, "coverage": ["63130"], "priority_bp": 10000}))
+		.await;
+	assert_eq!(status, StatusCode::OK, "{body}");
+	assert_eq!(admin.put("/api/v1/places/aquafix/royat/gmb", json!({"gmb_id": 7})).await.0, StatusCode::OK);
+
+	let created = |lead: &str, postal_code: Option<&str>| {
+		let mut properties = json!({"channel": "form", "flow": "quote"});
+		if let Some(c) = postal_code {
+			properties["postal_code"] = json!(c);
+		}
+		event("lead.created", Timestamp::now(), "site", json!({"brandId": "aquafix", "locationId": "royat", "leadId": lead}), properties)
+	};
+	let got = panel
+		.ingest(
+			&grant("aquafix-site", SourceKind::Site, &["aquafix"]),
+			&batch(
+				"aquafix-site",
+				&[created("lead-7-0a1b2c3d", Some("63130")), created("lead-7-0a1b2c3e", Some("63400")), created("lead-7-0a1b2c3f", Some("63130")), created("lead-7-0a1b2c40", None)],
+			),
+			Timestamp::now(),
+		)
+		.await
+		.unwrap();
+	assert!(got.iter().all(|v| v.outcome == panel::Outcome::Accepted { unregistered: false }), "{got:?}");
+
+	let today = Timestamp::now().to_zoned(TimeZone::UTC).date();
+	let (status, coverage) = admin.get(&format!("/api/v1/coverage?from={today}&to={today}")).await;
+	assert_eq!(status, StatusCode::OK, "{coverage}");
+	assert_eq!(
+		coverage,
+		json!({"calendars": [{"calendar_id": id, "areas": [
+			{"postal_code": "63130", "leads": 2, "completed": 0},
+			{"postal_code": "63400", "leads": 1, "completed": 0},
+			{"postal_code": null, "leads": 1, "completed": 0},
+		]}]}),
+		"who covers each code is the calendar's own read"
+	);
+	assert_eq!(admin.get(&format!("/api/v1/coverage?from={today}&to={today}&gmb=7")).await.1, coverage);
+	let yesterday = today.yesterday().unwrap();
+	assert_eq!(
+		admin.get(&format!("/api/v1/coverage?from={yesterday}&to={yesterday}")).await.1,
+		json!({"calendars": [{"calendar_id": id, "areas": []}]}),
+		"none came in then"
+	);
+	for none in ["gmb=99", "gmb="] {
+		assert_eq!(admin.get(&format!("/api/v1/coverage?from={today}&to={today}&{none}")).await.1, json!({"calendars": []}), "{none}");
+	}
+	assert_eq!(admin.get(&format!("/api/v1/coverage?from={today}&to={yesterday}")).await.0, StatusCode::BAD_REQUEST);
+
+	let names = |body: Value| body["workers"].as_array().unwrap().iter().map(|w| w["name"].as_str().unwrap().to_owned()).collect::<Vec<_>>();
+	assert_eq!(names(admin.get("/api/v1/workers").await.1), ["Ana", "Bea"]);
+	assert_eq!(names(admin.get("/api/v1/workers?gmb=7").await.1), ["Ana"], "Bea is in no calendar of GMB 7");
+	assert!(names(admin.get("/api/v1/workers?gmb=99").await.1).is_empty());
+
+	let start_at = Timestamp::now() + SignedDuration::from_hours(48);
+	for read in [
+		format!("/api/v1/calendars/{id}/routing"),
+		format!("/api/v1/calendars/{id}/routing/preview?start_at={start_at}&postal_code=63130"),
+		format!("/api/v1/calendars/{id}/routing/workers/{w}"),
+	] {
+		let sep = if read.contains('?') { '&' } else { '?' };
+		assert_eq!(admin.get(&read).await.0, StatusCode::OK, "{read}");
+		assert_eq!(admin.get(&format!("{read}{sep}gmb=7")).await.0, StatusCode::OK, "{read}");
+		assert_eq!(admin.get(&format!("{read}{sep}gmb=99")).await.0, StatusCode::NOT_FOUND, "{read}: holds no place of GMB 99");
+	}
+}

@@ -284,11 +284,18 @@ pub async fn changes(conn: &mut SqliteConnection, calendar: i64) -> eyre::Result
 		.collect()
 }
 
-pub async fn workers(conn: &mut SqliteConnection) -> eyre::Result<Vec<StoredWorker>> {
-	let rows: Vec<WorkerRow> = sqlx::query_as("SELECT id, name, email, phone, sub IS NOT NULL, updated_at FROM workers ORDER BY name, id")
-		.fetch_all(&mut *conn)
-		.await
-		.wrap_err("listing the workers")?;
+/// Every worker; with `gmbs`, those in a calendar holding a place linked to one of them.
+pub async fn workers(conn: &mut SqliteConnection, gmbs: Option<&[i64]>) -> eyre::Result<Vec<StoredWorker>> {
+	let rows: Vec<WorkerRow> = sqlx::query_as(
+		"SELECT id, name, email, phone, sub IS NOT NULL, updated_at FROM workers w WHERE $1 IS NULL OR EXISTS (SELECT 1 FROM calendar_workers cw \
+		 JOIN calendars c ON c.id = cw.calendar_id AND c.deleted_at IS NULL JOIN calendar_places cp ON cp.calendar_id = c.id \
+		 JOIN places g ON g.brand_id = cp.brand_id AND g.location_id = cp.location_id \
+		 WHERE cw.worker_id = w.id AND g.gmb_id IN (SELECT value FROM json_each($1))) ORDER BY name, id",
+	)
+	.bind(gmbs.map(|g| serde_json::to_string(g).expect("a list of integers serializes")))
+	.fetch_all(&mut *conn)
+	.await
+	.wrap_err("listing the workers")?;
 	rows.into_iter().map(worker).collect()
 }
 

@@ -281,6 +281,7 @@ GET    /calendars/{id}/routing
 GET    /calendars/{id}/routing/preview
 GET    /calendars/{id}/routing/workers/{worker}
 PUT    /calendars/{id}/workers/{worker}
+GET    /coverage
 GET    /workers
 POST   /workers
 GET    /workers/{id}
@@ -930,7 +931,10 @@ GET /api/internal/brands/{brand}/locations/{slug}/slots?from=YYYY-MM-DD&days=1..
 ```
 
 Under `/api/v1`: calendars and workers (writes `sa:sites:work:places:edit`, reads `…:work:read`,
-`gmb=` narrowing calendars to those holding a linked place), a calendar's appointments
+`gmb=` narrowing calendars to those holding a linked place, workers to those in one, and a calendar's
+routing reads to 404 when it holds none), each calendar's leads by the postal code they said
+(`GET /coverage?from&to`, UTC days as the funnel counts them, with how many were completed: who
+covers a code is the calendar's own read), a calendar's appointments
 `?from&to` (RFC 3339, ≤ 62 days: every lead of its places with a slot starting then, any provider,
 with its worker, who gave it — `assigned.by` null for the panel's pick — and what the lead chose;
 name, phone, address, need with `…:pii:see`; `gmb=` as every read; `pay_url`, the landing's pay

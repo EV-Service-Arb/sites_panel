@@ -365,7 +365,7 @@ pub(crate) fn pii(caller: &Caller) -> Pii {
 
 /// `from` and `to` of a report, UTC days, both included: by default the last 30 days, at
 /// most [`MAX_FUNNEL_DAYS`].
-fn window(from: Option<Date>, to: Option<Date>) -> ApiResult<(Date, Date)> {
+pub(crate) fn window(from: Option<Date>, to: Option<Date>) -> ApiResult<(Date, Date)> {
 	let to = to.unwrap_or_else(|| Timestamp::now().to_zoned(TimeZone::UTC).date());
 	let from = match from {
 		Some(d) => d,

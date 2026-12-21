@@ -496,6 +496,45 @@ pub async fn slotted(conn: &mut SqliteConnection, calendar: i64, from: Timestamp
 	.collect()
 }
 
+/// The leads of a calendar's places that came in within a window, by their postal code.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct AreaRow {
+	pub calendar: i64,
+	/// None: the leads that said none.
+	pub postal_code: Option<PostalCode>,
+	pub leads: u64,
+	pub completed: u64,
+}
+
+/// [`AreaRow`]s of every calendar, counted as the funnel counts its leads (created on a UTC day of
+/// `[from, to]`, a suspect one too); only the places linked to `selected` GMBs when some.
+pub async fn areas(conn: &mut SqliteConnection, from: Date, to: Date, selected: Option<&[i64]>) -> eyre::Result<Vec<AreaRow>> {
+	let rows: Vec<(i64, Option<String>, i64, i64)> = sqlx::query_as(concat!(
+		"SELECT cp.calendar_id, l.postal_code, count(*), count(l.completed_at) \
+		 FROM leads l JOIN calendar_places cp ON cp.brand_id = l.brand_id AND cp.location_id = l.location_id \
+		 JOIN calendars c ON c.id = cp.calendar_id AND c.deleted_at IS NULL \
+		 WHERE date(l.created_at / 1000000, 'unixepoch') BETWEEN $1 AND $2 AND ",
+		linked!("l.brand_id", "l.location_id", "$3"),
+		" GROUP BY 1, 2 ORDER BY 1, 2 NULLS LAST"
+	))
+	.bind(day_to_db(from))
+	.bind(day_to_db(to))
+	.bind(gmbs(selected))
+	.fetch_all(&mut *conn)
+	.await
+	.wrap_err("counting the calendars' leads by area")?;
+	rows.into_iter()
+		.map(|(calendar, postal_code, leads, completed)| {
+			Ok(AreaRow {
+				calendar,
+				postal_code: postal_code.map(|c| PostalCode::parse(&c).wrap_err_with(|| format!("stored postal code {c}"))).transpose()?,
+				leads: count(leads)?,
+				completed: count(completed)?,
+			})
+		})
+		.collect()
+}
+
 /// The leads given to the worker `sub` signed in as, their slot starting in `[from, to)`.
 pub async fn jobs(conn: &mut SqliteConnection, sub: uuid::Uuid, from: Timestamp, to: Timestamp) -> eyre::Result<Vec<LeadRow>> {
 	sqlx::query_as::<_, Row>(concat!(
