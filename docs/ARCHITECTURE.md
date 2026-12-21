@@ -772,7 +772,8 @@ booking.created@1        booking {provider (with an adapter), external_ref, star
 booking.canceled@1       booking {provider, external_ref, version}
 booking.set@1            panel   {start_at, end_at?}             → booked
 booking.status_changed@1 panel   {status: done|no_show|canceled} → only from booked (canceled:
-                         booking  held too); kind booking only cancels, a lapsed hold
+                         booking  held too); kind booking only cancels, a lapsed hold; the done
+                                  that closes it completes the lead
 booking.cleared@1        panel   {}                              → none
 booking.attached@1       panel   {provider, external_ref}, subject.lead_id the lead
 ```

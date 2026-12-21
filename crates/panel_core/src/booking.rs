@@ -522,11 +522,12 @@ pub enum BookingItem {
 /// Folds a lead's booking facts, in `(occurred_at, id)` order whatever order they come in.
 /// What an operator could not have done from where the booking stood (closing one not
 /// booked, clearing none) is passed over, so a race between two operators lands where the
-/// first left it.
-pub fn fold(items: &mut [(Timestamp, EventId, BookingItem)]) -> BookingState {
+/// first left it. Beside it, the event that closed it done, if one did: the job done.
+pub fn fold(items: &mut [(Timestamp, EventId, BookingItem)]) -> (BookingState, Option<EventId>) {
 	items.sort_by_key(|(at, id, _)| (*at, id.raw()));
 	let mut s = BookingState::default();
-	for (_, _, item) in items.iter() {
+	let mut done = None;
+	for (_, id, item) in items.iter() {
 		match item {
 			BookingItem::Requested { provider, date, part, start } => {
 				s.preferred_date = *date;
@@ -576,6 +577,9 @@ pub fn fold(items: &mut [(Timestamp, EventId, BookingItem)]) -> BookingState {
 				if s.status.allows(OperatorAction::Close(*c)) {
 					s.status = c.status();
 					s.hold_until = None;
+					if *c == Closed::Done {
+						done = Some(*id);
+					}
 				},
 			BookingItem::Cleared =>
 				if s.status.allows(OperatorAction::Clear) {
@@ -612,7 +616,7 @@ pub fn fold(items: &mut [(Timestamp, EventId, BookingItem)]) -> BookingState {
 			}
 		}
 	}
-	s
+	(s, done)
 }
 
 // ── a provider's bookings ───────────────────────────────────────────────────────────────
@@ -842,18 +846,18 @@ mod tests {
 			start: None,
 		};
 		let mut items = vec![(at(0), id(1), requested), (at(5), id(2), ext(Some(3000)))];
-		let s = fold(&mut items);
+		let (s, _) = fold(&mut items);
 		assert_eq!(
 			(s.status, s.provider, s.matched),
 			(BookingStatus::Booked, Some(Provider::GoogleCalendar), Some(BookingMatch::Contact))
 		);
 		assert_eq!(s.preferred_part, Some(DayPart::Morning), "the wish stays beside the slot");
 		items.push((at(6), id(3), ext(Some(4000))));
-		assert_eq!(fold(&mut items).start_at, Some(at(4000)), "moved");
+		assert_eq!(fold(&mut items).0.start_at, Some(at(4000)), "moved");
 		items.push((at(7), id(4), ext(None)));
-		assert_eq!(fold(&mut items).status, BookingStatus::Canceled);
+		assert_eq!(fold(&mut items).0.status, BookingStatus::Canceled);
 		items.reverse();
-		assert_eq!(fold(&mut items).status, BookingStatus::Canceled, "whatever the order read in");
+		assert_eq!(fold(&mut items).0.status, BookingStatus::Canceled, "whatever the order read in");
 
 		let mut manual = vec![
 			(at(0), id(1), BookingItem::Set { start: at(100), end: None }),
@@ -861,10 +865,11 @@ mod tests {
 			(at(2), id(3), BookingItem::Cleared),
 			(at(3), id(4), BookingItem::Set { start: at(200), end: None }),
 		];
-		let s = fold(&mut manual);
+		let (s, done) = fold(&mut manual);
 		assert_eq!((s.status, s.start_at), (BookingStatus::Done, Some(at(100))), "a done booking is neither cleared nor set again");
+		assert_eq!(done, Some(id(2)));
 		let mut raced = vec![(at(0), id(1), BookingItem::Closed(Closed::NoShow)), (at(1), id(2), BookingItem::Cleared)];
-		assert_eq!(fold(&mut raced), BookingState::default(), "nothing booked: nothing to close or clear");
+		assert_eq!(fold(&mut raced), (BookingState::default(), None), "nothing booked: nothing to close or clear");
 	}
 
 	#[test]

@@ -145,9 +145,9 @@ pub async fn insert_row(conn: &mut SqliteConnection, e: &Recorded) -> eyre::Resu
 /// row.
 pub async fn recompute_lead(conn: &mut SqliteConnection, brand: &BrandId, lead: &LeadId) -> eyre::Result<Option<LeadState>> {
 	let recorded: Vec<Recorded> = events::of_lead(conn, brand, lead).await?.into_iter().filter_map(registered).collect();
-	match lead::fold(&recorded) {
+	let (booking, done) = booking_of(conn, brand, lead, &recorded).await?;
+	match lead::fold(&recorded, done) {
 		Some(state) => {
-			let booking = booking_of(conn, brand, lead, &recorded).await?;
 			upsert_lead(conn, &state, &booking).await?;
 			Ok(Some(state))
 		}
@@ -196,7 +196,7 @@ pub async fn clear(conn: &mut SqliteConnection) -> eyre::Result<()> {
 /// A lead's booking: its own booking facts, and the events of the providers' bookings joined
 /// to it now — not those a provider's event named it in once, which an operator may have
 /// joined to another lead since.
-async fn booking_of(conn: &mut SqliteConnection, brand: &BrandId, lead: &LeadId, own: &[Recorded]) -> eyre::Result<BookingState> {
+async fn booking_of(conn: &mut SqliteConnection, brand: &BrandId, lead: &LeadId, own: &[Recorded]) -> eyre::Result<(BookingState, Option<EventId>)> {
 	let mut items: Vec<(jiff::Timestamp, EventId, BookingItem)> = own
 		.iter()
 		.filter_map(|e| {

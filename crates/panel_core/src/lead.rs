@@ -55,7 +55,7 @@ impl Stage {
 			Fact::PaymentReceived { .. } => Some(Self::Paid),
 			Fact::LeadLost { .. } => Some(Self::Lost),
 			// A booking is beside the stages, not one of them: a lead booked and never
-			// contacted is still waiting for its call.
+			// contacted is still waiting for its call. Its done is (`fold`'s `done`).
 			// Writing on a messenger is the customer's move, not the operator's contact.
 			Fact::CallAttempted
 			| Fact::CallLogged { .. }
@@ -164,7 +164,9 @@ pub struct LeadState {
 /// not `occurred_at` — is the one that counts, and any later one is left out altogether. A
 /// source could otherwise back-date a second creation and take over a lead someone else
 /// made: its channel, whether it was typed in by hand, when it came in.
-pub fn fold(events: &[Recorded]) -> Option<LeadState> {
+///
+/// `done`: the event that closed its booking done (`booking::fold`), which completes it.
+pub fn fold(events: &[Recorded], done: Option<EventId>) -> Option<LeadState> {
 	let creation = events
 		.iter()
 		.filter(|e| matches!(e.fact, Fact::LeadCreated { .. }))
@@ -225,7 +227,13 @@ pub fn fold(events: &[Recorded]) -> Option<LeadState> {
 		if let Fact::LeadMessaged { channel, .. } = &e.fact {
 			state.messaged.get_or_insert((e.occurred_at, *channel));
 		}
-		if let Some(reached) = Stage::of(&e.fact) {
+		let reached = if Some(e.id) == done {
+			assert_eq!(e.source_kind, SourceKind::Panel, "a job is done in the panel alone");
+			Some(Stage::Completed)
+		} else {
+			Stage::of(&e.fact)
+		};
+		if let Some(reached) = reached {
 			state.times.reach(reached, e.occurred_at);
 			state.stage = match (state.stage, reached) {
 				(_, Stage::Lost) => Stage::Lost,
@@ -304,7 +312,7 @@ mod tests {
 			ev(60, SourceKind::Panel, Fact::JobCompleted),
 			ev(90, SourceKind::Panel, Fact::payment(12_000, 1_800, "EUR").unwrap()),
 		];
-		let s = fold(&events).unwrap();
+		let s = fold(&events, None).unwrap();
 		assert_eq!(s.stage, Stage::Paid);
 		assert_eq!(s.times.created, Some(at(0)));
 		assert_eq!(s.times.contacted, Some(at(3)), "the first contact counts, not the call about the job");
@@ -335,10 +343,10 @@ mod tests {
 			ev(5, SourceKind::Panel, Fact::LeadContacted { channel: None }),
 			ev(9, SourceKind::Panel, Fact::lost("no_answer", None).unwrap()),
 		];
-		let forward = fold(&events).unwrap();
+		let forward = fold(&events, None).unwrap();
 		let mut reversed = events.clone();
 		reversed.reverse();
-		assert_eq!(fold(&reversed).unwrap(), forward);
+		assert_eq!(fold(&reversed, None).unwrap(), forward);
 		assert_eq!(forward.stage, Stage::Lost);
 		assert_eq!(forward.lost_reason, Some(LostReason::NoAnswer));
 		assert!(forward.manual, "typed in from the panel");
@@ -350,7 +358,7 @@ mod tests {
 			ev(0, SourceKind::Site, created()),
 			ev(5, SourceKind::Panel, Fact::lost("no_answer", None).unwrap()),
 			ev(60, SourceKind::Panel, Fact::LeadContacted { channel: None }),
-		])
+		], None)
 		.unwrap();
 		assert_eq!(s.stage, Stage::Contacted);
 		assert_eq!(s.lost_reason, None);
@@ -374,12 +382,12 @@ mod tests {
 		);
 		let mut back_dated = ev(0, SourceKind::Site, created());
 		back_dated.received_at = at(20);
-		let s = fold(&[by_hand.clone(), back_dated.clone()]).unwrap();
+		let s = fold(&[by_hand.clone(), back_dated.clone()], None).unwrap();
 		assert!(s.manual);
 		assert_eq!(s.channel, Some(LeadChannel::PhoneInbound));
 		assert_eq!(s.times.created, Some(at(10)), "the back-dated one does not move it");
 		assert_eq!(s.last_event_id, by_hand.id);
-		assert_eq!(fold(&[back_dated, by_hand]).unwrap(), s, "whatever the order they are read in");
+		assert_eq!(fold(&[back_dated, by_hand], None).unwrap(), s, "whatever the order they are read in");
 	}
 
 	#[test]
@@ -397,11 +405,11 @@ mod tests {
 				postal_code: None,
 			},
 		);
-		let s = fold(&[doubted.clone(), ev(5, SourceKind::Panel, Fact::LeadContacted { channel: None })]).unwrap();
+		let s = fold(&[doubted.clone(), ev(5, SourceKind::Panel, Fact::LeadContacted { channel: None })], None).unwrap();
 		assert_eq!(s.suspect, Some(LeadSuspect::TooFast), "progress does not clear it");
 		let mut again = ev(1, SourceKind::Site, created());
 		again.received_at = at(30);
-		assert_eq!(fold(&[again, doubted]).unwrap().suspect, Some(LeadSuspect::TooFast), "a later clean creation does not either");
+		assert_eq!(fold(&[again, doubted], None).unwrap().suspect, Some(LeadSuspect::TooFast), "a later clean creation does not either");
 	}
 
 	#[test]
@@ -422,7 +430,7 @@ mod tests {
 		);
 		let mut again = ev(1, SourceKind::Site, created());
 		again.received_at = at(30);
-		let s = fold(&[again, priced, ev(5, SourceKind::Panel, Fact::LeadContacted { channel: None })]).unwrap();
+		let s = fold(&[again, priced, ev(5, SourceKind::Panel, Fact::LeadContacted { channel: None })], None).unwrap();
 		assert_eq!(s.offer, estimate, "a later creation saying nothing does not clear it, nor does progress");
 	}
 
@@ -445,7 +453,7 @@ mod tests {
 			e.received_at = at(received);
 			e
 		};
-		let s = fold(&[with_id(1, 30, "later"), with_id(0, 0, "first"), ev(5, SourceKind::Panel, Fact::JobWon)]).unwrap();
+		let s = fold(&[with_id(1, 30, "later"), with_id(0, 0, "first"), ev(5, SourceKind::Panel, Fact::JobWon)], None).unwrap();
 		assert_eq!(s.analytics_id.unwrap().as_str(), "first", "a later creation cannot take the lead over in PostHog");
 	}
 
@@ -473,7 +481,7 @@ mod tests {
 			created,
 			ev(4, SourceKind::Bot, messaged(Messenger::Telegram)),
 		];
-		let s = fold(&events).unwrap();
+		let s = fold(&events, None).unwrap();
 		assert_eq!(s.stage, Stage::Created, "a message is not a contact");
 		assert_eq!(s.channel, Some(LeadChannel::Whatsapp));
 		assert_eq!(s.message_ref.unwrap().as_str(), "AQ-7K3F");
@@ -482,11 +490,11 @@ mod tests {
 
 	#[test]
 	fn a_lead_seen_before_its_creation() {
-		let s = fold(&[ev(5, SourceKind::Panel, Fact::CallAttempted)]).unwrap();
+		let s = fold(&[ev(5, SourceKind::Panel, Fact::CallAttempted)], None).unwrap();
 		assert_eq!(s.stage, Stage::Created);
 		assert_eq!(s.times.created, None);
 		assert_eq!(s.channel, None);
 		assert_eq!(s.suspect, None);
-		assert!(fold(&[]).is_none());
+		assert!(fold(&[], None).is_none());
 	}
 }
