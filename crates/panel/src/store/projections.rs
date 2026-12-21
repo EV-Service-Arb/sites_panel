@@ -10,7 +10,7 @@
 
 use eyre::WrapErr;
 use panel_core::{
-	booking::{self, BookingItem, BookingState},
+	booking::{self, BookingItem, BookingState, Deposit},
 	fact::{Fact, LostReason},
 	ids::{EventId, JobId, LeadId, LocationId},
 	lead::{self, LeadState, Recorded},
@@ -93,10 +93,10 @@ pub async fn insert_row(conn: &mut SqliteConnection, e: &Recorded) -> eyre::Resu
 			.await
 			.wrap_err("projecting a call")?;
 		}
-		Fact::PaymentReceived { billed, commission } => {
+		Fact::PaymentReceived { billed, commission, method } => {
 			sqlx::query(
-				"INSERT INTO payments (event_id, brand_id, lead_id, location_id, job_id, billed, commission, currency, occurred_at, manual) \
-				 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) ON CONFLICT (event_id) DO NOTHING",
+				"INSERT INTO payments (event_id, brand_id, lead_id, location_id, job_id, billed, commission, currency, occurred_at, manual, method) \
+				 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) ON CONFLICT (event_id) DO NOTHING",
 			)
 			.bind(e.id.raw())
 			.bind(e.subject.brand_id.as_str())
@@ -108,9 +108,13 @@ pub async fn insert_row(conn: &mut SqliteConnection, e: &Recorded) -> eyre::Resu
 			.bind(billed.currency.as_str())
 			.bind(at)
 			.bind(manual)
+			.bind(method.map(|m| m.as_str()))
 			.execute(&mut *conn)
 			.await
 			.wrap_err("projecting a payment")?;
+		}
+		Fact::BookingPhotoAdded { photo_id, .. } => {
+			super::jobs::journaled(conn, e.subject.brand_id.as_str(), lead.ok_or_else(|| eyre::eyre!("a photo of no lead"))?, *photo_id).await?;
 		}
 		Fact::BookingAssigned { worker_id, routing: Some(why), .. } => {
 			bookings::insert_event_row(conn, e).await?;
@@ -134,6 +138,10 @@ pub async fn insert_row(conn: &mut SqliteConnection, e: &Recorded) -> eyre::Resu
 		| Fact::JobCompleted
 		| Fact::RetiredCount
 		| Fact::BookingRefunded { .. }
+		| Fact::BookingProgressed { .. }
+		| Fact::BookingCalled
+		| Fact::BookingNoShowDecided(_)
+		| Fact::BookingHoldExtended { .. }
 		| Fact::ExperimentsDeclared(_)
 		| Fact::ExperimentConfigured { .. } => {}
 	}
@@ -247,10 +255,17 @@ async fn booking_of(conn: &mut SqliteConnection, brand: &BrandId, lead: &LeadId,
 					hold_until: *hold_until,
 					own: e.source_kind == sa_auth::SourceKind::Booking,
 				},
-				Fact::BookingPaid { .. } => BookingItem::Paid,
+				Fact::BookingPaid { external_ref, amount } => BookingItem::Paid(Deposit {
+					external_ref: external_ref.clone(),
+					amount: amount.clone(),
+				}),
+				Fact::BookingRefunded { external_ref, .. } => BookingItem::Refunded { external_ref: external_ref.clone() },
 				Fact::BookingSet { start_at, end_at } => BookingItem::Set { start: *start_at, end: *end_at },
 				Fact::BookingStatusChanged(c) => BookingItem::Closed(*c),
 				Fact::BookingCleared => BookingItem::Cleared,
+				Fact::BookingProgressed { step, eta_at } => BookingItem::Progressed { step: *step, eta_at: *eta_at },
+				Fact::BookingNoShowDecided(d) => BookingItem::NoShowDecided(*d),
+				Fact::BookingHoldExtended { hold_until } => BookingItem::HoldExtended { until: *hold_until },
 				_ => return None,
 			};
 			Some((e.occurred_at, e.id, item))
@@ -267,9 +282,10 @@ async fn upsert_lead(conn: &mut SqliteConnection, s: &LeadState, b: &BookingStat
 		 created_at, contacted_at, quoted_at, won_at, completed_at, paid_at, lost_at, lost_reason, last_event_id, last_event_at, suspect, \
 		 flow, quoted_cents, pricing_valid_from, estimate_inputs, booking_status, booking_provider, booking_start_at, booking_end_at, \
 		 booking_external_ref, booking_match, booking_preferred_date, booking_preferred_part, message_ref, messaged_at, messaged_channel, \
-		 booking_worker, booking_hold_until, postal_code) \
+		 booking_worker, booking_hold_until, postal_code, booking_progress, booking_progress_at, booking_eta_at, booking_no_show_decision, \
+		 booking_deposit_ref, booking_deposit_cents, booking_deposit_currency) \
 		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, \
-		 $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36) \
+		 $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36, $37, $38, $39, $40, $41, $42, $43) \
 		 ON CONFLICT (brand_id, lead_id) DO UPDATE SET \
 		 location_id = EXCLUDED.location_id, job_id = EXCLUDED.job_id, stage = EXCLUDED.stage, channel = EXCLUDED.channel, manual = EXCLUDED.manual, \
 		 created_at = EXCLUDED.created_at, contacted_at = EXCLUDED.contacted_at, quoted_at = EXCLUDED.quoted_at, won_at = EXCLUDED.won_at, \
@@ -281,7 +297,11 @@ async fn upsert_lead(conn: &mut SqliteConnection, s: &LeadState, b: &BookingStat
 		 booking_match = EXCLUDED.booking_match, booking_preferred_date = EXCLUDED.booking_preferred_date, \
 		 booking_preferred_part = EXCLUDED.booking_preferred_part, message_ref = EXCLUDED.message_ref, \
 		 messaged_at = EXCLUDED.messaged_at, messaged_channel = EXCLUDED.messaged_channel, \
-		 booking_worker = EXCLUDED.booking_worker, booking_hold_until = EXCLUDED.booking_hold_until, postal_code = EXCLUDED.postal_code",
+		 booking_worker = EXCLUDED.booking_worker, booking_hold_until = EXCLUDED.booking_hold_until, postal_code = EXCLUDED.postal_code, \
+		 booking_progress = EXCLUDED.booking_progress, booking_progress_at = EXCLUDED.booking_progress_at, \
+		 booking_eta_at = EXCLUDED.booking_eta_at, booking_no_show_decision = EXCLUDED.booking_no_show_decision, \
+		 booking_deposit_ref = EXCLUDED.booking_deposit_ref, booking_deposit_cents = EXCLUDED.booking_deposit_cents, \
+		 booking_deposit_currency = EXCLUDED.booking_deposit_currency",
 	)
 	.bind(s.brand_id.as_str())
 	.bind(s.lead_id.as_str())
@@ -319,6 +339,13 @@ async fn upsert_lead(conn: &mut SqliteConnection, s: &LeadState, b: &BookingStat
 	.bind(b.worker)
 	.bind(t(b.hold_until))
 	.bind(s.postal_code.as_ref().map(|c| c.as_str()))
+	.bind(b.progress.map(|p| p.step.as_str()))
+	.bind(t(b.progress.map(|p| p.at)))
+	.bind(t(b.progress.and_then(|p| p.eta_at)))
+	.bind(b.no_show_decision.map(|d| d.as_str()))
+	.bind(b.deposit.as_ref().map(|d| d.external_ref.as_str()))
+	.bind(b.deposit.as_ref().map(|d| d.amount.minor))
+	.bind(b.deposit.as_ref().map(|d| d.amount.currency.as_str()))
 	.execute(&mut *conn)
 	.await
 	.wrap_err_with(|| format!("writing lead {}/{}", s.brand_id, s.lead_id))?;

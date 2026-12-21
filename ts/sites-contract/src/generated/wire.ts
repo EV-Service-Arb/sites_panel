@@ -27,6 +27,10 @@ export type BookingAttachedV1 = {
   external_ref: string;
 };
 /**
+ * booking.called@1 — the worker phoned the customer from the app. source.kind panel.
+ */
+export type BookingCalledV1 = Record<string, never>;
+/**
  * booking.canceled@1 — a provider says a booking it reported is canceled. As booking.created.
  */
 export type BookingCanceledV1 = {
@@ -71,6 +75,20 @@ export type BookingCreatedV1 = {
   booked_at?: string;
 };
 /**
+ * booking.hold_extended@1 — an operator moved a held slot's hold: RFC 3339, before the slot.
+ * source.kind panel.
+ */
+export type BookingHoldExtendedV1 = {
+  hold_until: string;
+};
+/**
+ * booking.no_show_decided@1 — an operator's call on a no-show: close (a deposit paid stays) or
+ * refund (the deposit is given back: booking.refunded follows). source.kind panel.
+ */
+export type BookingNoShowDecidedV1 = {
+  decision: string;
+};
+/**
  * booking.paid@1 — a held slot's deposit is paid: source.kind booking, source.id the payment
  * provider. subject.lead_id required.
  */
@@ -81,6 +99,22 @@ export type BookingPaidV1 = {
   external_ref: string;
   amount_cents: number;
   currency: string;
+};
+/**
+ * booking.photo_added@1 — a photo of the job (before | work | door), its bytes stored apart
+ * under photo_id (a UUID). source.kind panel.
+ */
+export type BookingPhotoAddedV1 = {
+  photo_id: string;
+  role: string;
+};
+/**
+ * booking.progressed@1 — the worker on a booked job: on_the_way (eta_at: when they will be
+ * there, RFC 3339) or on_site. source.kind panel; subject.lead_id required.
+ */
+export type BookingProgressedV1 = {
+  step: string;
+  eta_at?: string;
 };
 /**
  * booking.refunded@1 — a deposit given back: paid for a slot no longer held for it. source.kind
@@ -475,6 +509,11 @@ export type PaymentReceivedV1 = {
    * ISO 4217, e.g. "EUR".
    */
   currency: string;
+  /**
+   * How it was paid: cash | card (on site) | stripe (a link). Absent: entered before payments
+   * said how.
+   */
+  method?: string;
 };
 /** Every `type@version` the panel projects, and its properties. */
 export type Registered = {
@@ -501,6 +540,11 @@ export type Registered = {
   "booking.status_changed@1": BookingStatusChangedV1;
   "booking.cleared@1": BookingClearedV1;
   "booking.attached@1": BookingAttachedV1;
+  "booking.progressed@1": BookingProgressedV1;
+  "booking.called@1": BookingCalledV1;
+  "booking.photo_added@1": BookingPhotoAddedV1;
+  "booking.no_show_decided@1": BookingNoShowDecidedV1;
+  "booking.hold_extended@1": BookingHoldExtendedV1;
   "experiments.declared@1": ExperimentsDeclaredV1;
   "experiment.configured@1": ExperimentConfiguredV1;
 };

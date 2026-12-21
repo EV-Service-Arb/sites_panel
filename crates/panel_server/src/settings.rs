@@ -75,6 +75,25 @@ ev_lib::settings! {
 		/// The public origin a pay link is on, which forwards `/api/hooks/booking` here: the
 		/// conductor's, e.g. `https://sa.evinvest.ltd`.
 		panel_public_pay_base: Option<String>,
+		/// Where the jobs' photos are kept, sealed: `local` (the directory `PANEL_PHOTOS_DIR`)
+		/// or `s3` (the bucket `PANEL_PHOTOS_S3_*`, Cloudflare R2's). `serve` refuses to start
+		/// without one named.
+		#[required_in("production")]
+		panel_photos: Option<String>,
+		panel_photos_dir: Option<String>,
+		/// The bucket's origin, e.g. `https://<account>.r2.cloudflarestorage.com`.
+		#[required_in("production")]
+		panel_photos_s3_endpoint: Option<String>,
+		#[required_in("production")]
+		panel_photos_s3_bucket: Option<String>,
+		/// R2's is `auto`.
+		#[required_in("production")]
+		panel_photos_s3_region: Option<String>,
+		#[required_in("production")]
+		panel_photos_s3_access_key_id: Option<String>,
+		#[secret]
+		#[required_in("production")]
+		panel_photos_s3_secret_access_key: Option<String>,
 		app_env: String = "development",
 	}
 }
@@ -88,6 +107,31 @@ impl Settings {
 	pub fn data_key(&self) -> eyre::Result<DataKey> {
 		let hex = self.panel_data_key.as_deref().ok_or_else(|| eyre::eyre!("PANEL_DATA_KEY must be set"))?;
 		Ok(DataKey::from_hex(hex)?)
+	}
+
+	/// `PANEL_PHOTOS` and what it names.
+	pub fn photos(&self) -> eyre::Result<panel_server::photos::Photos> {
+		let var = |name: &str, v: &Option<String>| {
+			v.as_deref()
+				.map(str::trim)
+				.filter(|v| !v.is_empty())
+				.map(str::to_owned)
+				.ok_or_else(|| eyre::eyre!("{name} must be set"))
+		};
+		match var("PANEL_PHOTOS", &self.panel_photos)?.as_str() {
+			"local" => Ok(panel_server::photos::Photos::Local(panel::job::LocalPhotos::try_new(Path::new(&var(
+				"PANEL_PHOTOS_DIR",
+				&self.panel_photos_dir,
+			)?))?)),
+			"s3" => Ok(panel_server::photos::Photos::S3(panel_server::photos::Bucket::try_new(
+				&var("PANEL_PHOTOS_S3_ENDPOINT", &self.panel_photos_s3_endpoint)?,
+				&var("PANEL_PHOTOS_S3_BUCKET", &self.panel_photos_s3_bucket)?,
+				&var("PANEL_PHOTOS_S3_REGION", &self.panel_photos_s3_region)?,
+				&var("PANEL_PHOTOS_S3_ACCESS_KEY_ID", &self.panel_photos_s3_access_key_id)?,
+				&var("PANEL_PHOTOS_S3_SECRET_ACCESS_KEY", &self.panel_photos_s3_secret_access_key)?,
+			)?)),
+			other => eyre::bail!("PANEL_PHOTOS is local or s3, not {other:?}"),
+		}
 	}
 
 	/// `PANEL_ASSERTION_KEYS`: without them nothing but the open routes could answer.
@@ -324,10 +368,30 @@ mod tests {
 				"STRIPE_SECRET_KEY",
 				"STRIPE_WEBHOOK_SECRET",
 				"PANEL_PUBLIC_PAY_BASE",
+				"PANEL_PHOTOS",
+				"PANEL_PHOTOS_DIR",
+				"PANEL_PHOTOS_S3_ENDPOINT",
+				"PANEL_PHOTOS_S3_BUCKET",
+				"PANEL_PHOTOS_S3_REGION",
+				"PANEL_PHOTOS_S3_ACCESS_KEY_ID",
+				"PANEL_PHOTOS_S3_SECRET_ACCESS_KEY",
 				"APP_ENV"
 			]
 		);
-		assert_eq!(Settings::required_var_names("production"), ["PANEL_DB_PATH", "PANEL_DATA_KEY", "PANEL_ASSERTION_KEYS"]);
+		assert_eq!(
+			Settings::required_var_names("production"),
+			[
+				"PANEL_DB_PATH",
+				"PANEL_DATA_KEY",
+				"PANEL_ASSERTION_KEYS",
+				"PANEL_PHOTOS",
+				"PANEL_PHOTOS_S3_ENDPOINT",
+				"PANEL_PHOTOS_S3_BUCKET",
+				"PANEL_PHOTOS_S3_REGION",
+				"PANEL_PHOTOS_S3_ACCESS_KEY_ID",
+				"PANEL_PHOTOS_S3_SECRET_ACCESS_KEY"
+			]
+		);
 		assert!(Settings::required_var_names("development").is_empty());
 	}
 

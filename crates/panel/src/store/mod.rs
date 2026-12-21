@@ -16,6 +16,7 @@ pub mod events;
 pub mod experiments;
 pub mod google;
 pub mod invoices;
+pub mod jobs;
 pub mod notifications;
 pub mod places;
 pub mod posthog;

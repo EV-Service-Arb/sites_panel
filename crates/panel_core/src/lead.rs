@@ -72,7 +72,12 @@ impl Stage {
 			| Fact::BookingSet { .. }
 			| Fact::BookingStatusChanged(_)
 			| Fact::BookingCleared
-			| Fact::BookingAttached { .. } => None,
+			| Fact::BookingAttached { .. }
+			| Fact::BookingProgressed { .. }
+			| Fact::BookingCalled
+			| Fact::BookingPhotoAdded { .. }
+			| Fact::BookingNoShowDecided(_)
+			| Fact::BookingHoldExtended { .. } => None,
 		}
 	}
 }
@@ -310,7 +315,7 @@ mod tests {
 			ev(20, SourceKind::Panel, Fact::JobWon),
 			ev(30, SourceKind::Panel, Fact::LeadContacted { channel: None }),
 			ev(60, SourceKind::Panel, Fact::JobCompleted),
-			ev(90, SourceKind::Panel, Fact::payment(12_000, 1_800, "EUR").unwrap()),
+			ev(90, SourceKind::Panel, Fact::payment(12_000, 1_800, "EUR", None).unwrap()),
 		];
 		let s = fold(&events, None).unwrap();
 		assert_eq!(s.stage, Stage::Paid);
@@ -354,11 +359,14 @@ mod tests {
 
 	#[test]
 	fn progress_after_a_loss_reopens_it() {
-		let s = fold(&[
-			ev(0, SourceKind::Site, created()),
-			ev(5, SourceKind::Panel, Fact::lost("no_answer", None).unwrap()),
-			ev(60, SourceKind::Panel, Fact::LeadContacted { channel: None }),
-		], None)
+		let s = fold(
+			&[
+				ev(0, SourceKind::Site, created()),
+				ev(5, SourceKind::Panel, Fact::lost("no_answer", None).unwrap()),
+				ev(60, SourceKind::Panel, Fact::LeadContacted { channel: None }),
+			],
+			None,
+		)
 		.unwrap();
 		assert_eq!(s.stage, Stage::Contacted);
 		assert_eq!(s.lost_reason, None);
@@ -409,7 +417,11 @@ mod tests {
 		assert_eq!(s.suspect, Some(LeadSuspect::TooFast), "progress does not clear it");
 		let mut again = ev(1, SourceKind::Site, created());
 		again.received_at = at(30);
-		assert_eq!(fold(&[again, doubted], None).unwrap().suspect, Some(LeadSuspect::TooFast), "a later clean creation does not either");
+		assert_eq!(
+			fold(&[again, doubted], None).unwrap().suspect,
+			Some(LeadSuspect::TooFast),
+			"a later clean creation does not either"
+		);
 	}
 
 	#[test]

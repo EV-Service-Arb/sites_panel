@@ -95,7 +95,9 @@ impl Envelope {
 /// type the panel does not know is open to every kind (§3.2): it is stored, not projected,
 /// and judged again once it is registered. A messenger bot starts a lead from a conversation
 /// (its channel a messenger's: the registry checks that) and says when a customer wrote; an
-/// operator may say the latter too, a landing never — it only knows a link was opened.
+/// operator may say the latter too, a landing never — it only knows a link was opened. A
+/// worker's word on their job (on the way, on site, a call, a photo) is typed by hand through
+/// the panel, as an operator's decision on a no-show or a hold is.
 pub fn may_write(kind: SourceKind, type_name: &str) -> bool {
 	use SourceKind::{Booking, Bot, Panel, Posthog, Site, Telephony};
 	match type_name {
@@ -106,6 +108,7 @@ pub fn may_write(kind: SourceKind, type_name: &str) -> bool {
 		"booking.set" | "booking.cleared" | "booking.attached" => matches!(kind, Panel),
 		"booking.assigned" | "booking.status_changed" => matches!(kind, Panel | Booking),
 		"booking.paid" | "booking.refunded" => matches!(kind, Booking),
+		"booking.progressed" | "booking.called" | "booking.photo_added" | "booking.no_show_decided" | "booking.hold_extended" => matches!(kind, Panel),
 		"site.metrics" | "contact.metrics" | "experiment.metrics" => matches!(kind, Posthog),
 		"experiments.declared" => matches!(kind, Site),
 		"experiment.configured" => matches!(kind, Panel),
@@ -187,7 +190,7 @@ mod tests {
 	#[test]
 	fn who_writes_what() {
 		use SourceKind::*;
-		let table: [(&str, &[SourceKind]); 25] = [
+		let table: [(&str, &[SourceKind]); 30] = [
 			("lead.created", &[Site, Panel, Bot]),
 			("lead.messaged", &[Bot, Panel]),
 			("lead.contacted", &[Panel, Telephony]),
@@ -211,6 +214,11 @@ mod tests {
 			("booking.refunded", &[Booking]),
 			("booking.cleared", &[Panel]),
 			("booking.attached", &[Panel]),
+			("booking.progressed", &[Panel]),
+			("booking.called", &[Panel]),
+			("booking.photo_added", &[Panel]),
+			("booking.no_show_decided", &[Panel]),
+			("booking.hold_extended", &[Panel]),
 			("experiments.declared", &[Site]),
 			("experiment.configured", &[Panel]),
 		];

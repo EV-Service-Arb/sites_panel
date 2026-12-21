@@ -25,13 +25,14 @@ use jiff::{SignedDuration, Timestamp, civil::Date};
 use panel::{
 	Panel,
 	calendar::{Appointment, CalendarError, CalendarView, LiveSlots, NewCalendar, NewMember, NewWorker},
+	job::Job,
 	routing::Shares,
 	store::calendars::{StoredChange, StoredWorker},
 };
 use panel_core::{
-	booking::{BookingStatus, Closed, Rejection},
+	booking::{BookingStatus, Closed, PhotoRole, Rejection},
 	calendar::{LIMITS, Settings, TimeOff},
-	fact::LeadFlow,
+	fact::{LeadFlow, PaymentMethod},
 	ids::{LeadId, LocationId},
 	place::{FieldErrors, OpeningHours},
 	pricing::InputId,
@@ -41,6 +42,7 @@ use sa_auth::{Gate, Jobs, Leads, Places, Work};
 use sa_wire::ids::BrandId;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
+use uuid::Uuid;
 
 use crate::{
 	api::{ApiResult, Caller, Code, Currency, Gmbs, IdempotencyKey, Journaled, LeadBookingDto, LeadPath, pii, recorded},
@@ -75,6 +77,7 @@ pub(crate) fn routes() -> Vec<ApiRoute> {
 		ApiRoute::new(M::DELETE, "/calendars/{id}", edit, delete_calendar),
 		ApiRoute::new(M::GET, "/calendars/{id}/history", work, calendar_history),
 		ApiRoute::new(M::PUT, "/calendars/{id}/workers/{worker}", edit, set_member),
+		ApiRoute::new(M::PUT, "/calendars/{id}/workers/{worker}/commission", edit, set_commission),
 		ApiRoute::new(M::GET, "/calendars/{id}/slots", work, free_starts),
 		ApiRoute::new(M::GET, "/calendars/{id}/routing", work, standing),
 		ApiRoute::new(M::GET, "/calendars/{id}/routing/preview", work, preview),
@@ -154,6 +157,9 @@ struct MemberDto {
 	coverage: Coverage,
 	/// The operator's priority: 10 000 is 1×, 0 reached by the random share alone.
 	priority_bp: u32,
+	/// Our share of what they collect, in basis points (2 500 is 25 %); null: not agreed, and
+	/// their payments are refused.
+	commission_bp: Option<u32>,
 	/// What a change of it must name as `expected_updated_at`.
 	updated_at: Timestamp,
 }
@@ -178,6 +184,7 @@ fn calendar_dto(v: CalendarView, caller: &Caller) -> CalendarDto {
 				active: m.member.active,
 				coverage: m.member.coverage,
 				priority_bp: m.member.priority_bp,
+				commission_bp: m.member.commission_bp,
 				updated_at: m.member.updated_at,
 			})
 			.collect(),
@@ -388,6 +395,26 @@ async fn set_member(State(panel): State<Panel>, caller: Caller, Ids(MemberPath {
 		priority_bp: b.priority_bp,
 	};
 	let v = panel.set_member(&editor(&caller), id, worker, new, b.expected_updated_at, Timestamp::now()).await?;
+	Ok(Json(calendar_dto(v, &caller)))
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(rename = "Commission")]
+struct CommissionBody {
+	/// 0–10 000; null: not agreed.
+	commission_bp: Option<u32>,
+	/// The worker's `updated_at` read.
+	expected_updated_at: Timestamp,
+}
+
+/// Our share of what a worker of the calendar collects.
+///
+/// 404 for a calendar, or a worker not in it; 409 `stale`; 422 `invalid_calendar` (`commission_bp`).
+async fn set_commission(State(panel): State<Panel>, caller: Caller, Ids(MemberPath { id, worker }): Ids<MemberPath>, Body(b): Body<CommissionBody>) -> ApiResult<Json<CalendarDto>> {
+	let v = panel
+		.set_commission(&editor(&caller), id, worker, b.commission_bp, b.expected_updated_at, Timestamp::now())
+		.await?;
 	Ok(Json(calendar_dto(v, &caller)))
 }
 
@@ -1202,12 +1229,57 @@ struct JobDto {
 	customer: Option<Value>,
 	/// IANA: the clock of its place's calendar; null: its place left every calendar since.
 	time_zone: Option<String>,
+	/// The caller's share there, in basis points; null: not agreed, their payment refused.
+	commission_bp: Option<u32>,
+	photos: Vec<JobPhotoDto>,
+	payments: Vec<JobPaymentDto>,
 }
 
-impl From<(Appointment, Option<String>)> for JobDto {
-	fn from((a, time_zone): (Appointment, Option<String>)) -> Self {
+#[derive(JsonSchema, Serialize)]
+#[schemars(rename = "JobPhoto")]
+struct JobPhotoDto {
+	id: Uuid,
+	role: PhotoRole,
+	uploaded_at: Timestamp,
+	/// Past its retention: its bytes are gone.
+	purged: bool,
+}
+
+#[derive(JsonSchema, Serialize)]
+#[schemars(rename = "JobPaymentRecord")]
+struct JobPaymentDto {
+	billed: i64,
+	currency: String,
+	method: Option<PaymentMethod>,
+	at: Timestamp,
+}
+
+impl From<Job> for JobDto {
+	fn from(j: Job) -> Self {
+		let (a, time_zone) = (j.appointment, j.time_zone);
 		let r = a.lead;
 		Self {
+			commission_bp: j.commission_bp,
+			photos: j
+				.photos
+				.into_iter()
+				.map(|p| JobPhotoDto {
+					id: p.id,
+					role: p.role,
+					uploaded_at: p.uploaded_at,
+					purged: p.purged_at.is_some(),
+				})
+				.collect(),
+			payments: j
+				.payments
+				.into_iter()
+				.map(|p| JobPaymentDto {
+					billed: p.billed,
+					currency: p.currency,
+					method: p.method,
+					at: p.at,
+				})
+				.collect(),
 			brand: r.brand_id,
 			lead_id: r.lead_id,
 			location: r.location_id,
@@ -1262,18 +1334,22 @@ enum JobClosed {
 #[schemars(rename = "JobStatus")]
 struct JobStatusBody {
 	status: JobClosed,
+	/// What the worker says of it, at most 2 000 characters; kept with the customer's details.
+	note: Option<String>,
 }
 
-/// The caller closes a slot given to them: done or no show.
+/// The caller closes a slot given to them: done, with a `work` photo, or no show, on site with a
+/// `door` photo.
 ///
-/// 404 for a lead not theirs; 409 `not_booked` unless it is booked.
+/// 404 for a lead not theirs; 409 `not_booked` unless it is booked, `photo_required`,
+/// `not_arrived` (a no-show without being on site).
 async fn close_job(State(panel): State<Panel>, caller: Caller, Ids(LeadPath { brand, lead }): Ids<LeadPath>, Body(b): Body<JobStatusBody>) -> ApiResult<Json<Journaled>> {
 	panel.bind_worker(caller.user_id, &caller.email, caller.email_verified).await?;
 	let closed = match b.status {
 		JobClosed::Done => Closed::Done,
 		JobClosed::NoShow => Closed::NoShow,
 	};
-	let id = panel.close_job(caller.by, caller.user_id, &brand, &lead, closed, Timestamp::now()).await?;
+	let id = panel.close_job(caller.by, caller.user_id, &brand, &lead, closed, b.note, Timestamp::now()).await?;
 	Ok(Json(Journaled { event_id: id.raw() }))
 }
 

@@ -148,6 +148,21 @@ pub enum Note {
 		lead: LeadNote,
 		slot: Option<String>,
 	},
+	/// A booked job's worker not on site past its start, or the later `eta` they said. Times in
+	/// the place's.
+	JobLate {
+		lead: LeadNote,
+		slot: String,
+		worker: String,
+		eta: Option<String>,
+	},
+	/// A worker found nobody at the door. `deposit` paid for the slot, in minor units.
+	NoShow {
+		lead: LeadNote,
+		slot: Option<String>,
+		worker: Option<String>,
+		deposit: Option<(i64, String)>,
+	},
 	InvoicePaid {
 		amount: String,
 		memo: String,
@@ -170,6 +185,8 @@ impl Note {
 			Self::ContactOverdue { .. } => Rule::ContactOverdue,
 			Self::LeadTaken { .. } => Rule::LeadTaken,
 			Self::Job { .. } => Rule::Job,
+			Self::JobLate { .. } => Rule::JobLate,
+			Self::NoShow { .. } => Rule::NoShow,
 			Self::PaymentReceived { .. } => Rule::PaymentReceived,
 			Self::Booking { .. } | Self::DepositRefunded { .. } => Rule::Booked,
 			Self::InvoicePaid { .. } => Rule::InvoicePaid,
@@ -184,6 +201,8 @@ impl Note {
 			Self::NewLead(_) | Self::SuspectLead { .. } | Self::ContactOverdue { .. } => &[Button::Take, Button::NoAnswer],
 			Self::LeadTaken { .. }
 			| Self::Job { .. }
+			| Self::JobLate { .. }
+			| Self::NoShow { .. }
 			| Self::PaymentReceived { .. }
 			| Self::Booking { .. }
 			| Self::DepositRefunded { .. }
@@ -319,6 +338,32 @@ impl Note {
 				};
 				let head = slot.as_ref().map_or_else(|| head.to_owned(), |slot| format!("{head}: {slot}"));
 				lead_text(&mut out, &head, lead, locale);
+			}
+			Self::JobLate { lead, slot, worker, eta } => {
+				lead_text(&mut out, &format!("{}: {slot}", if ru { "Исполнитель опаздывает" } else { "Worker late" }), lead, locale);
+				out.push(&format!("\n{} {}", if ru { "Исполнитель:" } else { "Worker:" }, one_line(worker, 80)));
+				out.push(&match (eta, ru) {
+					(Some(eta), true) => format!("\nОбещал быть: {eta}"),
+					(Some(eta), false) => format!("\nSaid they would be there: {eta}"),
+					(None, true) => "\nНе отметил, что выехал".to_owned(),
+					(None, false) => "\nNot marked on the way".to_owned(),
+				});
+			}
+			Self::NoShow { lead, slot, worker, deposit } => {
+				let head = if ru { "Клиента нет на месте" } else { "Nobody at the door" };
+				let head = slot.as_ref().map_or_else(|| head.to_owned(), |slot| format!("{head}: {slot}"));
+				lead_text(&mut out, &head, lead, locale);
+				if let Some(worker) = worker {
+					out.push(&format!("\n{} {}", if ru { "Исполнитель:" } else { "Worker:" }, one_line(worker, 80)));
+				}
+				if let Some((amount, currency)) = deposit {
+					let amount = money(*amount);
+					out.push(&if ru {
+						format!("\nПредоплата: {amount} {currency}: оставить, вернуть или перенести, в карточке заявки")
+					} else {
+						format!("\nDeposit: {amount} {currency}: keep, refund or rebook, on the lead")
+					});
+				}
 			}
 			Self::CalendarLost { brand, error } => {
 				out.push(&format!(

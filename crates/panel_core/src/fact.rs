@@ -8,7 +8,7 @@ use jiff::{Timestamp, civil::Date};
 
 use crate::{
 	Invalid,
-	booking::{BookingMatch, Closed, DayPart, Provider},
+	booking::{BookingMatch, Closed, DayPart, NoShowDecision, PhotoRole, Provider, Step},
 	event::Subject,
 	experiment::{Declaration, Patch},
 	pricing::InputId,
@@ -49,6 +49,17 @@ impl Currency {
 impl fmt::Display for Currency {
 	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
 		f.write_str(&self.0)
+	}
+}
+
+vocabulary! {
+	/// How a payment was made.
+	pub enum PaymentMethod, "method is not one of cash, card, stripe" {
+		Cash => "cash",
+		/// A card on site, on the worker's terminal.
+		Card => "card",
+		/// A Stripe link.
+		Stripe => "stripe",
 	}
 }
 
@@ -331,6 +342,8 @@ pub enum Fact {
 	PaymentReceived {
 		billed: Money,
 		commission: i64,
+		/// `None`: entered before payments said how.
+		method: Option<PaymentMethod>,
 	},
 	CallAttempted,
 	CallLogged {
@@ -407,6 +420,24 @@ pub enum Fact {
 	BookingAttached {
 		provider: Provider,
 		external_ref: String,
+	},
+	/// The worker on the way, with when they will be there, or on site (`booking.progressed`).
+	BookingProgressed {
+		step: Step,
+		eta_at: Option<Timestamp>,
+	},
+	/// The worker phoned the customer from the app (`booking.called`).
+	BookingCalled,
+	/// A photo of the job, stored apart under its id (`booking.photo_added`).
+	BookingPhotoAdded {
+		photo_id: uuid::Uuid,
+		role: PhotoRole,
+	},
+	/// What an operator made of a no-show (`booking.no_show_decided`).
+	BookingNoShowDecided(NoShowDecision),
+	/// A held slot held longer, or shorter (`booking.hold_extended`).
+	BookingHoldExtended {
+		hold_until: Timestamp,
 	},
 }
 impl Fact {
@@ -501,8 +532,20 @@ impl Fact {
 		})
 	}
 
+	/// `booking.progressed`: an ETA exactly when on the way.
+	pub fn progressed(step: &str, eta_at: Option<&str>) -> Result<Self, Invalid> {
+		let step = Step::parse(step).map_err(|e| Invalid::new(format!("properties.{}", e.0)))?;
+		if (step == Step::OnTheWay) != eta_at.is_some() {
+			return Err(Invalid::new("properties.eta_at is required on_the_way, and only there"));
+		}
+		Ok(Self::BookingProgressed {
+			step,
+			eta_at: eta_at.map(|e| instant("properties.eta_at", e)).transpose()?,
+		})
+	}
+
 	/// `payment.received`: `0 ≤ commission ≤ billed`.
-	pub fn payment(billed: i64, commission: i64, currency: &str) -> Result<Self, Invalid> {
+	pub fn payment(billed: i64, commission: i64, currency: &str, method: Option<&str>) -> Result<Self, Invalid> {
 		if billed < 0 {
 			return Err(Invalid::new("properties.billed is negative"));
 		}
@@ -515,6 +558,7 @@ impl Fact {
 				currency: Currency::parse("properties.currency", currency)?,
 			},
 			commission,
+			method: method.map(|m| PaymentMethod::parse(m).map_err(|e| Invalid::new(format!("properties.{}", e.0)))).transpose()?,
 		})
 	}
 
@@ -557,7 +601,12 @@ impl Fact {
 			| Self::BookingSet { .. }
 			| Self::BookingStatusChanged(_)
 			| Self::BookingCleared
-			| Self::BookingAttached { .. } => Needs::Lead,
+			| Self::BookingAttached { .. }
+			| Self::BookingProgressed { .. }
+			| Self::BookingCalled
+			| Self::BookingPhotoAdded { .. }
+			| Self::BookingNoShowDecided(_)
+			| Self::BookingHoldExtended { .. } => Needs::Lead,
 			Self::LeadMessaged { message_ref, .. } if message_ref.is_some() => Needs::LeadOrRef,
 			Self::LeadMessaged { .. } => Needs::Lead,
 			Self::BookingCreated { .. } | Self::BookingCanceled { .. } => Needs::Anything,
@@ -676,10 +725,10 @@ mod tests {
 
 	#[test]
 	fn payments_and_quotes() {
-		assert!(Fact::payment(12_000, 1_800, "EUR").is_ok());
-		assert!(Fact::payment(12_000, 12_001, "EUR").is_err());
-		assert!(Fact::payment(-1, 0, "EUR").is_err());
-		assert!(Fact::payment(1, 0, "eur").is_err());
+		assert!(Fact::payment(12_000, 1_800, "EUR", None).is_ok());
+		assert!(Fact::payment(12_000, 12_001, "EUR", None).is_err());
+		assert!(Fact::payment(-1, 0, "EUR", None).is_err());
+		assert!(Fact::payment(1, 0, "eur", None).is_err());
 		assert_eq!(Fact::quote(None, None).unwrap(), None);
 		assert!(Fact::quote(Some(1), None).is_err());
 	}

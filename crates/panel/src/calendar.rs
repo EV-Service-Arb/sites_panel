@@ -167,15 +167,6 @@ pub struct Appointment {
 	pub pick: Option<Why>,
 }
 
-/// A worker's own appointments, as their screen reads them.
-#[derive(Clone, Debug)]
-pub struct Jobs {
-	/// Who the caller is; `None`: no worker yet.
-	pub worker: Option<StoredWorker>,
-	/// Each with its calendar's time zone; `None`: its place left every calendar since.
-	pub jobs: Vec<(Appointment, Option<String>)>,
-}
-
 /// Who gave a worker a slot, and when: the panel picking as the request was journaled, or an
 /// operator.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -260,7 +251,7 @@ fn calendar_json(name: &str, time_zone: &str, settings: &Settings, places: &[Loc
 }
 
 fn member_json(m: &StoredMember) -> Value {
-	json!({"hours": m.hours, "time_off": m.time_off, "active": m.active, "coverage": m.coverage, "priority_bp": m.priority_bp})
+	json!({"hours": m.hours, "time_off": m.time_off, "active": m.active, "coverage": m.coverage, "priority_bp": m.priority_bp, "commission_bp": m.commission_bp})
 }
 
 /// The next token after `last`: `now`, or a microsecond past `last` when that is not before it.
@@ -410,6 +401,7 @@ impl Panel {
 			active: new.active,
 			coverage: new.coverage,
 			priority_bp: new.priority_bp,
+			commission_bp: was.as_ref().and_then(|m| m.commission_bp),
 			updated_at: now,
 		};
 		let before = was.as_ref().map_or_else(|| json!({}), member_json);
@@ -421,6 +413,50 @@ impl Panel {
 		}
 		let v = view(&mut tx, current).await?;
 		tx.commit().await.wrap_err("committing a calendar's worker")?;
+		Ok(v)
+	}
+
+	/// Our share of what a worker of a calendar collects, in basis points; `None`: not agreed.
+	pub async fn set_commission(&self, editor: &Editor, calendar: i64, worker: i64, commission_bp: Option<u32>, expected: Timestamp, now: Timestamp) -> Result<CalendarView, CalendarError> {
+		if commission_bp.is_some_and(|c| c > 10_000) {
+			return Err(CalendarError::Invalid(FieldErrors::from([("commission_bp".to_owned(), "must be 0 to 10000 (100 %)".to_owned())])));
+		}
+		let now = micros(now)?;
+		let mut tx = self.store.begin_write().await?;
+		let current = match calendars::calendar(&mut tx, calendar).await? {
+			Some(c) if !c.deleted => c,
+			_ => return Err(CalendarError::NotFound),
+		};
+		let was = calendars::members(&mut tx, calendar)
+			.await?
+			.into_iter()
+			.find(|m| m.worker == worker)
+			.ok_or(CalendarError::NotFound)?;
+		if micros(expected)? != was.updated_at {
+			return Err(CalendarError::Conflict);
+		}
+		if was.commission_bp != commission_bp {
+			let member = StoredMember {
+				commission_bp,
+				updated_at: next_token(Some(was.updated_at), now)?,
+				..was.clone()
+			};
+			calendars::set_member(&mut tx, calendar, &member).await?;
+			calendars::insert_change(
+				&mut tx,
+				new_change_id(now),
+				calendar,
+				now,
+				"member",
+				Some(worker),
+				by(editor),
+				&member_json(&was),
+				&member_json(&member),
+			)
+			.await?;
+		}
+		let v = view(&mut tx, current).await?;
+		tx.commit().await.wrap_err("committing a worker's commission")?;
 		Ok(v)
 	}
 
@@ -614,49 +650,6 @@ impl Panel {
 		crate::store::bookings::job_feed(&mut conn, after, limit).await
 	}
 
-	/// The worker `sub` signed in as, and the appointments given to them, with their customers'
-	/// contact.
-	pub async fn jobs(&self, sub: Uuid, from: Timestamp, to: Timestamp) -> eyre::Result<Jobs> {
-		let (worker, rows) = {
-			let mut conn = self.store.pool().acquire().await.wrap_err("a connection")?;
-			(calendars::worker_by_sub(&mut conn, sub).await?, reads::jobs(&mut conn, sub, from, to).await?)
-		};
-		let appointed = self.appointed(rows, Pii::Reveal).await?;
-		let mut conn = self.store.pool().acquire().await.wrap_err("a connection")?;
-		let mut jobs = Vec::with_capacity(appointed.len());
-		for a in appointed {
-			let time_zone = match &a.lead.location_id {
-				Some(slug) => calendars::of_place(&mut conn, &BrandId::parse(&a.lead.brand_id)?, slug).await?.map(|c| c.time_zone),
-				None => None,
-			};
-			jobs.push((a, time_zone));
-		}
-		Ok(Jobs { worker, jobs })
-	}
-
-	/// A worker closes a slot given to them: done or no show. Another's is not found.
-	pub async fn close_job(&self, by: Actor, sub: Uuid, brand: &BrandId, lead: &LeadId, closed: Closed, now: Timestamp) -> Result<EventId, ActionError> {
-		let current = self.lead_row(brand, lead).await?.ok_or(ActionError::NotFound)?;
-		let theirs = match current.booking.worker {
-			Some(w) => {
-				let mut conn = self.store.pool().acquire().await.wrap_err("a connection")?;
-				calendars::worker_sub(&mut conn, w).await? == Some(sub)
-			}
-			None => false,
-		};
-		if !theirs {
-			return Err(ActionError::NotFound);
-		}
-		let op = OperatorAction::Close(closed);
-		if !current.booking.status.allows(op) {
-			return Err(ActionError::Conflict(Conflict::NotBooked));
-		}
-		let properties = json!({ "status": closed.as_str() });
-		// After every event of the lead, as an operator's assignment is.
-		let at = now.max(current.last_event_at + SignedDuration::from_micros(1));
-		Ok(self.act(by, None, "booking.status_changed", subject_of(&current), properties, None, at).await?.value.1)
-	}
-
 	/// An operator gives a lead's slot to a worker of its place's calendar, or moves it
 	/// (`booking.assigned`): the worker active there and free at the start, by their week, time
 	/// off and other appointments. A held slot stays held as long as it was.
@@ -837,7 +830,7 @@ impl Panel {
 		})))
 	}
 
-	async fn appointed(&self, rows: Vec<LeadRow>, pii: Pii) -> eyre::Result<Vec<Appointment>> {
+	pub(crate) async fn appointed(&self, rows: Vec<LeadRow>, pii: Pii) -> eyre::Result<Vec<Appointment>> {
 		let mut conn = self.store.pool().acquire().await.wrap_err("a connection")?;
 		let mut out = Vec::with_capacity(rows.len());
 		for lead in rows {

@@ -3,6 +3,7 @@ mod calendar;
 mod capture;
 mod flows;
 mod ingest;
+mod job;
 mod live;
 mod operator;
 mod places;

@@ -71,7 +71,10 @@ pub fn capture_of(e: &Recorded) -> Option<Capture> {
 			"sa_lead_lost"
 		}
 		Fact::JobCompleted => "sa_job_completed",
-		Fact::PaymentReceived { billed, commission } => {
+		Fact::PaymentReceived { billed, commission, method } => {
+			if let Some(m) = method {
+				p.insert("method", json!(m.as_str()));
+			}
 			p.insert("billed_cents", json!(billed.minor));
 			p.insert("commission_cents", json!(commission));
 			p.insert("currency", json!(billed.currency.as_str()));
@@ -151,6 +154,8 @@ pub fn capture_of(e: &Recorded) -> Option<Capture> {
 			p.insert("match", json!(BookingMatch::Manual.as_str()));
 			"sa_booking_attached"
 		}
+		// A job's own course is the operation's, not the visitor's funnel.
+		Fact::BookingProgressed { .. } | Fact::BookingCalled | Fact::BookingPhotoAdded { .. } | Fact::BookingNoShowDecided(_) | Fact::BookingHoldExtended { .. } => return None,
 		Fact::CallAttempted | Fact::RetiredCount | Fact::ExperimentsDeclared(_) | Fact::ExperimentConfigured { .. } => return None,
 	};
 	e.subject.lead_id.as_ref()?;
@@ -213,7 +218,7 @@ mod tests {
 		assert_eq!(lost.event, "sa_lead_lost");
 		assert_eq!(lost.properties["reason"], "too_expensive");
 		assert!(!format!("{:?}", lost.properties).contains("+33"), "the note stays home");
-		let paid = capture_of(&rec(Fact::payment(12_000, 1_800, "EUR").unwrap())).unwrap();
+		let paid = capture_of(&rec(Fact::payment(12_000, 1_800, "EUR", None).unwrap())).unwrap();
 		assert_eq!((paid.event, paid.properties["billed_cents"].clone()), ("sa_payment_received", json!(12_000)));
 		let created = capture_of(&rec(Fact::LeadCreated {
 			channel: LeadChannel::Form,

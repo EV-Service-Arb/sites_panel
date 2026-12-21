@@ -109,12 +109,14 @@ async fn actions_are_events_and_move_the_projection() {
 		billed: 12_000,
 		commission: 1_800,
 		currency: "EUR".into(),
+		method: None,
 	};
 	panel.record_payment(by, &brand(), &lead, payment, t(8)).await.unwrap();
 	let too_much = Payment {
 		billed: 1,
 		commission: 2,
 		currency: "EUR".into(),
+		method: None,
 	};
 	assert!(matches!(panel.record_payment(by, &brand(), &lead, too_much, t(8)).await, Err(ActionError::Invalid(_))));
 
@@ -249,6 +251,7 @@ async fn slices_places_payments_and_counts() {
 		billed,
 		commission,
 		currency: currency.into(),
+		method: None,
 	};
 	panel.record_payment(by, &brand(), &lead("L-1"), pay(12_000, 1_800, "EUR"), at(5)).await.unwrap();
 	panel.record_payment(by, &brand(), &lead("L-1"), pay(3_000, 450, "EUR"), at(6)).await.unwrap();

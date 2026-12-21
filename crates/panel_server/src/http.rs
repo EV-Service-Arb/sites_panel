@@ -49,7 +49,7 @@ use tower_http::{
 	timeout::{RequestBodyTimeoutLayer, TimeoutError, TimeoutLayer},
 };
 
-use crate::{api, booking, calendars, conductor, experiments, invoices, places, pricing, stripe};
+use crate::{api, booking, calendars, conductor, experiments, invoices, jobs, places, pricing, stripe};
 
 /// 500 events of about 8 KiB each: a batch is refused well before it strains anything.
 pub const MAX_BODY: usize = 4 * 1024 * 1024;
@@ -98,6 +98,8 @@ pub struct Sites {
 	pub hooks: PushSources,
 	/// The front end's bundle (`PANEL_MFE_DIR`); `None`: `/mfe/*` is a 404.
 	pub mfe: Option<PathBuf>,
+	/// Where the jobs' photos are kept (`PANEL_PHOTOS`).
+	pub photos: Arc<crate::photos::Photos>,
 }
 
 /// The `/api/v1` document: every operation of [`api_routes`], each with the permission that
@@ -124,7 +126,7 @@ pub fn router(sites: Sites, limits: Limits) -> Router {
 		.fold(Router::new(), |routes, r| routes.merge(Router::new().route(r.path, r.handler())))
 		// The whole document, to a signed-in user or the conductor's own pull; built at boot.
 		.route("/openapi.json", serve(&document(), Gate::USER.or_conductor()));
-	let v1 = bounded(v1.with_state(app), limits.api_concurrent, limits.api_timeout);
+	let v1 = bounded(v1.with_state(app).layer(Extension(sites.photos)), limits.api_concurrent, limits.api_timeout);
 	let internal_reads = conductor::InternalReads::new();
 	let reads = bounded(
 		conductor::reads(sites.panel.clone(), sites.locale, internal_reads.clone(), verifier.clone()),
@@ -190,6 +192,7 @@ pub(crate) fn api_routes() -> Vec<ApiRoute> {
 		pricing::routes(),
 		experiments::routes(),
 		invoices::routes(),
+		jobs::routes(),
 	]
 	.into_iter()
 	.flatten()

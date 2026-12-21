@@ -20,7 +20,7 @@ use super::{from_db, places::By, to_db};
 
 type CalendarRow = (i64, String, String, String, Json<Settings>, i64, String, Option<i64>);
 
-type MemberRow = (i64, Json<Value>, Json<Vec<TimeOff>>, bool, Json<Coverage>, u32, i64);
+type MemberRow = (i64, Json<Value>, Json<Vec<TimeOff>>, bool, Json<Coverage>, u32, Option<u32>, i64);
 
 type WorkerRow = (i64, String, String, Option<String>, bool, i64);
 
@@ -49,6 +49,8 @@ pub struct StoredMember {
 	pub coverage: Coverage,
 	/// The operator's priority, 10 000 being 1×.
 	pub priority_bp: u32,
+	/// Our share of what they collect, in basis points; `None`: not agreed yet.
+	pub commission_bp: Option<u32>,
 	pub updated_at: Timestamp,
 }
 
@@ -202,19 +204,21 @@ pub async fn set_places(conn: &mut SqliteConnection, id: i64, brand: &BrandId, p
 
 /// A calendar's workers, by worker id.
 pub async fn members(conn: &mut SqliteConnection, calendar: i64) -> eyre::Result<Vec<StoredMember>> {
-	let rows: Vec<MemberRow> = sqlx::query_as("SELECT worker_id, hours, time_off, active, coverage, priority_bp, updated_at FROM calendar_workers WHERE calendar_id = $1 ORDER BY worker_id")
-		.bind(calendar)
-		.fetch_all(&mut *conn)
-		.await
-		.wrap_err("reading a calendar's workers")?;
+	let rows: Vec<MemberRow> =
+		sqlx::query_as("SELECT worker_id, hours, time_off, active, coverage, priority_bp, commission_bp, updated_at FROM calendar_workers WHERE calendar_id = $1 ORDER BY worker_id")
+			.bind(calendar)
+			.fetch_all(&mut *conn)
+			.await
+			.wrap_err("reading a calendar's workers")?;
 	rows.into_iter().map(member).collect()
 }
 
 pub async fn set_member(conn: &mut SqliteConnection, calendar: i64, m: &StoredMember) -> eyre::Result<()> {
 	sqlx::query(
-		"INSERT INTO calendar_workers (calendar_id, worker_id, hours, time_off, active, coverage, priority_bp, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) \
+		"INSERT INTO calendar_workers (calendar_id, worker_id, hours, time_off, active, coverage, priority_bp, commission_bp, updated_at) \
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) \
 		 ON CONFLICT (calendar_id, worker_id) DO UPDATE SET hours = EXCLUDED.hours, time_off = EXCLUDED.time_off, active = EXCLUDED.active, \
-		 coverage = EXCLUDED.coverage, priority_bp = EXCLUDED.priority_bp, updated_at = EXCLUDED.updated_at",
+		 coverage = EXCLUDED.coverage, priority_bp = EXCLUDED.priority_bp, commission_bp = EXCLUDED.commission_bp, updated_at = EXCLUDED.updated_at",
 	)
 	.bind(calendar)
 	.bind(m.worker)
@@ -223,6 +227,7 @@ pub async fn set_member(conn: &mut SqliteConnection, calendar: i64, m: &StoredMe
 	.bind(m.active)
 	.bind(Json(&m.coverage))
 	.bind(m.priority_bp)
+	.bind(m.commission_bp)
 	.bind(to_db(m.updated_at))
 	.execute(&mut *conn)
 	.await
@@ -499,7 +504,7 @@ async fn with_places(conn: &mut SqliteConnection, rows: Vec<CalendarRow>) -> eyr
 	Ok(out)
 }
 
-fn member((worker, Json(hours), Json(time_off), active, Json(coverage), priority_bp, updated_at): MemberRow) -> eyre::Result<StoredMember> {
+fn member((worker, Json(hours), Json(time_off), active, Json(coverage), priority_bp, commission_bp, updated_at): MemberRow) -> eyre::Result<StoredMember> {
 	Ok(StoredMember {
 		worker,
 		hours: check_hours(&hours).map_err(|p| eyre::eyre!("stored hours of worker {worker} refused: {p:?}"))?,
@@ -507,6 +512,7 @@ fn member((worker, Json(hours), Json(time_off), active, Json(coverage), priority
 		active,
 		coverage,
 		priority_bp,
+		commission_bp,
 		updated_at: from_db(updated_at)?,
 	})
 }

@@ -25,7 +25,7 @@ use panel::{
 };
 use panel_core::{
 	Invalid,
-	booking::{BookingMatch, BookingState, BookingStatus, DayPart, Provider},
+	booking::{BookingMatch, BookingState, BookingStatus, DayPart, NoShowDecision, Provider, Step},
 	fact::{self, ContactChannel, LeadChannel, LeadFlow, LeadSuspect, LostReason, ManualChannel, MessageRef, Messenger},
 	funnel::{MIN_SAMPLE, Share, Totals},
 	ids::{JobId, LeadId, LocationId},
@@ -93,6 +93,25 @@ pub enum Code {
 	NoBooking,
 	NotBooked,
 	AlreadyAttached,
+	/// A done job shows its work, a no-show its door: that photo is not there yet.
+	PhotoRequired,
+	/// A no-show is told from the door: the worker is not on site.
+	NotArrived,
+	/// The worker is on site already.
+	Arrived,
+	/// The job has 12 photos.
+	PhotoLimit,
+	NotDone,
+	/// The worker's share in the calendar is not agreed: their payment cannot say our commission.
+	CommissionUnsaid,
+	NotNoShow,
+	AlreadyDecided,
+	/// The no-show has no deposit to refund.
+	NoDeposit,
+	/// The slot is not held, or its hold lapsed.
+	NotHeld,
+	/// Purged after its retention.
+	Gone,
 	/// No banking ScopeLedger is configured.
 	InvoicesUnavailable,
 	/// Banking has not granted the panel its scope.
@@ -129,7 +148,7 @@ pub enum Currency {
 	Aud,
 }
 
-fn amount(what: &str, v: i64) -> ApiResult<i64> {
+pub(crate) fn amount(what: &str, v: i64) -> ApiResult<i64> {
 	if v.unsigned_abs() > MAX_MINOR.unsigned_abs() {
 		return Err(Refusal::new(Code::BadRequest, format!("{what} is more than {MAX_MINOR} minor units")));
 	}
@@ -178,6 +197,16 @@ impl ErrorCode for Code {
 			| Self::NoBooking
 			| Self::NotBooked
 			| Self::AlreadyAttached
+			| Self::PhotoRequired
+			| Self::NotArrived
+			| Self::Arrived
+			| Self::PhotoLimit
+			| Self::NotDone
+			| Self::CommissionUnsaid
+			| Self::NotNoShow
+			| Self::AlreadyDecided
+			| Self::NoDeposit
+			| Self::NotHeld
 			| Self::InvoiceNotOpen
 			| Self::InvoiceProcessing
 			| Self::ScopeFrozen
@@ -186,6 +215,7 @@ impl ErrorCode for Code {
 			| Self::ConsentExpired
 			| Self::GoogleRefused => StatusCode::CONFLICT,
 			Self::InvoicesUnavailable | Self::NotGranted | Self::LedgerUnavailable | Self::GoogleUnavailable | Self::PaymentsUnavailable => StatusCode::SERVICE_UNAVAILABLE,
+			Self::Gone => StatusCode::GONE,
 			Self::Internal => StatusCode::INTERNAL_SERVER_ERROR,
 		}
 	}
@@ -219,6 +249,16 @@ impl Refuses<ActionError> for Code {
 					Conflict::NoCalendar => Self::NoCalendar,
 					Conflict::WorkerUnavailable => Self::WorkerUnavailable,
 					Conflict::WorkerBusy => Self::WorkerBusy,
+					Conflict::PhotoRequired => Self::PhotoRequired,
+					Conflict::NotArrived => Self::NotArrived,
+					Conflict::Arrived => Self::Arrived,
+					Conflict::PhotoLimit => Self::PhotoLimit,
+					Conflict::NotDone => Self::NotDone,
+					Conflict::CommissionUnsaid => Self::CommissionUnsaid,
+					Conflict::NotNoShow => Self::NotNoShow,
+					Conflict::AlreadyDecided => Self::AlreadyDecided,
+					Conflict::NoDeposit => Self::NoDeposit,
+					Conflict::NotHeld => Self::NotHeld,
 				},
 				c.to_string(),
 			),
@@ -491,6 +531,28 @@ pub(crate) struct LeadBookingDto {
 	worker_id: Option<i64>,
 	/// While `held`: when the slot is let go unless its deposit is paid.
 	hold_until: Option<Timestamp>,
+	/// While `booked`: the worker on the way, or on site, since `at`.
+	progress: Option<ProgressDto>,
+	/// While `no_show`: what the operator decided of it; null while undecided.
+	no_show_decision: Option<NoShowDecision>,
+	/// The deposit paid and not refunded.
+	deposit: Option<DepositDto>,
+}
+
+#[derive(JsonSchema, Serialize)]
+#[schemars(rename = "JobProgressState")]
+pub(crate) struct ProgressDto {
+	step: Step,
+	at: Timestamp,
+	/// On the way: when they said they would be there.
+	eta_at: Option<Timestamp>,
+}
+
+#[derive(JsonSchema, Serialize)]
+#[schemars(rename = "Deposit")]
+pub(crate) struct DepositDto {
+	amount_cents: i64,
+	currency: String,
 }
 
 impl From<BookingState> for LeadBookingDto {
@@ -506,6 +568,16 @@ impl From<BookingState> for LeadBookingDto {
 			preferred_part: b.preferred_part,
 			worker_id: b.worker,
 			hold_until: b.hold_until,
+			progress: b.progress.map(|p| ProgressDto {
+				step: p.step,
+				at: p.at,
+				eta_at: p.eta_at,
+			}),
+			no_show_decision: b.no_show_decision,
+			deposit: b.deposit.map(|d| DepositDto {
+				amount_cents: d.amount.minor,
+				currency: d.amount.currency.as_str().to_owned(),
+			}),
 		}
 	}
 }
@@ -924,6 +996,8 @@ struct PaymentBody {
 	/// Minor units, |amount| ≤ 10^10.
 	commission: i64,
 	currency: Currency,
+	/// How it was paid; absent: not said.
+	method: Option<fact::PaymentMethod>,
 }
 
 /// Records a payment for a lead's job, entered by hand (`payment.received`).
@@ -938,6 +1012,7 @@ async fn record_payment(
 		billed: amount("billed", b.billed)?,
 		commission: amount("commission", b.commission)?,
 		currency: <&str>::from(b.currency).to_owned(),
+		method: b.method,
 	};
 	let done = panel.record_payment_once(caller.by, &brand, &lead, p, Timestamp::now(), key.as_deref()).await?;
 	Ok(recorded(done, |e| Journaled { event_id: e.raw() }))

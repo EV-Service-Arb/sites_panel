@@ -59,6 +59,7 @@ async fn the_runtime_does_its_work_on_a_fresh_database() {
 			billed: 100,
 			commission: 10,
 			currency: "EUR".into(),
+			method: None,
 		};
 		panel.record_payment(by, &brand, &lead, payment, now).await.unwrap();
 		let slices = panel.funnel_slices(today, today, None, None, FunnelBy::Location).await.unwrap();

@@ -1,0 +1,10 @@
+DROP TABLE job_photos;
+ALTER TABLE calendar_workers DROP COLUMN commission_bp;
+ALTER TABLE payments DROP COLUMN method;
+ALTER TABLE leads DROP COLUMN booking_deposit_currency;
+ALTER TABLE leads DROP COLUMN booking_deposit_cents;
+ALTER TABLE leads DROP COLUMN booking_deposit_ref;
+ALTER TABLE leads DROP COLUMN booking_no_show_decision;
+ALTER TABLE leads DROP COLUMN booking_eta_at;
+ALTER TABLE leads DROP COLUMN booking_progress_at;
+ALTER TABLE leads DROP COLUMN booking_progress;

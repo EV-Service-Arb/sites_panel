@@ -28,7 +28,7 @@ use hmac::{KeyInit, Mac};
 use jiff::{SignedDuration, Timestamp};
 use panel::{
 	Panel,
-	deposit::{Held, Page, Payment, Settled},
+	deposit::{Held, Page, Payment, Refunder, Settled},
 };
 use panel_core::{booking::BookingStatus, ids::LeadId};
 use sa_wire::ids::BrandId;
@@ -141,20 +141,6 @@ impl Stripe {
 		Ok(session["url"].as_str().ok_or_else(|| eyre::eyre!("Stripe's Checkout Session has no url: {session}"))?.to_owned())
 	}
 
-	/// Gives a payment back whole, under `key`: a refund asked again is the same refund.
-	async fn refund(&self, payment_intent: &str, key: Uuid) -> eyre::Result<()> {
-		let form = url::form_urlencoded::Serializer::new(String::new()).append_pair("payment_intent", payment_intent).finish();
-		match self.post("/v1/refunds", key, form).await {
-			Ok(refund) => {
-				tracing::info!(payment_intent, refund = refund["id"].as_str(), status = refund["status"].as_str(), "deposit refunded");
-				Ok(())
-			}
-			// Refunded already, past the 24 hours Stripe keeps a key.
-			Err(e) if e.downcast_ref::<Refused>().is_some_and(|r| r.code == "charge_already_refunded") => Ok(()),
-			Err(e) => Err(e),
-		}
-	}
-
 	/// Whether `Stripe-Signature` signs `body` under the endpoint's secret, recently enough.
 	fn signed(&self, header: Option<&str>, body: &[u8], now: Timestamp) -> bool {
 		let Some(header) = header else { return false };
@@ -178,6 +164,22 @@ impl Stripe {
 			mac.update(body);
 			mac.verify_slice(&sig).is_ok()
 		})
+	}
+}
+
+impl Refunder for Stripe {
+	/// Gives a payment back whole, under `key`: a refund asked again is the same refund.
+	async fn refund(&self, payment_intent: &str, key: Uuid) -> eyre::Result<()> {
+		let form = url::form_urlencoded::Serializer::new(String::new()).append_pair("payment_intent", payment_intent).finish();
+		match self.post("/v1/refunds", key, form).await {
+			Ok(refund) => {
+				tracing::info!(payment_intent, refund = refund["id"].as_str(), status = refund["status"].as_str(), "deposit refunded");
+				Ok(())
+			}
+			// Refunded already, past the 24 hours Stripe keeps a key.
+			Err(e) if e.downcast_ref::<Refused>().is_some_and(|r| r.code == "charge_already_refunded") => Ok(()),
+			Err(e) => Err(e),
+		}
 	}
 }
 

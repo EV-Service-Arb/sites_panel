@@ -8,7 +8,7 @@ use jiff::Timestamp;
 use panel_contracts::{SCHEMA, v1};
 use panel_core::{
 	Invalid,
-	booking::{self, BookingMatch, Closed},
+	booking::{self, BookingMatch, Closed, NoShowDecision, PhotoRole},
 	event::{Envelope, Source, Subject, TypeKey, may_write},
 	experiment::{Declaration, Patch, check_declared, label},
 	fact::{AnalyticsId, CallOutcome, ContactChannel, Fact, LeadChannel, LeadOffer, LeadSuspect, MessageRef, Messenger, bounded, day, instant},
@@ -51,6 +51,11 @@ pub const REGISTERED: &[(&str, u32, &str)] = &[
 	("booking.status_changed", 1, "sa.v1.BookingStatusChangedV1"),
 	("booking.cleared", 1, "sa.v1.BookingClearedV1"),
 	("booking.attached", 1, "sa.v1.BookingAttachedV1"),
+	("booking.progressed", 1, "sa.v1.BookingProgressedV1"),
+	("booking.called", 1, "sa.v1.BookingCalledV1"),
+	("booking.photo_added", 1, "sa.v1.BookingPhotoAddedV1"),
+	("booking.no_show_decided", 1, "sa.v1.BookingNoShowDecidedV1"),
+	("booking.hold_extended", 1, "sa.v1.BookingHoldExtendedV1"),
 	("experiments.declared", 1, "sa.v1.ExperimentsDeclaredV1"),
 	("experiment.configured", 1, "sa.v1.ExperimentConfiguredV1"),
 ];
@@ -221,7 +226,7 @@ pub fn check(key: &TypeKey, kind: SourceKind, properties: &Value, subject: &Subj
 		("job.won", 1) => props::<v1::JobWonV1>(key, properties).map(|_| Fact::JobWon),
 		("lead.lost", 1) => props::<v1::LeadLostV1>(key, properties).and_then(|p| Fact::lost(&p.reason, p.note)),
 		("job.completed", 1) => props::<v1::JobCompletedV1>(key, properties).map(|_| Fact::JobCompleted),
-		("payment.received", 1) => props::<v1::PaymentReceivedV1>(key, properties).and_then(|p| Fact::payment(p.billed, p.commission, &p.currency)),
+		("payment.received", 1) => props::<v1::PaymentReceivedV1>(key, properties).and_then(|p| Fact::payment(p.billed, p.commission, &p.currency, p.method.as_deref())),
 		("call.attempted", 1) => props::<v1::CallAttemptedV1>(key, properties).map(|_| Fact::CallAttempted),
 		("call.logged", 1) => props::<v1::CallLoggedV1>(key, properties).and_then(|p| {
 			Ok(Fact::CallLogged {
@@ -328,6 +333,24 @@ pub fn check(key: &TypeKey, kind: SourceKind, properties: &Value, subject: &Subj
 		("booking.attached", 1) => props::<v1::BookingAttachedV1>(key, properties).and_then(|p| {
 			let (provider, external_ref, _) = Fact::external(&p.provider, &p.external_ref, None)?;
 			Ok(Fact::BookingAttached { provider, external_ref })
+		}),
+		("booking.progressed", 1) => props::<v1::BookingProgressedV1>(key, properties).and_then(|p| Fact::progressed(&p.step, p.eta_at.as_deref())),
+		("booking.called", 1) => props::<v1::BookingCalledV1>(key, properties).map(|_| Fact::BookingCalled),
+		("booking.photo_added", 1) => props::<v1::BookingPhotoAddedV1>(key, properties).and_then(|p| {
+			Ok(Fact::BookingPhotoAdded {
+				photo_id: uuid::Uuid::try_parse(&p.photo_id).map_err(|_| Invalid::new("properties.photo_id is not a UUID"))?,
+				role: PhotoRole::parse(&p.role).map_err(|e| Invalid::new(format!("properties.{e}")))?,
+			})
+		}),
+		("booking.no_show_decided", 1) => props::<v1::BookingNoShowDecidedV1>(key, properties).and_then(|p| {
+			Ok(Fact::BookingNoShowDecided(
+				NoShowDecision::parse(&p.decision).map_err(|e| Invalid::new(format!("properties.{e}")))?,
+			))
+		}),
+		("booking.hold_extended", 1) => props::<v1::BookingHoldExtendedV1>(key, properties).and_then(|p| {
+			Ok(Fact::BookingHoldExtended {
+				hold_until: instant("properties.hold_until", &p.hold_until)?,
+			})
 		}),
 		_ => return Checked::Unregistered,
 	};
@@ -720,7 +743,7 @@ mod tests {
 				&json!({"billed": "12000", "commission": 1800, "currency": "EUR"}),
 				&subject
 			),
-			Checked::Registered(Fact::payment(12_000, 1_800, "EUR").unwrap())
+			Checked::Registered(Fact::payment(12_000, 1_800, "EUR", None).unwrap())
 		);
 		let payment = json!({"billed": 100, "commission": 10, "currency": "EUR"});
 		assert_eq!(

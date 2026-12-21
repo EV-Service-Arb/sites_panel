@@ -255,7 +255,8 @@ GET    /leads/{brand}/{lead}
 POST   /leads/{brand}/{lead}/{stage,messaged,no_answer,payments,booking}
 POST   /leads/{brand}/{lead}/calls/attempt
 POST   /leads/{brand}/{lead}/calls/{attempt}/outcome
-POST   /leads/{brand}/{lead}/booking/{status,assign}
+POST   /leads/{brand}/{lead}/booking/{status,assign,hold,no_show}
+GET    /leads/{brand}/{lead}/photos/{photo}
 GET    /bookings/unmatched
 POST   /bookings/{id}/attach
 POST   /bookings/google_calendar/{brand}/consent
@@ -281,13 +282,15 @@ GET    /calendars/{id}/routing
 GET    /calendars/{id}/routing/preview
 GET    /calendars/{id}/routing/workers/{worker}
 PUT    /calendars/{id}/workers/{worker}
+PUT    /calendars/{id}/workers/{worker}/commission
 GET    /coverage
 GET    /workers
 POST   /workers
 GET    /workers/{id}
 PUT    /workers/{id}
 GET    /jobs
-POST   /jobs/{brand}/{lead}/status
+POST   /jobs/{brand}/{lead}/{status,progress,called,photos,payment}
+GET    /jobs/{brand}/{lead}/photos/{photo}
 GET    /pricing
 GET    /pricing/{brand}
 PUT    /pricing/{brand}
@@ -466,7 +469,10 @@ fan-out (2 s)    new leads (their counted creation ≤ 1 h old, still `created`;
                  claim climbs the steps, a late pass tells the latest alone, its event derived of
                  the creation and the step), leads told new that no longer wait (`lead_taken`,
                  ≤ 24 h, settling the creation's and each step's event), a slot given to a signed-in
-                 worker, moved or canceled (`job`, ≤ 6 h, `person` their sub), payments (≤ 24 h), bookings made, moved or
+                 worker, moved or canceled (`job`, ≤ 6 h, `person` their sub), a booked job's worker
+                 late (`job_late`, `BookingState::late`, started ≤ 12 h ago; event derived of
+                 the lead and when they were due, so a new ETA may tell again), a no-show
+                 (`no_show`, ≤ 6 h, its deposit to decide), payments (≤ 24 h), bookings made, moved or
                  canceled (≤ 6 h; "… без заявки" for one without a lead), invoices paid
                  (`paid_at`) or cancelled / expired (`settled_at`, ≤ 24 h; `invoice_paid`,
                  `invoice_lost`; event = the invoice's id), a brand's calendar lost
@@ -785,6 +791,11 @@ booking.status_changed@1 panel   {status: done|no_show|canceled} → only from b
                                   that closes it completes the lead
 booking.cleared@1        panel   {}                              → none
 booking.attached@1       panel   {provider, external_ref}, subject.lead_id the lead
+booking.progressed@1     panel   {step: on_the_way|on_site, eta_at (on_the_way only, and always)}
+booking.called@1         panel   {}: its worker phoned the customer
+booking.photo_added@1    panel   {photo_id, role: before|work|door}; the photo apart (Jobs)
+booking.no_show_decided@1 panel  {decision: close|refund}; a rebook is an assign
+booking.hold_extended@1  panel   {hold_until}
 ```
 
 `source.kind = booking` is one kind for every adapter (the provider in the properties); no key
@@ -981,6 +992,44 @@ shares as recorded and as they would have been (re-ranked from each pick's journ
 when it matures, and their ev and score at each pick they were a candidate of. Demand by area is
 the leads' postal codes, journaled whatever their booking did.
 
+## Jobs
+
+A booked slot's course as its worker tells it from their phone (`sa:sites:jobs:own`, theirs
+only: another's is 404), and the operator's calls on it (`panel::job`). Every step is an event of
+kind `panel`, dated after the lead's last, folded into `BookingState` like the rest:
+
+```text
+booked ─ on the way {eta_minutes} ─▶ progress on_the_way, eta_at        late: past max(start, eta) by
+       ─ on site ──────────────────▶ progress on_site                    JOB_LATE_AFTER (10 min), not on site
+       ─ photo {before|work|door} ─▶ booking.photo_added
+       ─ done (a work photo) ──────▶ done ─ paid {amount, cash|card} ─▶ payment.received{method},
+       │                                     commission = amount × the member's commission_bp
+       └ no show (on site, a door photo) ─▶ no_show ─ operator: close (deposit kept)
+                                                    ─ operator: refund ─▶ Stripe, then decided + refunded
+                                                    ─ operator: assign ─▶ booked again (a rebook)
+held ─ operator: hold {until} (past the hold, before the start, ≤ 23 h ahead) ─▶ hold_until moved
+```
+
+- **Progress** belongs to the slot: a move to another worker or start (an assign, a set) clears
+  it, and only booked slots move forward (on the way, then on site; never back).
+- **Evidence.** A done job needs a `work` photo, a no-show a `door` one and its worker on site
+  (409 `photo_required`, `not_arrived`). A note goes in the closing event's PII.
+- **Photos** (`PhotoStore`): a JPEG ≤ 1 MiB, ≤ 12 a job, its APP1–APP15 and COM segments
+  (EXIF and its GPS, XMP, comments) dropped, sealed under `PANEL_DATA_KEY` with its id as
+  associated data, then put in the store by its id; `job_photos` keeps the key, size,
+  fingerprint, worker and time. Its row comes first (`journaled` 0), the object, then the
+  event, whose projection marks the row: an upload whose event never came is deleted after an
+  hour, a photo at 120 days (its row kept, `purged_at`; reads answer 410 `gone`). The worker
+  reads their job's, an operator holding `pii:see` any lead's.
+- **The worker's payment** is a hand entry like any, its `method` said; our commission is their
+  share in the calendar (`commission_bp`, set by `PUT …/workers/{worker}/commission`), and while
+  none is agreed their payment is refused (409 `commission_unsaid`): no default.
+- **A no-show's deposit** is the operator's call, once (`Idempotency-Key` required; 409
+  `already_decided`): close keeps it; refund asks Stripe under a key derived from the
+  decision's, then journals the decision and `booking.refunded` (kind booking) in one
+  transaction, so a decision journaled is a refund made, and a retry after a failed write asks
+  Stripe again for the same refund.
+
 ## Invariants
 
 - **The site ↔ panel contract has one source.** `panel_core` and `contracts/proto/sa/v1` are the
@@ -1013,7 +1062,9 @@ the leads' postal codes, journaled whatever their booking did.
   kind `panel` are the manual ones (§10a), and every projection row carries `manual`.
 - **A kind writes only its types** (`panel_core::event::may_write`): `lead.created` from `site`,
   `panel` or `bot`; `lead.contacted` and the calls from `panel` or `telephony`; quotes, wins,
-  losses, completed jobs and payments from `panel` alone (payments are entered by hand).
+  losses, completed jobs and payments from `panel` alone (payments are entered by hand), and so a
+  job's course (`booking.progressed`, `.called`, `.photo_added`, `.no_show_decided`,
+  `.hold_extended`: a worker's word is typed by hand through the panel too).
   Unknown types are open to every kind. Checked on the grant at ingest and again by the
   registry, so the rebuild drops anything that slipped in.
 - **A lead is created once.** Of several `lead.created`, the first journaled counts (by
@@ -1036,8 +1087,9 @@ the leads' postal codes, journaled whatever their booking did.
   are when each stage was first reached.
 - **PII never sits in the clear.** `pii` is sealed per event (XChaCha20-Poly1305, the event id
   as associated data) under `PANEL_DATA_KEY`, whose fingerprint is stored beside every blob.
-  The free text a customer typed goes in `pii`, not `properties`. The notes rendered from it are
-  sealed the same way.
+  The free text a customer typed goes in `pii`, not `properties`, and so does a worker's note on
+  a job. The notes rendered from it are sealed the same way, and a job's photo (its id as
+  associated data) before it leaves the process for its store.
 - **Reporting has no PII.** The `reporting_*` views over the projections and a daily ingest
   count select no `properties` or `pii_sealed`: what anything reading a copy of the database (a
   dashboard on the replica, an export) should be pointed at instead of the tables. SQLite has
@@ -1051,14 +1103,16 @@ the leads' postal codes, journaled whatever their booking did.
   lacks before anything else (`sites_panel migrate` does only that). A migration newer than
   the build is let be: that is a rollback onto a schema moved on. Timestamps are INTEGER
   microseconds since the epoch, days `YYYY-MM-DD` text, UUIDs 16-byte blobs, JSON text that
-  must parse.
+  must parse. The jobs' photos are not in it: they are objects in `PANEL_PHOTOS`' store, the
+  file keeping where each is.
 - **Secrets come from the environment, or through the API and sealed at once.** The process's
   own (`PANEL_DATA_KEY`, `SENTRY_DSN`, `GOOGLE_OAUTH_CLIENT_SECRET`, `STRIPE_SECRET_KEY`,
-  `STRIPE_WEBHOOK_SECRET`) through `ev_lib::settings`;
+  `STRIPE_WEBHOOK_SECRET`, `PANEL_PHOTOS_S3_SECRET_ACCESS_KEY`) through `ev_lib::settings`;
   a brand's Google Calendar refresh token through its owner's consent, sealed
   (XChaCha20-Poly1305 under `PANEL_DATA_KEY`, the brand as associated data, the key's
-  fingerprint beside it) before it is stored, and opened only by the pull. With `APP_ENV=production`, `PANEL_DB_PATH`, `PANEL_DATA_KEY` and
-  `PANEL_ASSERTION_KEYS` are required at boot (`sites_panel --print-required-vars` lists them).
+  fingerprint beside it) before it is stored, and opened only by the pull. With `APP_ENV=production`, `PANEL_DB_PATH`, `PANEL_DATA_KEY`,
+  `PANEL_ASSERTION_KEYS` and the photos' `PANEL_PHOTOS` with five `PANEL_PHOTOS_S3_*` are
+  required at boot (`sites_panel --print-required-vars` lists them).
 
 ## Deploy requirements
 
@@ -1087,6 +1141,13 @@ the leads' postal codes, journaled whatever their booking did.
   conductor. Without them a calendar asking a deposit is refused (503 `payments_unavailable`),
   and `serve` does not start while one does. The Stripe account's webhook endpoint:
   `<PANEL_PUBLIC_PAY_BASE>/api/hooks/booking/stripe`, event `checkout.session.completed`.
+- **The jobs' photos in a bucket.** `PANEL_PHOTOS=s3` (the image's, with
+  `PANEL_PHOTOS_S3_REGION=auto`): `PANEL_PHOTOS_S3_ENDPOINT` (`https://<account>.r2.cloudflarestorage.com`),
+  `PANEL_PHOTOS_S3_BUCKET`, and an R2 token reading, writing and deleting its objects
+  (`PANEL_PHOTOS_S3_ACCESS_KEY_ID`, `PANEL_PHOTOS_S3_SECRET_ACCESS_KEY`, the Secret's). Egress on
+  443, which `hosts` opens already. No bucket lifecycle rule is needed: the purge pass deletes each
+  object at 120 days. Locally `PANEL_PHOTOS=local` with `PANEL_PHOTOS_DIR`; `serve` does not
+  start with neither named.
 - **banking's ScopeLedger within reach.** With `SCOPE_LEDGER_ADDR` (`https://…:50054`) and the
   three `SCOPE_LEDGER_TLS_*_PEM_FILE` files mounted at `/etc/settings`, the pods need egress
   to that address. Banking must map the client certificate to its client and grant it

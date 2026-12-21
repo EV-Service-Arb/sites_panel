@@ -190,6 +190,9 @@ message PaymentReceivedV1 {
   int64 commission = 2;
   // ISO 4217, e.g. "EUR".
   string currency = 3;
+  // How it was paid: cash | card (on site) | stripe (a link). Absent: entered before payments
+  // said how.
+  optional string method = 4;
 }
 
 // call.attempted@1 — an outgoing call started from the panel; subject.lead_id required.
@@ -450,4 +453,33 @@ message BookingClearedV1 {}
 message BookingAttachedV1 {
   string provider = 1;
   string external_ref = 2;
+}
+
+// booking.progressed@1 — the worker on a booked job: on_the_way (eta_at: when they will be
+// there, RFC 3339) or on_site. source.kind panel; subject.lead_id required.
+message BookingProgressedV1 {
+  string step = 1;
+  optional string eta_at = 2;
+}
+
+// booking.called@1 — the worker phoned the customer from the app. source.kind panel.
+message BookingCalledV1 {}
+
+// booking.photo_added@1 — a photo of the job (before | work | door), its bytes stored apart
+// under photo_id (a UUID). source.kind panel.
+message BookingPhotoAddedV1 {
+  string photo_id = 1;
+  string role = 2;
+}
+
+// booking.no_show_decided@1 — an operator's call on a no-show: close (a deposit paid stays) or
+// refund (the deposit is given back: booking.refunded follows). source.kind panel.
+message BookingNoShowDecidedV1 {
+  string decision = 1;
+}
+
+// booking.hold_extended@1 — an operator moved a held slot's hold: RFC 3339, before the slot.
+// source.kind panel.
+message BookingHoldExtendedV1 {
+  string hold_until = 1;
 }

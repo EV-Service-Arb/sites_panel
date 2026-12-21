@@ -1,6 +1,8 @@
 //! For tests only (feature `testing`): the real router, called as the conductor calls it —
 //! every request carries the assertion it would sign for it.
 
+use std::sync::Arc;
+
 use axum::{
 	Router,
 	body::{Body, to_bytes},
@@ -27,6 +29,9 @@ pub fn app_with(panel: Panel, conductor: &Conductor, limits: Limits, hooks: Push
 		locale: Locale::Ru,
 		hooks,
 		mfe: None,
+		photos: Arc::new(crate::photos::Photos::Local(
+			panel::job::LocalPhotos::try_new(&std::env::temp_dir().join(format!("sites_panel_photos_{}", Uuid::now_v7().simple()))).expect("the temp directory is writable"),
+		)),
 	};
 	http::router(sites, limits)
 }

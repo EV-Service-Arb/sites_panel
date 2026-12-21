@@ -6,8 +6,8 @@ use std::collections::BTreeMap;
 use eyre::WrapErr;
 use jiff::{Timestamp, civil::Date};
 use panel_core::{
-	booking::{BookingMatch, BookingState, BookingStatus, DayPart, Provider},
-	fact::{LeadChannel, LeadFlow, LeadSuspect, LostReason, MessageRef, Messenger},
+	booking::{BookingMatch, BookingState, BookingStatus, DayPart, Deposit, NoShowDecision, Progress, Provider, Step},
+	fact::{Currency, LeadChannel, LeadFlow, LeadSuspect, LostReason, MessageRef, Messenger, Money},
 	funnel::Totals,
 	ids::LeadId,
 	lead::Stage,
@@ -108,6 +108,8 @@ macro_rules! lead_select {
 		 l.booking_status, l.booking_provider, l.booking_start_at, l.booking_end_at, l.booking_external_ref, l.booking_match, \
 		 l.booking_preferred_date, l.booking_preferred_part, l.message_ref, l.messaged_at, l.messaged_channel, \
 		 l.booking_worker, l.booking_hold_until, l.postal_code, \
+		 l.booking_progress, l.booking_progress_at, l.booking_eta_at, l.booking_no_show_decision, \
+		 l.booking_deposit_ref, l.booking_deposit_cents, l.booking_deposit_currency, \
 		 COALESCE(l.created_at, l.last_event_at) AS sort_at, \
 		 c.id AS creation_id, c.pii_sealed, c.data_key_fp \
 		 FROM leads l \
@@ -585,6 +587,13 @@ struct Row {
 	booking_preferred_part: Option<String>,
 	booking_worker: Option<i64>,
 	booking_hold_until: Option<i64>,
+	booking_progress: Option<String>,
+	booking_progress_at: Option<i64>,
+	booking_eta_at: Option<i64>,
+	booking_no_show_decision: Option<String>,
+	booking_deposit_ref: Option<String>,
+	booking_deposit_cents: Option<i64>,
+	booking_deposit_currency: Option<String>,
 	message_ref: Option<String>,
 	messaged_at: Option<i64>,
 	messaged_channel: Option<String>,
@@ -614,6 +623,27 @@ impl TryFrom<Row> for LeadRow {
 			preferred_part: r.booking_preferred_part.as_deref().map(DayPart::parse).transpose().wrap_err_with(at)?,
 			worker: r.booking_worker,
 			hold_until: t(r.booking_hold_until)?,
+			progress: match (r.booking_progress.as_deref(), r.booking_progress_at) {
+				(Some(step), Some(when)) => Some(Progress {
+					step: Step::parse(step).wrap_err_with(at)?,
+					at: from_db(when)?,
+					eta_at: t(r.booking_eta_at)?,
+				}),
+				(None, None) => None,
+				_ => eyre::bail!("stored progress of lead {lead}: a step and its time go together"),
+			},
+			no_show_decision: r.booking_no_show_decision.as_deref().map(NoShowDecision::parse).transpose().wrap_err_with(at)?,
+			deposit: match (r.booking_deposit_ref, r.booking_deposit_cents, r.booking_deposit_currency) {
+				(Some(external_ref), Some(minor), Some(currency)) => Some(Deposit {
+					external_ref,
+					amount: Money {
+						minor,
+						currency: Currency::parse("a stored deposit's currency", &currency)?,
+					},
+				}),
+				(None, None, None) => None,
+				_ => eyre::bail!("stored deposit of lead {lead}: its ref, amount and currency go together"),
+			},
 		};
 		let messaged = match (r.messaged_at, r.messaged_channel.as_deref()) {
 			(Some(at), Some(channel)) => Some((

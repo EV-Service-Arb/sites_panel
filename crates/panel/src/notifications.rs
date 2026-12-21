@@ -10,6 +10,7 @@
 use eyre::WrapErr;
 use jiff::{SignedDuration, Timestamp, tz::TimeZone};
 use panel_core::{
+	booking::JOB_LATE_AFTER,
 	funnel::CONTACT_SLA,
 	ids::LeadId,
 	invoice::InvoiceState,
@@ -48,6 +49,9 @@ const PAYMENT_WINDOW: SignedDuration = SignedDuration::from_hours(24);
 
 /// A booking made, moved or canceled is told of while its event is younger than this.
 const BOOKING_WINDOW: SignedDuration = SignedDuration::from_hours(6);
+
+/// A job is watched for lateness while its start is younger than this: an ETA is at most 10 h ahead.
+const LATE_WINDOW: SignedDuration = SignedDuration::from_hours(12);
 
 /// An invoice paid, cancelled or expired is told of while that is younger than this.
 const INVOICE_WINDOW: SignedDuration = SignedDuration::from_hours(24);
@@ -221,7 +225,9 @@ impl Panel {
 				commission: p.commission,
 				currency: p.currency,
 			};
-			appended += self.append(&mut conn, Claim::Once(p.event_id), lead, None, |_| Ok(note.clone()), None, &[], None, now, locale).await?;
+			appended += self
+				.append(&mut conn, Claim::Once(p.event_id), lead, None, |_| Ok(note.clone()), None, &[], None, now, locale)
+				.await?;
 		}
 		for t in store::bookings::to_tell(&mut conn, now - BOOKING_WINDOW, BATCH).await? {
 			let change = match (t.kind.as_str(), t.moved) {
@@ -265,16 +271,7 @@ impl Panel {
 			let row = store::reads::lead(&mut conn, &brand, &lead)
 				.await?
 				.ok_or_else(|| eyre::eyre!("a job of lead {brand}/{lead}, which is not there"))?;
-			let candidate = LeadCandidate {
-				event_id: row.creation.as_ref().map_or(j.event_id, |c| c.event_id),
-				pii: row.creation.and_then(|c| c.pii),
-				brand_id: row.brand_id,
-				lead_id: row.lead_id,
-				location_id: row.location_id,
-				created_at: row.created_at,
-				entered_by: None,
-				suspect: None,
-			};
+			let candidate = Self::candidate(row, j.event_id);
 			let change = match (j.canceled, j.moved) {
 				(true, _) => BookingChange::Canceled,
 				(false, true) => BookingChange::Moved,
@@ -291,22 +288,59 @@ impl Panel {
 			let lead = Some((candidate.brand_id.as_str(), Some(candidate.lead_id.as_str())));
 			appended += self.append(&mut conn, Claim::Once(j.event_id), lead, None, note, None, &[], Some(j.worker), now, locale).await?;
 		}
+		for (brand, lead, worker) in store::bookings::booked_between(&mut conn, now - LATE_WINDOW, now - JOB_LATE_AFTER).await? {
+			let (brand, lead) = (BrandId::parse(&brand)?, LeadId::parse(&lead)?);
+			let row = store::reads::lead(&mut conn, &brand, &lead)
+				.await?
+				.ok_or_else(|| eyre::eyre!("a booked job of lead {brand}/{lead}, which is not there"))?;
+			if !row.booking.late(now) {
+				continue;
+			}
+			let due = row.booking.due().expect("a late job has a start");
+			let slot = place_time(row.booking.start_at.expect("a late job has a start"));
+			let eta = row.booking.progress.and_then(|p| p.eta_at).map(place_time);
+			let event = crate::derived_id(
+				b"sa-panel/job-late/v1/",
+				&[brand.as_str().as_bytes(), lead.as_str().as_bytes(), &due.as_microsecond().to_be_bytes()],
+			);
+			let candidate = Self::candidate(row, event);
+			let note = |pii: bool| {
+				Ok(Note::JobLate {
+					lead: self.lead_note(&candidate, pii)?,
+					slot: slot.clone(),
+					worker: worker.clone(),
+					eta: eta.clone(),
+				})
+			};
+			let lead = Some((candidate.brand_id.as_str(), Some(candidate.lead_id.as_str())));
+			appended += self.append(&mut conn, Claim::Once(event), lead, None, note, None, &[], None, now, locale).await?;
+		}
+		for (event, brand, lead, worker) in store::bookings::no_shows_to_tell(&mut conn, now - BOOKING_WINDOW, BATCH).await? {
+			let (brand, lead) = (BrandId::parse(&brand)?, LeadId::parse(&lead)?);
+			let row = store::reads::lead(&mut conn, &brand, &lead)
+				.await?
+				.ok_or_else(|| eyre::eyre!("a no-show of lead {brand}/{lead}, which is not there"))?;
+			let slot = row.booking.start_at.map(place_time);
+			let deposit = row.booking.deposit.as_ref().map(|d| (d.amount.minor, d.amount.currency.to_string()));
+			let candidate = Self::candidate(row, event);
+			let note = |pii: bool| {
+				Ok(Note::NoShow {
+					lead: self.lead_note(&candidate, pii)?,
+					slot: slot.clone(),
+					worker: worker.clone(),
+					deposit: deposit.clone(),
+				})
+			};
+			let lead = Some((candidate.brand_id.as_str(), Some(candidate.lead_id.as_str())));
+			appended += self.append(&mut conn, Claim::Once(event), lead, None, note, None, &[], None, now, locale).await?;
+		}
 		for r in db::refunds_to_tell(&mut conn, now - BOOKING_WINDOW, BATCH).await? {
 			let (brand, lead) = (BrandId::parse(&r.brand_id)?, LeadId::parse(&r.lead_id)?);
 			let row = store::reads::lead(&mut conn, &brand, &lead)
 				.await?
 				.ok_or_else(|| eyre::eyre!("deposit refunded for lead {brand}/{lead}, which is not there"))?;
 			let slot = row.booking.start_at.map(place_time);
-			let candidate = LeadCandidate {
-				event_id: row.creation.as_ref().map_or(r.event_id, |c| c.event_id),
-				pii: row.creation.and_then(|c| c.pii),
-				brand_id: row.brand_id,
-				lead_id: row.lead_id,
-				location_id: row.location_id,
-				created_at: row.created_at,
-				entered_by: None,
-				suspect: None,
-			};
+			let candidate = Self::candidate(row, r.event_id);
 			let note = |pii: bool| {
 				Ok(Note::DepositRefunded {
 					lead: self.lead_note(&candidate, pii)?,
@@ -352,8 +386,19 @@ impl Panel {
 			brand: brand.as_str().to_owned(),
 			error: why.to_owned(),
 		};
-		self.append(&mut conn, Claim::Once(of(0)), Some((brand.as_str(), None)), None, |_| Ok(note.clone()), None, &[], None, now, locale)
-			.await?;
+		self.append(
+			&mut conn,
+			Claim::Once(of(0)),
+			Some((brand.as_str(), None)),
+			None,
+			|_| Ok(note.clone()),
+			None,
+			&[],
+			None,
+			now,
+			locale,
+		)
+		.await?;
 		Ok(())
 	}
 
@@ -465,6 +510,20 @@ impl Panel {
 	pub async fn received_by_key(&self) -> eyre::Result<Vec<(String, Timestamp)>> {
 		let mut conn = self.store.pool().acquire().await.wrap_err("a connection for the receipts")?;
 		db::received_by_key(&mut conn).await
+	}
+
+	/// A lead as its notes show it; `event` stands for its creation when none is journaled.
+	fn candidate(row: store::reads::LeadRow, event: Uuid) -> LeadCandidate {
+		LeadCandidate {
+			event_id: row.creation.as_ref().map_or(event, |c| c.event_id),
+			pii: row.creation.and_then(|c| c.pii),
+			brand_id: row.brand_id,
+			lead_id: row.lead_id,
+			location_id: row.location_id,
+			created_at: row.created_at,
+			entered_by: None,
+			suspect: None,
+		}
 	}
 
 	/// A lead as a note shows it: with `pii`, what the customer left at its creation.

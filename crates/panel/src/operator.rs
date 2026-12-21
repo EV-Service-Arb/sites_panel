@@ -12,7 +12,7 @@ use jiff::{Timestamp, civil::Date};
 use panel_contracts::SCHEMA;
 use panel_core::{
 	Invalid,
-	fact::{ContactChannel, LeadChannel, LeadFlow, LostReason, ManualChannel, MessageRef, Messenger, bounded},
+	fact::{ContactChannel, LeadChannel, LeadFlow, LostReason, ManualChannel, MessageRef, Messenger, PaymentMethod, bounded},
 	funnel::{self, Totals},
 	ids::{EventId, JobId, LeadId, LocationId},
 	lead::Stage,
@@ -72,6 +72,28 @@ pub enum Conflict {
 	WorkerBusy,
 	#[error("the booking is attached to this lead already")]
 	AlreadyAttached,
+	/// A done job shows its work, a no-show its door: the photo is not there yet.
+	#[error("the job needs its photo first")]
+	PhotoRequired,
+	#[error("the worker is not on site: a no-show is told from the door")]
+	NotArrived,
+	#[error("the worker is on site already")]
+	Arrived,
+	#[error("the job has as many photos as it may")]
+	PhotoLimit,
+	#[error("the job is not done")]
+	NotDone,
+	/// The worker's share is not agreed: their payment cannot say our commission.
+	#[error("the worker's commission is not set")]
+	CommissionUnsaid,
+	#[error("the lead's booking is no no-show")]
+	NotNoShow,
+	#[error("the no-show is decided already")]
+	AlreadyDecided,
+	#[error("the lead has no deposit to refund")]
+	NoDeposit,
+	#[error("the lead's slot is not held")]
+	NotHeld,
 }
 
 /// Who acts: the concierge user id of the signed-in operator or admin.
@@ -154,6 +176,7 @@ pub struct Payment {
 	pub billed: i64,
 	pub commission: i64,
 	pub currency: String,
+	pub method: Option<PaymentMethod>,
 }
 
 /// Whether the caller may see PII: the answer is the caller's to give, from their permissions.
@@ -264,7 +287,25 @@ pub(crate) fn new_event_id(now: Timestamp) -> Uuid {
 	new_uuid(now)
 }
 
-fn new_uuid(now: Timestamp) -> Uuid {
+/// An event a user writes in the panel, at `at`.
+pub(crate) fn own_event(by: Actor, id: Uuid, r#type: &str, subject: Value, properties: Value, pii: Option<Value>, at: Timestamp) -> Value {
+	let mut raw = json!({
+		"id": id.to_string(),
+		"schema": SCHEMA,
+		"type": r#type,
+		"typeVersion": 1,
+		"occurredAt": at.to_string(),
+		"source": {"kind": "panel", "id": by.0.to_string()},
+		"subject": subject,
+		"properties": properties,
+	});
+	if let Some(pii) = pii {
+		raw["pii"] = pii;
+	}
+	raw
+}
+
+pub(crate) fn new_uuid(now: Timestamp) -> Uuid {
 	let nanos = u32::try_from(now.subsec_nanosecond().rem_euclid(1_000_000_000)).unwrap_or(0);
 	let secs = u64::try_from(now.as_second()).unwrap_or(0);
 	Uuid::new_v7(uuid::Timestamp::from_unix(uuid::NoContext, secs, nanos))
@@ -433,7 +474,10 @@ impl Panel {
 				))));
 			}
 		}
-		let properties = json!({"billed": p.billed, "commission": p.commission, "currency": p.currency});
+		let mut properties = json!({"billed": p.billed, "commission": p.commission, "currency": p.currency});
+		if let Some(m) = p.method {
+			properties["method"] = json!(m.as_str());
+		}
 		Ok(self.act(by, id, "payment.received", subject_of(&current), properties, None, now).await?.map(|(_, e)| e))
 	}
 
@@ -469,19 +513,7 @@ impl Panel {
 		pii: Option<Value>,
 		now: Timestamp,
 	) -> Result<Done<(LeadId, EventId)>, ActionError> {
-		let mut raw = json!({
-			"id": id.unwrap_or_else(|| new_uuid(now)).to_string(),
-			"schema": SCHEMA,
-			"type": r#type,
-			"typeVersion": 1,
-			"occurredAt": now.to_string(),
-			"source": {"kind": "panel", "id": by.0.to_string()},
-			"subject": subject,
-			"properties": properties,
-		});
-		if let Some(pii) = pii {
-			raw["pii"] = pii;
-		}
+		let raw = own_event(by, id.unwrap_or_else(|| new_uuid(now)), r#type, subject, properties, pii, now);
 		let (outcome, env) = self.write_own(raw, now).await?.map_err(ActionError::Invalid)?;
 		match outcome {
 			crate::Outcome::Accepted { .. } => {

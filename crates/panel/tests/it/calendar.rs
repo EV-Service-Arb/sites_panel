@@ -11,7 +11,7 @@ use panel::{
 	Outcome, Panel,
 	calendar::{CalendarError, LiveSlots, NewCalendar, NewMember, NewWorker},
 	deposit::{Payment, Settled},
-	operator::{Actor, Pii},
+	operator::{ActionError, Actor, Pii},
 	place::{Expected, PlaceError},
 	testing::{TestDb, batch, event, grant, panel},
 };
@@ -35,11 +35,11 @@ const CALENDARS: i64 = 20261208090000;
 const ACCEPTED: Outcome = Outcome::Accepted { unregistered: false };
 
 /// A Monday, 09:00 in Paris.
-fn now() -> Timestamp {
+pub(super) fn now() -> Timestamp {
 	"2026-12-07T08:00:00Z".parse().unwrap()
 }
 
-fn brand() -> BrandId {
+pub(super) fn brand() -> BrandId {
 	BrandId::parse("aquafix").unwrap()
 }
 
@@ -47,7 +47,7 @@ fn royat() -> LocationId {
 	LocationId::parse("royat").unwrap()
 }
 
-fn editor() -> Editor {
+pub(super) fn editor() -> Editor {
 	Editor {
 		id: Uuid::from_u128(7),
 		label: "ops@evinvest.ltd".into(),
@@ -63,12 +63,12 @@ fn settings(prepay: Option<Value>) -> Settings {
 }
 
 /// Tuesday in Paris, at `hh_mm`.
-fn tuesday(hh_mm: &str) -> Timestamp {
+pub(super) fn tuesday(hh_mm: &str) -> Timestamp {
 	start_at(&TimeZone::get("Europe/Paris").unwrap(), "2026-12-08".parse().unwrap(), hh_mm).unwrap()
 }
 
 /// A calendar of royat, and two workers on weekdays 09:00–18:00.
-async fn calendar(panel: &Panel, prepay: Option<Value>) -> (i64, i64, i64) {
+pub(super) async fn calendar(panel: &Panel, prepay: Option<Value>) -> (i64, i64, i64) {
 	let c = panel
 		.create_calendar(
 			&editor(),
@@ -109,12 +109,12 @@ async fn calendar(panel: &Panel, prepay: Option<Value>) -> (i64, i64, i64) {
 	(c.calendar.id, workers[0], workers[1])
 }
 
-fn lead_ref(n: u32) -> String {
+pub(super) fn lead_ref(n: u32) -> String {
 	format!("lead-{n}-0a1b2c3d")
 }
 
 /// A lead of royat and its native request for `start`, as the landing sends them.
-fn booking(n: u32, start: Timestamp) -> [Value; 2] {
+pub(super) fn booking(n: u32, start: Timestamp) -> [Value; 2] {
 	let subject = json!({"brandId": "aquafix", "locationId": "royat", "leadId": lead_ref(n)});
 	let mut created = event("lead.created", now(), "site", subject.clone(), json!({"channel": "form"}));
 	created["pii"] = json!({"name": "Jean Dupont", "phone": "+33612345678", "need": "fuite"});
@@ -128,7 +128,7 @@ fn booking(n: u32, start: Timestamp) -> [Value; 2] {
 	[created, requested]
 }
 
-async fn send(panel: &Panel, events: &[Value], at: Timestamp) -> Vec<Outcome> {
+pub(super) async fn send(panel: &Panel, events: &[Value], at: Timestamp) -> Vec<Outcome> {
 	panel
 		.ingest(&grant("aquafix-site", SourceKind::Site, &["aquafix"]), &batch("aquafix-site", events), at)
 		.await
@@ -265,15 +265,13 @@ async fn a_native_request_is_given_a_worker_as_it_is_journaled() {
 	);
 	panel.bind_worker(sub, "ANA@example.com", true).await.unwrap();
 	let jobs = panel.jobs(sub, now(), now() + SignedDuration::from_hours(72)).await.unwrap().jobs;
-	assert_eq!(jobs.iter().map(|(j, _)| j.lead.lead_id.clone()).collect::<Vec<_>>(), [lead_ref(4)]);
-	assert_eq!(jobs[0].0.pii.as_ref().unwrap()["phone"], "+33612345678", "her customer's contact");
+	assert_eq!(jobs.iter().map(|j| j.appointment.lead.lead_id.clone()).collect::<Vec<_>>(), [lead_ref(4)]);
+	assert_eq!(jobs[0].appointment.pii.as_ref().unwrap()["phone"], "+33612345678", "her customer's contact");
 	let lead5 = LeadId::parse(&lead_ref(5)).unwrap();
-	assert!(panel.close_job(Actor(sub), sub, &brand(), &lead5, Closed::Done, now()).await.is_err(), "bo's");
-	panel
-		.close_job(Actor(sub), sub, &brand(), &LeadId::parse(&lead_ref(4)).unwrap(), Closed::Done, now())
-		.await
-		.unwrap();
-	assert_eq!(slot_of(&panel, 4).await.0, BookingStatus::Done);
+	assert!(
+		matches!(panel.close_job(Actor(sub), sub, &brand(), &lead5, Closed::Done, None, now()).await, Err(ActionError::NotFound)),
+		"bo's"
+	);
 
 	let appointments = panel.appointments(cal, now(), now() + SignedDuration::from_hours(72), None, Pii::Withhold).await.unwrap();
 	assert_eq!(appointments.len(), 4, "every lead with a slot");
@@ -318,7 +316,7 @@ async fn a_held_slot_waits_for_its_deposit_until_it_lapses() {
 	assert_eq!(slot_of(&panel, 1).await.0, BookingStatus::Booked, "paid in time");
 }
 
-fn payment(n: u32, event: &str) -> Payment {
+pub(super) fn payment(n: u32, event: &str) -> Payment {
 	Payment {
 		event: event.into(),
 		brand: brand(),

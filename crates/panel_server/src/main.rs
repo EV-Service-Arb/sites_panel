@@ -136,7 +136,14 @@ async fn run(cli: Cli, settings: Settings) -> eyre::Result<()> {
 					"calendars {asking:?} ask a deposit: STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET and PANEL_PUBLIC_PAY_BASE must be set"
 				);
 			}
-			let peers = Peers { capture, google, ledger, stripe };
+			let photos = Arc::new(settings.photos()?);
+			let peers = Peers {
+				capture,
+				google,
+				ledger,
+				stripe,
+				photos,
+			};
 			serve(panel, keys, locale, peers, mfe, bind).await
 		}
 		Cmd::RebuildProjections => {
@@ -181,6 +188,8 @@ struct Peers {
 	ledger: Option<Arc<ScopeLedger>>,
 	/// Stripe (`STRIPE_*`, `PANEL_PUBLIC_PAY_BASE`): the calendars' deposits.
 	stripe: Option<Arc<Stripe>>,
+	/// `PANEL_PHOTOS`: the jobs' photos.
+	photos: Arc<panel_server::photos::Photos>,
 }
 
 /// The HTTP server and the work beside it, all in this one future: the work stops when the
@@ -218,6 +227,8 @@ async fn serve(panel: Panel, keys: sa_auth::Keys, locale: panel_core::notify::Lo
 	let notify_work = conductor::fan_out(panel.clone(), locale, stopped.clone());
 	// A held slot's hold lapses within a minute of its time; the slots read treats it as free at once.
 	let hold_work = panel_server::calendars::release_holds(panel.clone(), stopped.clone());
+	tracing::info!(photos = ?peers.photos, "jobs' photos kept");
+	let photo_work = panel_server::jobs::purge_photos(panel.clone(), peers.photos.clone(), stopped.clone());
 	if mfe.is_none() {
 		tracing::warn!("PANEL_MFE_DIR unset: no front end bundle at /mfe");
 	}
@@ -227,6 +238,7 @@ async fn serve(panel: Panel, keys: sa_auth::Keys, locale: panel_core::notify::Lo
 		locale,
 		hooks: panel::booking::PushSources::default(),
 		mfe,
+		photos: peers.photos.clone(),
 	};
 	let app = http::router(sites, http::Limits::default());
 	// The invoice routes find the ledger here; without it they answer 503.
@@ -264,7 +276,7 @@ async fn serve(panel: Panel, keys: sa_auth::Keys, locale: panel_core::notify::Lo
 		let _workers_gone = stop.send(true);
 		served
 	};
-	let (served, ..) = tokio::join!(server, capture_work, booking_work, invoice_work, notify_work, hold_work);
+	let (served, ..) = tokio::join!(server, capture_work, booking_work, invoice_work, notify_work, hold_work, photo_work);
 	served
 }
 

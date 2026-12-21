@@ -165,13 +165,19 @@
           # the calendars' deposits (docs/ARCHITECTURE.md, Calendars), with PANEL_PUBLIC_PAY_BASE
           STRIPE_SECRET_KEY = "optional";
           STRIPE_WEBHOOK_SECRET = "optional";
+          # the jobs' photos (docs/ARCHITECTURE.md, Jobs): an R2 token on their bucket, objects read and written
+          PANEL_PHOTOS_S3_ACCESS_KEY_ID = "required";
+          PANEL_PHOTOS_S3_SECRET_ACCESS_KEY = "required";
         };
 
         # What the deploy must provide beyond its Secret and what `container.implement` records.
         # Plain data on the contract, read by the devops generator.
         deploy = {
           # the container's own env (below); with secretEnv's "required", the pod exits 78 without any of them
-          requiredEnv = [ "PANEL_DB_PATH" ];
+          # PANEL_PHOTOS_S3_ENDPOINT (https://<account>.r2.cloudflarestorage.com) and
+          # PANEL_PHOTOS_S3_BUCKET: where the jobs' photos are kept, sealed; PANEL_PHOTOS and
+          # PANEL_PHOTOS_S3_REGION are the image's (s3, auto).
+          requiredEnv = [ "PANEL_DB_PATH" "PANEL_PHOTOS" "PANEL_PHOTOS_S3_ENDPOINT" "PANEL_PHOTOS_S3_BUCKET" "PANEL_PHOTOS_S3_REGION" ];
           # POSTHOG_PROJECT_API_KEY (phc_, public like the landings', not a secret; + POSTHOG_HOST):
           # serve sends the leads' life to PostHog; unset, nothing is sent (serve warns).
           # POSTHOG_PROJECT_ID (+ POSTHOG_APP_HOST): the experiments link to their funnels in
@@ -208,7 +214,8 @@
             grpcEnv = [ "SCOPE_LEDGER_ADDR" ];
             # PostHog's capture host (POSTHOG_HOST's default — follow it if it is pointed
             # elsewhere); Google's token endpoint and Calendar API for the booking pull; Stripe's
-            # API for the deposits' Checkout Sessions and refunds
+            # API for the deposits' Checkout Sessions and refunds; the jobs' photos' R2 endpoint
+            # (PANEL_PHOTOS_S3_ENDPOINT, its account's host): its port is these
             hosts = [ "us.i.posthog.com:443" "oauth2.googleapis.com:443" "www.googleapis.com:443" "api.stripe.com:443" ];
           };
         };
@@ -231,6 +238,8 @@
             env = {
               APP_ENV = "production";
               PANEL_DB_PATH = dbPath;
+              PANEL_PHOTOS = "s3";
+              PANEL_PHOTOS_S3_REGION = "auto";
               POSTHOG_PROJECT_API_KEY = "phc_sBwWEgdgockVmfyucBRkTTo6iZ4Y2eApSGorD22WLzj3";
               POSTHOG_PROJECT_ID = "614067";
             };

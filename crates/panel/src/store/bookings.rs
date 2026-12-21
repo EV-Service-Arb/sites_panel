@@ -66,6 +66,11 @@ pub async fn insert_event_row(conn: &mut SqliteConnection, e: &Recorded) -> eyre
 		Fact::BookingAttached { provider, external_ref } => ("attached", Some(*provider), Some(external_ref), None, None),
 		// Told of from the journal (`notifications::refunds_to_tell`); nothing of a slot.
 		Fact::BookingRefunded { .. }
+		| Fact::BookingProgressed { .. }
+		| Fact::BookingCalled
+		| Fact::BookingPhotoAdded { .. }
+		| Fact::BookingNoShowDecided(_)
+		| Fact::BookingHoldExtended { .. }
 		| Fact::LeadCreated { .. }
 		| Fact::LeadMessaged { .. }
 		| Fact::LeadContacted { .. }
@@ -402,6 +407,37 @@ pub async fn jobs_to_tell(conn: &mut SqliteConnection, since: Timestamp, limit: 
 			})
 		})
 		.collect()
+}
+
+// ── the rules `job_late` and `no_show` ──────────────────────────────────────────────────
+
+/// Booked jobs given to a worker, starting between `from` and `to`: `(brand, lead, worker's name)`.
+pub async fn booked_between(conn: &mut SqliteConnection, from: Timestamp, to: Timestamp) -> eyre::Result<Vec<(String, String, String)>> {
+	sqlx::query_as(
+		"SELECT l.brand_id, l.lead_id, w.name FROM leads l JOIN workers w ON w.id = l.booking_worker \
+		 WHERE l.booking_status = 'booked' AND l.booking_start_at BETWEEN $1 AND $2 ORDER BY l.booking_start_at",
+	)
+	.bind(to_db(from))
+	.bind(to_db(to))
+	.fetch_all(&mut *conn)
+	.await
+	.wrap_err("finding the booked jobs under way")
+}
+
+/// No-shows journaled at or after `since`, not yet told of: `(event, brand, lead, worker's name)`.
+pub async fn no_shows_to_tell(conn: &mut SqliteConnection, since: Timestamp, limit: i64) -> eyre::Result<Vec<(Uuid, String, String, Option<String>)>> {
+	sqlx::query_as(
+		"SELECT be.event_id, l.brand_id, l.lead_id, w.name FROM booking_events be JOIN events e ON e.id = be.event_id \
+		 JOIN leads l ON l.brand_id = be.brand_id AND l.lead_id = be.lead_id LEFT JOIN workers w ON w.id = l.booking_worker \
+		 WHERE e.received_at >= $1 AND e.status = 'registered' AND be.kind = 'status_changed' AND be.status = 'no_show' \
+		 AND NOT EXISTS (SELECT 1 FROM fanout t WHERE t.rule = 'no_show' AND t.event_id = be.event_id) \
+		 ORDER BY e.received_at, e.id LIMIT $2",
+	)
+	.bind(to_db(since))
+	.bind(limit)
+	.fetch_all(&mut *conn)
+	.await
+	.wrap_err("finding no-shows to tell of")
 }
 
 // ── the Telegram rule `booked` ─────────────────────────────────────────────────────────

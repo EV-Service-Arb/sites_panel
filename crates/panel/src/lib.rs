@@ -24,6 +24,7 @@ pub mod capture;
 pub mod deposit;
 pub mod experiment;
 pub mod invoices;
+pub mod job;
 pub mod live;
 pub mod notifications;
 pub mod operator;

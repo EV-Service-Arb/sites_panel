@@ -37,6 +37,11 @@ use crate::{
 /// The bytes of a token's MAC kept: 128 bits.
 const TAG: usize = 16;
 
+/// The payment provider, refunding a deposit: once per `key` however often it is asked.
+pub trait Refunder {
+	fn refund(&self, payment_intent: &str, key: Uuid) -> impl Future<Output = eyre::Result<()>> + Send;
+}
+
 /// A slot waiting for its deposit.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Held {

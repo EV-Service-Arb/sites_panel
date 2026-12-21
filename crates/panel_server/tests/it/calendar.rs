@@ -3,11 +3,11 @@
 //! calendar; the free starts a landing reads; the appointments as a calendar shows them, PII and
 //! GMBs as for every read; a worker's own jobs once their verified email binds them.
 
-use axum::http::StatusCode;
+use axum::http::{Method, StatusCode};
 use jiff::{SignedDuration, Timestamp, ToSpan, tz::TimeZone};
 use panel::testing::{Conductor, TestDb, batch, event, grant, panel};
 use panel_core::calendar::start_at;
-use panel_server::testing::{As, Client, alias, app};
+use panel_server::testing::{As, Client, alias, app, raw};
 use sa_auth::{PermissionSet, SourceKind};
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -217,10 +217,60 @@ async fn an_operator_runs_a_calendar_and_a_worker_sees_their_jobs() {
 		stranger.post(&format!("/api/v1/jobs/aquafix/{LEAD}/status"), json!({"status": "done"})).await.0,
 		StatusCode::NOT_FOUND
 	);
-	assert_eq!(ana.post(&format!("/api/v1/jobs/aquafix/{LEAD}/status"), json!({"status": "done"})).await.0, StatusCode::OK);
+	let close = format!("/api/v1/jobs/aquafix/{LEAD}/status");
+	assert_eq!(ana.post(&close, json!({"status": "done"})).await.1["code"], "photo_required", "a done job shows its work");
+	let photos = format!("/api/v1/jobs/aquafix/{LEAD}/photos");
+	let image = [0xff, 0xda, 0x00, 0x02, 0x10, 0x20, 0xff, 0xd9];
+	let jpeg = [&[0xff, 0xd8, 0xff, 0xe1, 0x00, 0x08][..], b"Exif\0\0", &image].concat();
+	let upload = |who: As, kind: &'static str| {
+		let (app, conductor, jpeg, photos) = (&app, &conductor, jpeg.clone(), photos.clone());
+		async move { raw(app, conductor, &who, Method::POST, &format!("{photos}?role=work"), &[("content-type", kind)], jpeg).await }
+	};
+	assert_eq!(upload(ana.who.clone(), "text/plain").await.0, StatusCode::BAD_REQUEST);
+	assert_eq!(upload(stranger.who.clone(), "image/jpeg").await.0, StatusCode::NOT_FOUND);
+	let (status, added) = upload(ana.who.clone(), "image/jpeg").await;
+	assert_eq!(status, StatusCode::OK);
+	let added: Value = serde_json::from_slice(&added).unwrap();
+	let photo = added["photo_id"].as_str().unwrap();
+	let read = async |who: &As, uri: &str| raw(&app, &conductor, who, Method::GET, uri, &[], vec![]).await;
+	assert_eq!(
+		read(&ana.who, &format!("{photos}/{photo}")).await,
+		(StatusCode::OK, [&[0xff, 0xd8][..], &image].concat()),
+		"without its EXIF"
+	);
+	assert_eq!(read(&stranger.who, &format!("{photos}/{photo}")).await.0, StatusCode::NOT_FOUND);
+	assert_eq!(
+		read(&admin.who, &format!("/api/v1/leads/aquafix/{LEAD}/photos/{photo}")).await.0,
+		StatusCode::OK,
+		"the operator's"
+	);
+	assert_eq!(
+		read(&reader.who, &format!("/api/v1/leads/aquafix/{LEAD}/photos/{photo}")).await.0,
+		StatusCode::FORBIDDEN,
+		"no pii:see"
+	);
+	assert_eq!(ana.post(&close, json!({"status": "done", "note": "Trap cleared"})).await.0, StatusCode::OK);
+	let pay = format!("/api/v1/jobs/aquafix/{LEAD}/payment");
+	let paid = json!({"amount": 11000, "currency": "EUR", "method": "card"});
+	assert_eq!(ana.post(&pay, paid.clone()).await.1["code"], "commission_unsaid");
+	let updated = admin.get(&format!("/api/v1/calendars/{id}")).await.1["workers"][0]["updated_at"].clone();
+	let (status, body) = admin.put(&format!("{member}/commission"), json!({"commission_bp": 2500, "expected_updated_at": updated})).await;
+	assert_eq!((status, &body["workers"][0]["commission_bp"]), (StatusCode::OK, &json!(2500)), "{body}");
+	assert_eq!(ana.post(&pay, paid).await.0, StatusCode::OK);
+	let mine = ana.get(&format!("/api/v1/jobs?{window}")).await.1;
+	assert_eq!(
+		(
+			&mine["jobs"][0]["payments"][0]["method"],
+			&mine["jobs"][0]["photos"][0]["role"],
+			&mine["jobs"][0]["commission_bp"]
+		),
+		(&json!("card"), &json!("work"), &json!(2500))
+	);
 	let (status, page) = hub.get("/api/conductor/jobs?after=0&limit=50").await;
 	assert_eq!(status, StatusCode::OK, "{page}");
-	let [job] = page["jobs"].as_array().unwrap().as_slice() else { panic!("the lead once, at its latest: {page}") };
+	let [job] = page["jobs"].as_array().unwrap().as_slice() else {
+		panic!("the lead once, at its latest: {page}")
+	};
 	assert_eq!(
 		(&job["lead"], &job["worker"], &job["status"], &job["gmb"]),
 		(&json!(LEAD), &json!({"id": w, "sub": worker_sub}), &json!("done"), &Value::Null)
@@ -247,8 +297,8 @@ async fn an_operator_runs_a_calendar_and_a_worker_sees_their_jobs() {
 	);
 	assert_eq!(
 		admin.get(&format!("/api/v1/calendars/{id}/history")).await.1["changes"].as_array().unwrap().len(),
-		2,
-		"create, the worker"
+		3,
+		"create, the worker, their commission"
 	);
 }
 
@@ -267,14 +317,20 @@ async fn a_calendar_s_leads_by_postal_code_and_the_reads_a_selection_of_gmbs_nar
 		who: As::user(alias("sa:admin")),
 	};
 	let (status, made) = admin
-		.post("/api/v1/calendars", json!({"brand": "aquafix", "name": "Plumbing · Clermont", "time_zone": "Europe/Paris", "settings": settings(), "places": ["royat"]}))
+		.post(
+			"/api/v1/calendars",
+			json!({"brand": "aquafix", "name": "Plumbing · Clermont", "time_zone": "Europe/Paris", "settings": settings(), "places": ["royat"]}),
+		)
 		.await;
 	assert_eq!(status, StatusCode::CREATED, "{made}");
 	let id = made["id"].as_i64().unwrap();
 	let w = admin.post("/api/v1/workers", json!({"name": "Ana", "email": "ana@example.com"})).await.1["id"].as_i64().unwrap();
 	admin.post("/api/v1/workers", json!({"name": "Bea", "email": "bea@example.com"})).await;
 	let (status, body) = admin
-		.put(&format!("/api/v1/calendars/{id}/workers/{w}"), json!({"hours": [{"days": ["Monday"], "opens": "08:00", "closes": "18:00"}], "time_off": [], "active": true, "coverage": ["63130"], "priority_bp": 10000}))
+		.put(
+			&format!("/api/v1/calendars/{id}/workers/{w}"),
+			json!({"hours": [{"days": ["Monday"], "opens": "08:00", "closes": "18:00"}], "time_off": [], "active": true, "coverage": ["63130"], "priority_bp": 10000}),
+		)
 		.await;
 	assert_eq!(status, StatusCode::OK, "{body}");
 	assert_eq!(admin.put("/api/v1/places/aquafix/royat/gmb", json!({"gmb_id": 7})).await.0, StatusCode::OK);
@@ -284,14 +340,25 @@ async fn a_calendar_s_leads_by_postal_code_and_the_reads_a_selection_of_gmbs_nar
 		if let Some(c) = postal_code {
 			properties["postal_code"] = json!(c);
 		}
-		event("lead.created", Timestamp::now(), "site", json!({"brandId": "aquafix", "locationId": "royat", "leadId": lead}), properties)
+		event(
+			"lead.created",
+			Timestamp::now(),
+			"site",
+			json!({"brandId": "aquafix", "locationId": "royat", "leadId": lead}),
+			properties,
+		)
 	};
 	let got = panel
 		.ingest(
 			&grant("aquafix-site", SourceKind::Site, &["aquafix"]),
 			&batch(
 				"aquafix-site",
-				&[created("lead-7-0a1b2c3d", Some("63130")), created("lead-7-0a1b2c3e", Some("63400")), created("lead-7-0a1b2c3f", Some("63130")), created("lead-7-0a1b2c40", None)],
+				&[
+					created("lead-7-0a1b2c3d", Some("63130")),
+					created("lead-7-0a1b2c3e", Some("63400")),
+					created("lead-7-0a1b2c3f", Some("63130")),
+					created("lead-7-0a1b2c40", None),
+				],
 			),
 			Timestamp::now(),
 		)

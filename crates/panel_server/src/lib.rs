@@ -13,6 +13,8 @@ pub mod experiments;
 pub mod google_calendar;
 pub mod http;
 pub mod invoices;
+pub mod jobs;
+pub mod photos;
 pub mod places;
 pub mod pricing;
 pub mod scope_ledger;

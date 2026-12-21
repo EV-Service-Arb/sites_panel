@@ -260,6 +260,7 @@ async fn the_score_is_the_operators_priority_times_the_measured_ev() {
 		billed: 30_000,
 		commission: 5_000,
 		currency: currency.into(),
+		method: None,
 	};
 	assert!(
 		matches!(panel.record_payment(by(), &brand(), &lead(2), pay("USD"), done).await, Err(ActionError::Invalid(_))),

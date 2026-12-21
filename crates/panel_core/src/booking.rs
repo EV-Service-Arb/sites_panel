@@ -80,6 +80,31 @@ pub const LIMITS: Limits = Limits {
 	lead_ref: "^lead-[1-9][0-9]{0,18}-[0-9a-f]{8}$",
 };
 
+/// How long past its start (or its ETA, when later) a booked job may go without its worker on site.
+pub const JOB_LATE_AFTER: jiff::SignedDuration = jiff::SignedDuration::from_mins(10);
+
+pub const JOB_LIMITS: JobLimits = JobLimits {
+	late_after_minutes: JOB_LATE_AFTER.as_mins(),
+	photo_max_bytes: 1 << 20,
+	photos_per_job: 12,
+	note_max_chars: 2000,
+	eta_max_minutes: 600,
+};
+
+/// What a worker's report of a job may hold, and when it is late.
+#[derive(Clone, Copy, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct JobLimits {
+	/// [`JOB_LATE_AFTER`].
+	pub late_after_minutes: i64,
+	/// A photo as sent: a JPEG.
+	pub photo_max_bytes: usize,
+	pub photos_per_job: usize,
+	pub note_max_chars: usize,
+	/// On the way: the furthest ETA.
+	pub eta_max_minutes: u32,
+}
+
 // ── a place's configuration ─────────────────────────────────────────────────────────────
 
 /// The booking limits: the longest URL, the Cal.com hosts a page may be on, and the shape of
@@ -437,6 +462,59 @@ impl Closed {
 	}
 }
 
+vocabulary! {
+	/// Where a worker is on a booked job, as they say.
+	pub enum Step, "step is not one of on_the_way, on_site" {
+		OnTheWay => "on_the_way",
+		OnSite => "on_site",
+	}
+}
+
+vocabulary! {
+	/// What a job's photo shows.
+	pub enum PhotoRole, "role is not one of before, work, door" {
+		/// The place before the work, optional.
+		Before => "before",
+		/// The work done: a done job's worker shows at least one.
+		Work => "work",
+		/// The door nobody opened: a no-show's worker shows at least one.
+		Door => "door",
+	}
+}
+
+vocabulary! {
+	/// What an operator makes of a no-show (`booking.no_show_decided`); a rebook is an assignment.
+	pub enum NoShowDecision, "decision is not one of close, refund" {
+		/// The no-show stands; a deposit paid stays.
+		Close => "close",
+		/// The no-show stands; the deposit is given back.
+		Refund => "refund",
+	}
+}
+
+/// A worker's progress on a booked job.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Progress {
+	pub step: Step,
+	pub at: Timestamp,
+	/// When they said they would be there, on the way.
+	pub eta_at: Option<Timestamp>,
+}
+
+impl BookingState {
+	/// When its worker is due on site: its start, or the later ETA they said.
+	pub fn due(&self) -> Option<Timestamp> {
+		let start = self.start_at?;
+		Some(self.progress.and_then(|p| p.eta_at).map_or(start, |eta| eta.max(start)))
+	}
+
+	/// Booked, past [`Self::due`] by [`JOB_LATE_AFTER`], its worker not on site.
+	pub fn late(&self, now: Timestamp) -> bool {
+		let Some(due) = self.due() else { return false };
+		self.status == BookingStatus::Booked && self.progress.is_none_or(|p| p.step != Step::OnSite) && now >= due + JOB_LATE_AFTER
+	}
+}
+
 /// What an operator does to a lead's booking.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum OperatorAction {
@@ -479,6 +557,19 @@ pub struct BookingState {
 	pub worker: Option<i64>,
 	/// While `held`: when the hold lapses unpaid.
 	pub hold_until: Option<Timestamp>,
+	/// Where the worker is on it, as they said; kept while its slot and worker stay.
+	pub progress: Option<Progress>,
+	/// While `no_show`: what an operator made of it.
+	pub no_show_decision: Option<NoShowDecision>,
+	/// The latest deposit paid and not given back.
+	pub deposit: Option<Deposit>,
+}
+
+/// A deposit paid for the slot (`booking.paid`), by its payment's id.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Deposit {
+	pub external_ref: String,
+	pub amount: crate::fact::Money,
 }
 
 /// One fact about a lead's booking, as its fold reads it.
@@ -502,7 +593,21 @@ pub enum BookingItem {
 		own: bool,
 	},
 	/// The deposit a held slot waited for (`booking.paid`).
-	Paid,
+	Paid(Deposit),
+	/// A deposit given back (`booking.refunded`), by its payment's id.
+	Refunded {
+		external_ref: String,
+	},
+	/// The worker on the way or on site (`booking.progressed`).
+	Progressed {
+		step: Step,
+		eta_at: Option<Timestamp>,
+	},
+	NoShowDecided(NoShowDecision),
+	/// A held slot's hold moved (`booking.hold_extended`).
+	HoldExtended {
+		until: Timestamp,
+	},
 	/// An operator's slot.
 	Set {
 		start: Timestamp,
@@ -527,7 +632,8 @@ pub fn fold(items: &mut [(Timestamp, EventId, BookingItem)]) -> (BookingState, O
 	items.sort_by_key(|(at, id, _)| (*at, id.raw()));
 	let mut s = BookingState::default();
 	let mut done = None;
-	for (_, id, item) in items.iter() {
+	for (at, id, item) in items.iter() {
+		let slot = (s.worker, s.start_at);
 		match item {
 			BookingItem::Requested { provider, date, part, start } => {
 				s.preferred_date = *date;
@@ -539,6 +645,7 @@ pub fn fold(items: &mut [(Timestamp, EventId, BookingItem)]) -> (BookingState, O
 						start_at: *start,
 						preferred_date: s.preferred_date,
 						preferred_part: s.preferred_part,
+						deposit: s.deposit.take(),
 						..BookingState::default()
 					};
 				}
@@ -546,6 +653,7 @@ pub fn fold(items: &mut [(Timestamp, EventId, BookingItem)]) -> (BookingState, O
 			BookingItem::Set { start, end } =>
 				if s.status.allows(OperatorAction::Set) {
 					s.status = BookingStatus::Booked;
+					s.progress = None;
 					s.provider = Some(Provider::Manual);
 					s.start_at = Some(*start);
 					s.end_at = *end;
@@ -568,10 +676,37 @@ pub fn fold(items: &mut [(Timestamp, EventId, BookingItem)]) -> (BookingState, O
 					s.end_at = Some(*end);
 					s.hold_until = *hold_until;
 				},
-			BookingItem::Paid =>
+			BookingItem::Paid(d) => {
+				s.deposit = Some(d.clone());
 				if s.status == BookingStatus::Held {
 					s.status = BookingStatus::Booked;
 					s.hold_until = None;
+				}
+			}
+			BookingItem::Refunded { external_ref } =>
+				if s.deposit.as_ref().is_some_and(|d| &d.external_ref == external_ref) {
+					s.deposit = None;
+				},
+			BookingItem::Progressed { step, eta_at } => {
+				let forward = match step {
+					Step::OnTheWay => s.progress.is_none_or(|p| p.step == Step::OnTheWay),
+					Step::OnSite => s.progress.is_none_or(|p| p.step != Step::OnSite),
+				};
+				if s.status == BookingStatus::Booked && forward {
+					s.progress = Some(Progress {
+						step: *step,
+						at: *at,
+						eta_at: *eta_at,
+					});
+				}
+			}
+			BookingItem::NoShowDecided(d) =>
+				if s.status == BookingStatus::NoShow && s.no_show_decision.is_none() {
+					s.no_show_decision = Some(*d);
+				},
+			BookingItem::HoldExtended { until } =>
+				if s.status == BookingStatus::Held {
+					s.hold_until = Some(*until);
 				},
 			BookingItem::Closed(c) =>
 				if s.status.allows(OperatorAction::Close(*c)) {
@@ -586,6 +721,7 @@ pub fn fold(items: &mut [(Timestamp, EventId, BookingItem)]) -> (BookingState, O
 					s = BookingState {
 						preferred_date: s.preferred_date,
 						preferred_part: s.preferred_part,
+						deposit: s.deposit.take(),
 						..BookingState::default()
 					};
 				},
@@ -614,6 +750,12 @@ pub fn fold(items: &mut [(Timestamp, EventId, BookingItem)]) -> (BookingState, O
 						},
 				}
 			}
+		}
+		if (s.worker, s.start_at) != slot {
+			s.progress = None;
+		}
+		if s.status != BookingStatus::NoShow {
+			s.no_show_decision = None;
 		}
 	}
 	(s, done)
@@ -779,12 +921,12 @@ vocabulary! {
 
 impl BookingStatus {
 	/// Whether an operator may do `action` to a booking that stands here: set a slot unless
-	/// it is done; give a worker a slot asked for, booked or held; clear one that is there to
+	/// it is done; give a worker a slot asked for, booked or held, or rebook a no-show; clear one that is there to
 	/// clear (not from none, not once done); close a booked one, and cancel a held one.
 	pub fn allows(self, action: OperatorAction) -> bool {
 		match action {
 			OperatorAction::Set => self != Self::Done,
-			OperatorAction::Assign => matches!(self, Self::Requested | Self::Booked | Self::Held),
+			OperatorAction::Assign => matches!(self, Self::Requested | Self::Booked | Self::Held | Self::NoShow),
 			OperatorAction::Clear => matches!(self, Self::Requested | Self::Held | Self::Booked | Self::Canceled | Self::NoShow),
 			OperatorAction::Close(Closed::Canceled) => matches!(self, Self::Booked | Self::Held),
 			OperatorAction::Close(_) => self == Self::Booked,

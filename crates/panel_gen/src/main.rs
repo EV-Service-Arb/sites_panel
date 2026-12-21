@@ -94,6 +94,7 @@ fn contract(dir: &Path) {
 			items: Rejection::ALL.map(Rejection::as_str).into(),
 		},
 		value("CALENDAR_LIMITS", calendar::LIMITS),
+		value("JOB_LIMITS", booking::JOB_LIMITS),
 		Ts::Union {
 			name: "BOOKING_STATUSES",
 			ty: "BookingStatus",
