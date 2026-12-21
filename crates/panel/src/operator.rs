@@ -59,7 +59,7 @@ pub enum Conflict {
 	BookingDone,
 	#[error("the lead has no booking to clear")]
 	NoBooking,
-	#[error("only a booked slot is closed")]
+	#[error("the lead has no booked slot")]
 	NotBooked,
 	/// The lead's place is in no calendar: it has no workers.
 	#[error("the lead's place is in no calendar")]
