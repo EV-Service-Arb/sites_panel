@@ -125,7 +125,7 @@ export function NeedCard({ need, calendar, onOpen }: { need: Need; calendar: Cal
         <span className={cn("truncate text-xs", look.ink)}>{line}</span>
       </div>
       <Button variant="outline" size="sm" onClick={onOpen}>
-        {t(need.kind === "unpaid" ? "cal.need.record" : need.kind === "no_show" ? "cal.need.decide" : "cal.need.close")}
+        {t(need.kind === "unpaid" ? "cal.need.record" : need.kind === "unclosed" ? "cal.need.close" : "cal.need.decide")}
       </Button>
     </div>
   );
