@@ -13,6 +13,19 @@ const TIMEOUT_MS = 8000;
 // `@evinvest/mfe`'s loadElement: that one dropped the integrity pin, which banking's contract requires here.
 let load: Promise<boolean> | null = null;
 
+type ScriptUrlPolicy = { createScriptURL(url: string): unknown };
+const POLICY = Symbol.for("sites.wallet-bundle.policy");
+
+// A host enforcing Trusted Types takes no string as `script.src`: this policy hands out the wallet bundle's one URL.
+// One per page: the name cannot be created twice, and the element bundles of a page each carry this module.
+const shared = globalThis as { trustedTypes?: { createPolicy(name: string, rules: { createScriptURL(url: string): string }): ScriptUrlPolicy }; [POLICY]?: ScriptUrlPolicy };
+shared[POLICY] ??= shared.trustedTypes?.createPolicy("sites-wallet-bundle", {
+  createScriptURL: (url) => {
+    if (url !== WALLET_SCRIPT) throw new TypeError(`sites-wallet-bundle: ${url} is not the wallet bundle`);
+    return url;
+  },
+});
+
 function loadOnce(tag: string): Promise<boolean> {
   if (load) return load;
   let failure: Promise<void> = new Promise<void>(() => {});
@@ -20,7 +33,7 @@ function loadOnce(tag: string): Promise<boolean> {
     const script = document.createElement("script");
     script.type = "module";
     script.integrity = WALLET_SCRIPT_INTEGRITY;
-    script.src = WALLET_SCRIPT;
+    script.src = (shared[POLICY]?.createScriptURL(WALLET_SCRIPT) as string | undefined) ?? WALLET_SCRIPT;
     failure = new Promise<void>((resolve) => {
       script.addEventListener(
         "error",
