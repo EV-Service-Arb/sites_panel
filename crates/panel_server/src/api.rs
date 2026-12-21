@@ -471,9 +471,11 @@ impl JsonSchema for SitesPermission {
 
 /// The caller, as the conductor vouched for them: their user id and `sa:sites:*` permissions.
 async fn me(caller: Caller) -> Json<Me> {
+	// a newer conductor vouches for permissions this build's catalog predates: they mean nothing here
+	let known = Catalog::collect("sa", 0).permissions;
 	Json(Me {
 		sub: caller.user_id,
-		permissions: caller.permissions.iter().map(|p| SitesPermission(p.to_owned())).collect(),
+		permissions: caller.permissions.iter().filter(|p| known.iter().any(|k| k == *p)).map(|p| SitesPermission(p.to_owned())).collect(),
 	})
 }
 
