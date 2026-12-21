@@ -22,6 +22,7 @@ pub mod posthog;
 pub mod pricing;
 pub mod projections;
 pub mod reads;
+pub mod routing;
 
 use std::{path::Path, time::Duration};
 

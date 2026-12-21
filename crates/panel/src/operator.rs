@@ -16,6 +16,7 @@ use panel_core::{
 	funnel::{self, Totals},
 	ids::{EventId, JobId, LeadId, LocationId},
 	lead::Stage,
+	routing::PostalCode,
 };
 use sa_wire::ids::BrandId;
 use serde_json::{Map, Value, json};
@@ -113,6 +114,8 @@ pub struct NewLead {
 	pub need: String,
 	pub phone: Option<String>,
 	pub channel: ManualChannel,
+	/// Where the job is.
+	pub postal_code: Option<PostalCode>,
 }
 
 /// A move of a lead through the funnel (stages 6–9).
@@ -301,7 +304,10 @@ impl Panel {
 				id,
 				"lead.created",
 				subject,
-				json!({"channel": lead.channel.as_str(), "enteredBy": by.0.to_string()}),
+				match &lead.postal_code {
+					Some(code) => json!({"channel": lead.channel.as_str(), "enteredBy": by.0.to_string(), "postalCode": code.as_str()}),
+					None => json!({"channel": lead.channel.as_str(), "enteredBy": by.0.to_string()}),
+				},
 				Some(Value::Object(pii)),
 				now,
 			)
@@ -416,6 +422,17 @@ impl Panel {
 			return Ok(done.map(|(_, e)| e));
 		}
 		let current = self.lead_row(brand, lead).await?.ok_or(ActionError::NotFound)?;
+		if let Some(slug) = &current.location_id {
+			let mut conn = self.store.pool().acquire().await.wrap_err("a connection")?;
+			if let Some(c) = crate::store::calendars::of_place(&mut conn, brand, slug).await?
+				&& c.settings.routing.currency != p.currency
+			{
+				return Err(ActionError::Invalid(panel_core::Invalid::new(format!(
+					"currency: the lead's calendar routes by {}; its workers' records cannot count {}",
+					c.settings.routing.currency, p.currency
+				))));
+			}
+		}
 		let properties = json!({"billed": p.billed, "commission": p.commission, "currency": p.currency});
 		Ok(self.act(by, id, "payment.received", subject_of(&current), properties, None, now).await?.map(|(_, e)| e))
 	}

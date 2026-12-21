@@ -13,7 +13,8 @@
 //! - [`notify`]: what the conductor's Telegram is handed: the rules' names, the texts, the buttons;
 //! - [`booking`]: the booking providers and a place's choice of them, and a lead's booking
 //!   folded from its facts; [`phone`]: a phone number as the sites normalize it;
-//! - [`calendar`]: a calendar's settings, its grid of starts, who is free and who gets a slot.
+//! - [`calendar`]: a calendar's settings, its grid of starts, who is free at a start;
+//! - [`routing`]: who of them gets a request: coverage, the score, the random share.
 
 /// A closed set of words on the wire: the enum, its word per variant (`as_str`, serde and
 /// ts-rs alike), `ALL` in order, and `parse`, which refuses any other word with `$refused`.
@@ -119,6 +120,7 @@ pub mod notify;
 pub mod phone;
 pub mod place;
 pub mod pricing;
+pub mod routing;
 
 /// Why an input cannot be accepted. The message is what the caller is told, so it names the
 /// field and never echoes a secret or PII.

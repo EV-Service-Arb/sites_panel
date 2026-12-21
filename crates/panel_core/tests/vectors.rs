@@ -15,6 +15,7 @@ use panel_core::{
 	phone,
 	place::PlaceLive,
 	pricing::{PricingInputs, PricingModel, price_of},
+	routing::PostalCode,
 };
 use serde_json::Value;
 
@@ -190,6 +191,16 @@ fn every_message_ref_as_an_operator_types_it() {
 	for v in list("message-ref.json") {
 		let typed = v["typed"].as_str().unwrap();
 		assert_eq!(MessageRef::from_typed(typed).ok().as_ref().map(MessageRef::as_str), v["ref"].as_str(), "{typed:?}");
+	}
+}
+
+#[test]
+fn every_postal_code_lead_created_carries() {
+	for v in list("postal-code.json") {
+		match v["code"].as_str() {
+			Some(code) => assert_eq!(PostalCode::parse(code).unwrap().as_str(), code),
+			None => assert!(PostalCode::parse(v["raw"].as_str().unwrap()).is_err(), "{v}"),
+		}
 	}
 }
 

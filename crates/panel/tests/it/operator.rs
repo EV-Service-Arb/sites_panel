@@ -44,6 +44,7 @@ async fn actions_are_events_and_move_the_projection() {
 				need: "  a leaking tap ".into(),
 				phone: Some("+33 6 00 00 00 00".into()),
 				channel: panel_core::fact::ManualChannel::PhoneInbound,
+				postal_code: None,
 			},
 			t(0),
 		)
@@ -240,6 +241,7 @@ async fn slices_places_payments_and_counts() {
 		need: "a boiler".into(),
 		phone: None,
 		channel: panel_core::fact::ManualChannel::PhoneInbound,
+		postal_code: None,
 	};
 	panel.create_lead(by, new, at(4)).await.unwrap();
 	let lead = |id: &str| LeadId::parse(id).unwrap();
@@ -366,6 +368,7 @@ async fn messenger_leads_by_hand() {
 		need: "a leak".into(),
 		phone: None,
 		channel,
+		postal_code: None,
 	};
 	let (wrote, _) = panel.create_lead(by, new(panel_core::fact::ManualChannel::Whatsapp), t(0)).await.unwrap();
 	let landing = [messenger_lead(t(1), "aquafix", "L-1", "telegram", "AQ-7K3F")];

@@ -23,6 +23,7 @@ use panel_core::{
 	event::Envelope,
 	ids::{EventId, LeadId, LocationId},
 	place::{Editor, FieldErrors, OpeningHours, PlaceSettings, check_hours},
+	routing::{Coverage, PostalCode, Why, check_priority},
 };
 use sa_wire::ids::BrandId;
 use serde_json::{Value, json};
@@ -129,10 +130,16 @@ pub struct NewMember {
 	pub hours: Value,
 	pub time_off: Vec<TimeOff>,
 	pub active: bool,
+	pub coverage: Coverage,
+	pub priority_bp: u32,
 }
 impl NewMember {
-	fn checked(self, worker: i64) -> Result<(Vec<OpeningHours>, Vec<TimeOff>, bool), CalendarError> {
+	fn checked(self, worker: i64) -> Result<(Vec<OpeningHours>, Self), CalendarError> {
 		let mut bad = check_time_off(&self.time_off);
+		bad.extend(self.coverage.check());
+		if let Err(why) = check_priority(self.priority_bp) {
+			bad.insert("priority_bp".into(), why.0);
+		}
 		let hours = check_hours(&self.hours).unwrap_or_else(|problems| {
 			for p in problems {
 				bad.insert(p.path.clone(), p.why());
@@ -140,7 +147,7 @@ impl NewMember {
 			Vec::new()
 		});
 		if bad.is_empty() {
-			Ok((hours, self.time_off, self.active))
+			Ok((hours, self))
 		} else {
 			tracing::debug!(worker, "a worker's week refused");
 			Err(CalendarError::Invalid(bad))
@@ -156,6 +163,8 @@ pub struct Appointment {
 	pub pii: Option<Value>,
 	/// Who gave its worker the slot last.
 	pub assigned: Option<Assigned>,
+	/// The panel's latest pick for it, and why.
+	pub pick: Option<Why>,
 }
 
 /// A worker's own appointments, as their screen reads them.
@@ -191,6 +200,8 @@ pub struct FreeWorker {
 	pub name: String,
 	/// Within their hours, off no time off, clear of every buffer: what the landing would offer.
 	pub fits: bool,
+	/// Whether they cover the lead's area.
+	pub covers: bool,
 }
 
 /// What a landing is answered for a place's free starts.
@@ -246,7 +257,7 @@ fn calendar_json(name: &str, time_zone: &str, settings: &Settings, places: &[Loc
 }
 
 fn member_json(m: &StoredMember) -> Value {
-	json!({"hours": m.hours, "time_off": m.time_off, "active": m.active})
+	json!({"hours": m.hours, "time_off": m.time_off, "active": m.active, "coverage": m.coverage, "priority_bp": m.priority_bp})
 }
 
 /// The next token after `last`: `now`, or a microsecond past `last` when that is not before it.
@@ -360,7 +371,7 @@ impl Panel {
 	/// A worker's week, time off and standing in a calendar, replaced whole; `expected`: the
 	/// `updated_at` read, `None` for a worker not in it yet.
 	pub async fn set_member(&self, editor: &Editor, calendar: i64, worker: i64, new: NewMember, expected: Option<Timestamp>, now: Timestamp) -> Result<CalendarView, CalendarError> {
-		let (hours, time_off, active) = new.checked(worker)?;
+		let (hours, new) = new.checked(worker)?;
 		let now = micros(now)?;
 		let mut tx = self.store.begin_write().await?;
 		let current = match calendars::calendar(&mut tx, calendar).await? {
@@ -370,15 +381,24 @@ impl Panel {
 		if calendars::worker_by_id(&mut tx, worker).await?.is_none() {
 			return Err(CalendarError::NotFound);
 		}
-		let was = calendars::members(&mut tx, calendar).await?.into_iter().find(|m| m.worker == worker);
+		let members = calendars::members(&mut tx, calendar).await?;
+		let was = members.iter().find(|m| m.worker == worker).cloned();
 		if expected.map(micros).transpose()? != was.as_ref().map(|m| m.updated_at) {
 			return Err(CalendarError::Conflict);
+		}
+		if was.is_none() && members.len() >= LIMITS.max_members {
+			return Err(CalendarError::Invalid(FieldErrors::from([(
+				"worker".to_owned(),
+				format!("the calendar has {} workers, the most it may", LIMITS.max_members),
+			)])));
 		}
 		let mut member = StoredMember {
 			worker,
 			hours,
-			time_off,
-			active,
+			time_off: new.time_off,
+			active: new.active,
+			coverage: new.coverage,
+			priority_bp: new.priority_bp,
 			updated_at: now,
 		};
 		let before = was.as_ref().map_or_else(|| json!({}), member_json);
@@ -438,8 +458,9 @@ impl Panel {
 		Ok(w)
 	}
 
-	/// A place's free starts over `days` local days from `from`.
-	pub async fn slots(&self, brand: &BrandId, slug: &LocationId, from: Date, days: u32, now: Timestamp) -> eyre::Result<LiveSlots> {
+	/// A place's free starts over `days` local days from `from` for a lead in `area`: those some active
+	/// worker covering it is free at. With an area asked, whether anyone covers it.
+	pub async fn slots(&self, brand: &BrandId, slug: &LocationId, from: Date, days: u32, area: Option<&PostalCode>, now: Timestamp) -> eyre::Result<LiveSlots> {
 		let mut conn = self.store.pool().acquire().await.wrap_err("a connection")?;
 		if places::place(&mut conn, brand, slug).await?.withdrawn {
 			return Ok(LiveSlots::Withdrawn);
@@ -447,7 +468,9 @@ impl Panel {
 		let Some(c) = calendars::of_place(&mut conn, brand, slug.as_str()).await? else {
 			return Ok(LiveSlots::None);
 		};
-		let days = free(&mut conn, &c, from, days, now)
+		let members = covering(&mut conn, c.id, area).await?;
+		let covered = area.map(|_| !members.is_empty());
+		let days = free(&mut conn, &c, &members, from, days, now)
 			.await?
 			.into_iter()
 			.map(|d| SlotDay {
@@ -460,18 +483,20 @@ impl Panel {
 			duration_minutes: c.settings.duration_minutes,
 			prepay: c.settings.prepay,
 			days,
+			covered,
 		}))
 	}
 
-	/// A calendar's free starts over `days` local days from `from`, each with who is free at it, as
-	/// its landings offer them; and its time zone.
-	pub async fn free_starts(&self, calendar: i64, from: Date, days: u32, now: Timestamp) -> Result<(String, Vec<FreeDay>), CalendarError> {
+	/// A calendar's free starts over `days` local days from `from` for a lead in `area`, each with who
+	/// is free at it, as its landings offer them; and its time zone.
+	pub async fn free_starts(&self, calendar: i64, from: Date, days: u32, area: Option<&PostalCode>, now: Timestamp) -> Result<(String, Vec<FreeDay>), CalendarError> {
 		let mut conn = self.store.pool().acquire().await.wrap_err("a connection")?;
 		let c = match calendars::calendar(&mut conn, calendar).await? {
 			Some(c) if !c.deleted => c,
 			_ => return Err(CalendarError::NotFound),
 		};
-		let days = free(&mut conn, &c, from, days, now).await?;
+		let members = covering(&mut conn, c.id, area).await?;
+		let days = free(&mut conn, &c, &members, from, days, now).await?;
 		Ok((c.time_zone, days))
 	}
 
@@ -507,12 +532,17 @@ impl Panel {
 			(Some(s), Some(e)) if s == start => e,
 			_ => g.end(start),
 		};
-		let members: Vec<Member> = active(&mut conn, c.id).await?.into_iter().filter(|m| Some(m.worker) != row.booking.worker).collect();
-		let ids: Vec<i64> = members.iter().map(|m| m.worker).collect();
+		let stored: Vec<StoredMember> = calendars::members(&mut conn, c.id)
+			.await?
+			.into_iter()
+			.filter(|m| m.active && Some(m.worker) != row.booking.worker)
+			.collect();
+		let ids: Vec<i64> = stored.iter().map(|m| m.worker).collect();
 		let day = SignedDuration::from_hours(24);
 		let busy = calendars::busy(&mut conn, &ids, start - day, start + day, now, Some((brand.as_str(), lead.as_str()))).await?;
 		let mut workers = Vec::new();
-		for m in &members {
+		for s in &stored {
+			let m = &as_member(s);
 			if busy.iter().any(|b| b.worker == m.worker && b.start < end && start < b.end) {
 				continue;
 			}
@@ -524,6 +554,7 @@ impl Panel {
 				worker: m.worker,
 				name,
 				fits: g.is_free(m, &busy, start),
+				covers: s.coverage.covers(row.postal_code.as_ref()),
 			});
 		}
 		Ok(FreeAt { start, end, workers })
@@ -735,14 +766,28 @@ impl Panel {
 		if let Err(r) = g.check_start(start, now) {
 			return Ok(Err(Outcome::Rejected(r.reason())));
 		}
-		let members = active(tx, calendar.id).await?;
-		let workers: Vec<i64> = members.iter().map(|m| m.worker).collect();
-		let day = SignedDuration::from_hours(24);
-		let busy = calendars::busy(tx, &workers, start - day, start + day, now, None).await?;
-		let Some(worker) = g.pick(&members, &busy, start) else {
-			return Ok(Err(Outcome::Rejected(Rejection::SlotTaken.reason())));
+		let area = current.postal_code.clone();
+		let eligible = crate::routing::eligible(tx, &calendar, area.as_ref(), start, now).await?;
+		let Some(ranking) = eligible.ranking else {
+			let refused = eligible.refusal().expect("nobody eligible is a refusal");
+			return Ok(Err(Outcome::Rejected(refused.reason())));
 		};
-		let mut properties = json!({"workerId": worker, "startAt": start.to_string(), "endAt": g.end(start).to_string()});
+		let draw = self.key.routing_draw(env.id.raw());
+		let (worker, mode) = ranking.pick(draw);
+		let why = Why {
+			calendar_id: calendar.id,
+			area,
+			mode,
+			draw: i64::try_from(draw).expect("a draw is below 2^53"),
+			explore_bp: ranking.explore_bp,
+			prior_assignments: calendar.settings.routing.prior_assignments,
+			currency: calendar.settings.routing.currency.clone(),
+			calendar_assignments: eligible.total.assignments,
+			calendar_value: eligible.total.value,
+			candidates: ranking.scored,
+			excluded: eligible.excluded,
+		};
+		let mut properties = json!({"workerId": worker, "startAt": start.to_string(), "endAt": g.end(start).to_string(), "routing": why});
 		if calendar.settings.prepay.is_some() {
 			properties["holdUntil"] = json!((now + SignedDuration::from_mins(LIMITS.hold_minutes)).min(start - SignedDuration::from_micros(1)).to_string());
 		}
@@ -769,7 +814,8 @@ impl Panel {
 				_ => None,
 			};
 			let assigned = calendars::last_assigned(&mut conn, &lead.brand_id, &lead.lead_id).await?;
-			out.push(Appointment { lead, pii, assigned });
+			let pick = crate::store::routing::pick_of(&mut conn, &lead.brand_id, &lead.lead_id).await?.map(|(_, why)| why);
+			out.push(Appointment { lead, pii, assigned, pick });
 		}
 		Ok(out)
 	}
@@ -812,10 +858,9 @@ async fn native_stays(conn: &mut SqliteConnection, brand: &BrandId, leaving: &[L
 	Ok(())
 }
 
-/// A calendar's free starts over `days` local days from `from`, among its active workers' appointments in any calendar.
-async fn free(conn: &mut SqliteConnection, c: &StoredCalendar, from: Date, days: u32, now: Timestamp) -> eyre::Result<Vec<FreeDay>> {
+/// A calendar's free starts over `days` local days from `from`, among `members`' appointments in any calendar.
+async fn free(conn: &mut SqliteConnection, c: &StoredCalendar, members: &[Member], from: Date, days: u32, now: Timestamp) -> eyre::Result<Vec<FreeDay>> {
 	let g = grid(c)?;
-	let members = active(conn, c.id).await?;
 	let start = from.to_zoned(g.tz.clone()).wrap_err("a day's start")?.timestamp() - SignedDuration::from_hours(24);
 	let last = from
 		.checked_add(jiff::Span::new().days(i64::from(days)))
@@ -826,21 +871,30 @@ async fn free(conn: &mut SqliteConnection, c: &StoredCalendar, from: Date, days:
 		+ SignedDuration::from_hours(24);
 	let workers: Vec<i64> = members.iter().map(|m| m.worker).collect();
 	let busy = calendars::busy(conn, &workers, start, last, now, None).await?;
-	Ok(g.free(&members, &busy, now, from, days))
+	Ok(g.free(members, &busy, now, from, days))
+}
+
+/// A calendar's active workers covering `area` (`None`: a lead that said none).
+async fn covering(conn: &mut SqliteConnection, calendar: i64, area: Option<&PostalCode>) -> eyre::Result<Vec<Member>> {
+	Ok(calendars::members(conn, calendar)
+		.await?
+		.iter()
+		.filter(|m| m.active && m.coverage.covers(area))
+		.map(as_member)
+		.collect())
+}
+
+pub(crate) fn as_member(m: &StoredMember) -> Member {
+	Member {
+		worker: m.worker,
+		hours: m.hours.clone(),
+		time_off: m.time_off.clone(),
+	}
 }
 
 /// A calendar's active workers.
 pub(crate) async fn active(conn: &mut SqliteConnection, calendar: i64) -> eyre::Result<Vec<Member>> {
-	Ok(calendars::members(conn, calendar)
-		.await?
-		.into_iter()
-		.filter(|m| m.active)
-		.map(|m| Member {
-			worker: m.worker,
-			hours: m.hours,
-			time_off: m.time_off,
-		})
-		.collect())
+	Ok(calendars::members(conn, calendar).await?.iter().filter(|m| m.active).map(as_member).collect())
 }
 
 async fn view(conn: &mut SqliteConnection, calendar: StoredCalendar) -> eyre::Result<CalendarView> {

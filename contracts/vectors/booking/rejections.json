@@ -20,6 +20,10 @@
     "code": "already_booked"
   },
   {
+    "reason": "area_not_covered: no active worker of the calendar covers the lead's postal code",
+    "code": "area_not_covered"
+  },
+  {
     "reason": "properties.start_at is required with provider native, and only there",
     "code": null
   },

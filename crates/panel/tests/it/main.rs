@@ -7,4 +7,5 @@ mod live;
 mod operator;
 mod places;
 mod pricing;
+mod routing;
 mod schema;

@@ -84,6 +84,17 @@ impl DataKey {
 		mac
 	}
 
+	/// The draw of a native request's pick: a MAC of its event id under a key derived from this
+	/// one, 0 to `routing::MAX_DRAW`. Nobody without the key can steer it, and the request drawn again — its
+	/// transaction rolled back — draws the same.
+	pub fn routing_draw(&self, event_id: uuid::Uuid) -> u64 {
+		let derived = self.derive(b"sa-panel/routing-draw/v1");
+		let mut mac = <Hmac<Sha256> as hmac::KeyInit>::new_from_slice(derived.as_slice()).expect("HMAC accepts any key length");
+		mac.update(event_id.as_bytes());
+		let bytes: [u8; 8] = mac.finalize().into_bytes()[..8].try_into().expect("a SHA-256 MAC has 32 bytes");
+		u64::from_be_bytes(bytes) >> 11
+	}
+
 	/// A key for one purpose, named by `label`, that says nothing of this one or the others.
 	fn derive(&self, label: &[u8]) -> Zeroizing<[u8; 32]> {
 		let mut derived = Zeroizing::new([0u8; 32]);

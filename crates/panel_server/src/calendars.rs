@@ -3,9 +3,9 @@
 //! and the landings' free starts under `/api/internal`, which has no assertion.
 //!
 //! ```text
-//! GET /api/internal/brands/{brand}/locations/{slug}/slots?from=YYYY-MM-DD&days=1..31
-//!     Slots; {} for a place in no calendar or unknown; 404 only when withdrawn; 400 for a query
-//!     that is not one
+//! GET /api/internal/brands/{brand}/locations/{slug}/slots?from=YYYY-MM-DD&days=1..31[&postal_code=63000]
+//!     Slots (`covered` too when a postal code was asked); {} for a place in no calendar or
+//!     unknown; 404 only when withdrawn; 400 for a query that is not one
 //! ```
 
 use std::{
@@ -25,15 +25,17 @@ use jiff::{SignedDuration, Timestamp};
 use panel::{
 	Panel,
 	calendar::{Appointment, CalendarError, CalendarView, LiveSlots, NewCalendar, NewMember, NewWorker},
+	routing::Shares,
 	store::calendars::{StoredChange, StoredWorker},
 };
 use panel_core::{
-	booking::{BookingStatus, Closed},
+	booking::{BookingStatus, Closed, Rejection},
 	calendar::{LIMITS, Settings, TimeOff},
 	fact::LeadFlow,
 	ids::{LeadId, LocationId},
-	place::OpeningHours,
+	place::{FieldErrors, OpeningHours},
 	pricing::InputId,
+	routing::{Changed, Coverage, Mode, Out, PostalCode, Routing, Scored, Why},
 };
 use sa_auth::{Gate, Jobs, Leads, Places, Work};
 use sa_wire::ids::BrandId;
@@ -74,6 +76,9 @@ pub(crate) fn routes() -> Vec<ApiRoute> {
 		ApiRoute::new(M::GET, "/calendars/{id}/history", work, calendar_history),
 		ApiRoute::new(M::PUT, "/calendars/{id}/workers/{worker}", edit, set_member),
 		ApiRoute::new(M::GET, "/calendars/{id}/slots", work, free_starts),
+		ApiRoute::new(M::GET, "/calendars/{id}/routing", work, standing),
+		ApiRoute::new(M::GET, "/calendars/{id}/routing/preview", work, preview),
+		ApiRoute::new(M::GET, "/calendars/{id}/routing/workers/{worker}", work, worker_picks),
 		ApiRoute::new(M::GET, "/calendars/{id}/appointments", work, appointments),
 		ApiRoute::new(M::GET, "/calendars/{id}/appointments/{brand}/{lead}/free", work, free_workers),
 		ApiRoute::new(M::GET, "/workers", work, list_workers),
@@ -143,6 +148,10 @@ struct MemberDto {
 	time_off: Vec<TimeOff>,
 	/// Given slots.
 	active: bool,
+	/// The areas they serve in this calendar: `"all"` (a lead that said none too), or postal codes.
+	coverage: Coverage,
+	/// The operator's priority: 10 000 is 1×, 0 reached by the random share alone.
+	priority_bp: u32,
 	/// What a change of it must name as `expected_updated_at`.
 	updated_at: Timestamp,
 }
@@ -165,6 +174,8 @@ fn calendar_dto(v: CalendarView, caller: &Caller) -> CalendarDto {
 				hours: m.member.hours,
 				time_off: m.member.time_off,
 				active: m.member.active,
+				coverage: m.member.coverage,
+				priority_bp: m.member.priority_bp,
 				updated_at: m.member.updated_at,
 			})
 			.collect(),
@@ -342,20 +353,28 @@ struct MemberBody {
 	/// At most 100 spans, each ending after it starts.
 	time_off: Vec<TimeOff>,
 	active: bool,
+	/// `"all"`, or at most 500 postal codes, each once.
+	coverage: Coverage,
+	/// 0–100 000; 10 000 is 1×.
+	priority_bp: u32,
 	/// The `updated_at` read; null (or absent) for a worker not in the calendar yet.
 	#[serde(default)]
 	expected_updated_at: Option<Timestamp>,
 }
 
-/// A worker's week, time off and standing in a calendar, replaced whole (added when new).
+/// A worker's week, time off, coverage, priority and standing in a calendar, replaced whole (added
+/// when new).
 ///
 /// 404 for a calendar or worker not there; 409 `stale`; 422 `invalid_calendar` naming each
-/// refused field (`hours[0].opens`, `time_off[1].to`).
+/// refused field (`hours[0].opens`, `time_off[1].to`, `coverage[2]`, `priority_bp`), and a 65th
+/// worker (`worker`).
 async fn set_member(State(panel): State<Panel>, caller: Caller, Ids(MemberPath { id, worker }): Ids<MemberPath>, Body(b): Body<MemberBody>) -> ApiResult<Json<CalendarDto>> {
 	let new = NewMember {
 		hours: b.hours,
 		time_off: b.time_off,
 		active: b.active,
+		coverage: b.coverage,
+		priority_bp: b.priority_bp,
 	};
 	let v = panel.set_member(&editor(&caller), id, worker, new, b.expected_updated_at, Timestamp::now()).await?;
 	Ok(Json(calendar_dto(v, &caller)))
@@ -394,6 +413,8 @@ struct AppointmentDto {
 	pii: Option<Value>,
 	/// Who gave its worker the slot last; null while none did.
 	assigned: Option<AssignedDto>,
+	/// The panel's latest pick for it, as journaled: whom it ranked, the draw, who it left out.
+	pick: Option<Why>,
 	/// While its slot is held for a deposit: the link the customer pays by, the one the landing
 	/// sends them to.
 	pay_url: Option<String>,
@@ -403,7 +424,7 @@ struct AppointmentDto {
 #[derive(JsonSchema, Serialize)]
 #[schemars(rename = "Assigned")]
 struct AssignedDto {
-	/// The operator's user id; null: the panel picked as the visitor booked (the fewest that day).
+	/// The operator's user id; null: the panel picked as the visitor booked (its `pick` says why).
 	by: Option<uuid::Uuid>,
 	at: Timestamp,
 }
@@ -427,6 +448,7 @@ impl From<Appointment> for AppointmentDto {
 			estimate_inputs: r.estimate_inputs,
 			pii: picked(a.pii, &["name", "phone", "address", "need"]),
 			assigned: a.assigned.map(|x| AssignedDto { by: x.by, at: x.at }),
+			pick: a.pick,
 			pay_url: None,
 		}
 	}
@@ -473,6 +495,9 @@ struct SlotsQuery {
 	from: jiff::civil::Date,
 	/// 1–31.
 	days: u32,
+	/// The lead's area: only the workers covering it. Absent: a lead that said none, which only
+	/// the workers covering `all` take.
+	postal_code: Option<PostalCode>,
 }
 
 /// A calendar's free starts, each with who is free at it.
@@ -503,15 +528,16 @@ struct FreeStartDto {
 	worker_ids: Vec<i64>,
 }
 
-/// The calendar's free starts over `days` local days from `from`: the starts its landings offer
-/// (no sooner than the notice, none past the horizon), each with the workers free at it.
+/// The calendar's free starts over `days` local days from `from` for a lead in `postal_code`: the
+/// starts its landings offer (no sooner than the notice, none past the horizon), each with the
+/// covering workers free at it.
 ///
 /// 400 for `days` out of 1–31.
 async fn free_starts(State(panel): State<Panel>, Ids(CalendarPath { id }): Ids<CalendarPath>, Params(q): Params<SlotsQuery>) -> ApiResult<Json<SlotsDto>> {
 	if !(1..=LIMITS.max_slot_days).contains(&q.days) {
 		return Err(Refusal::new(Code::BadRequest, "days is 1 to 31"));
 	}
-	let (time_zone, days) = panel.free_starts(id, q.from, q.days, Timestamp::now()).await?;
+	let (time_zone, days) = panel.free_starts(id, q.from, q.days, q.postal_code.as_ref(), Timestamp::now()).await?;
 	let days = days
 		.into_iter()
 		.map(|d| FreeDayDto {
@@ -528,6 +554,366 @@ async fn free_starts(State(panel): State<Panel>, Ids(CalendarPath { id }): Ids<C
 		})
 		.collect();
 	Ok(Json(SlotsDto { time_zone, days }))
+}
+
+/// How a calendar's workers stand for routing.
+#[derive(JsonSchema, Serialize)]
+#[schemars(rename = "RoutingStanding")]
+struct StandingDto {
+	calendar_id: i64,
+	routing: Routing,
+	/// The settings' revision (1: as created), who saved it and when.
+	revision: u32,
+	revised_by: String,
+	revised_at: Timestamp,
+	/// The assignments counted are those whose slot started in `[counted_from, counted_to)`; the
+	/// picks counted, those made from `counted_from` on.
+	counted_from: Timestamp,
+	counted_to: Timestamp,
+	/// The calendar's record: what a worker's own is weighed against.
+	assignments: i64,
+	value: i64,
+	/// The panel's picks counted.
+	picks: u32,
+	/// The changes within the window that moved the shares, oldest first.
+	markers: Vec<MarkerDto>,
+	/// The random share by local month, oldest first, every month of the window.
+	exploration: Vec<ExploredMonthDto>,
+	/// By rank, the first the one a pick would take with everyone free.
+	workers: Vec<WorkerStandingDto>,
+}
+
+#[derive(JsonSchema, Serialize)]
+#[schemars(rename = "RoutingMarker")]
+struct MarkerDto {
+	at: Timestamp,
+	by: String,
+	/// Null: the calendar's settings.
+	worker_id: Option<i64>,
+	changed: Changed,
+}
+
+#[derive(JsonSchema, Serialize)]
+#[schemars(rename = "RoutingExploredMonth")]
+struct ExploredMonthDto {
+	/// Its first day.
+	month: jiff::civil::Date,
+	picks: u32,
+	/// The random picks each worker got.
+	explored: Vec<WorkerCount>,
+	/// What the random picks gave up against always taking the first: Σ(first's ev − chosen's ev),
+	/// in thousandths of a minor unit; per request, divided by `picks`.
+	given_up_millicents: i64,
+	given_up_per_pick_millicents: i64,
+}
+
+#[derive(JsonSchema, Serialize)]
+struct WorkerCount {
+	worker_id: i64,
+	n: u32,
+}
+
+/// What a worker received of the picks against what the picks implied.
+#[derive(JsonSchema, Serialize)]
+#[schemars(rename = "RoutingShares")]
+struct SharesDto {
+	/// The picks that chose them, and of those, the ones drawn at random.
+	received: u32,
+	explored: u32,
+	/// Σp over the picks they were a candidate of, in millionths: how many they were to receive.
+	implied_ppm: u64,
+	/// Σp(1−p), in millionths: the variance around implied; its square root is the band's half width.
+	variance_ppm: u64,
+}
+
+impl From<Shares> for SharesDto {
+	fn from(s: Shares) -> Self {
+		Self {
+			received: s.received,
+			explored: s.explored,
+			implied_ppm: s.implied_ppm,
+			variance_ppm: s.variance_ppm,
+		}
+	}
+}
+
+#[derive(JsonSchema, Serialize)]
+#[schemars(rename = "RoutingWeek")]
+struct WeekDto {
+	/// Its local Monday.
+	week: jiff::civil::Date,
+	#[serde(flatten)]
+	shares: SharesDto,
+}
+
+#[derive(JsonSchema, Serialize)]
+#[schemars(rename = "WorkerStanding")]
+struct WorkerStandingDto {
+	worker_id: i64,
+	name: String,
+	active: bool,
+	coverage: Coverage,
+	priority_bp: u32,
+	/// 1 the first.
+	rank: usize,
+	/// Counted assignments, and the commission they brought (minor units of `routing.currency`).
+	assignments: i64,
+	value: i64,
+	/// Expected commission of their next assignment, in thousandths of a minor unit, and it times
+	/// their priority.
+	ev_millicents: i64,
+	score_millicents: i64,
+	/// Of the counted: closed done, no-show, still booked, with a payment, done without one.
+	done: u32,
+	no_show: u32,
+	open: u32,
+	paid: u32,
+	done_unpaid: u32,
+	/// Of the counted, those the random share gave them, and their commission.
+	explored_assignments: i64,
+	explored_value: i64,
+	/// Over the window's picks.
+	shares: SharesDto,
+	/// By local week, oldest first, every week of the window.
+	weeks: Vec<WeekDto>,
+	/// Slots operators gave them.
+	operator_assigns: u32,
+}
+
+/// Each worker of a calendar as routing sees them now: their record, ev and score, their rank,
+/// the share they received against what the picks implied (overall and by week, with the changes
+/// that moved it), and what the random share cost by month.
+///
+/// 500 when a counted lead has a payment in another currency than the calendar routes by.
+async fn standing(State(panel): State<Panel>, Ids(CalendarPath { id }): Ids<CalendarPath>) -> ApiResult<Json<StandingDto>> {
+	let s = panel.standing(id, Timestamp::now()).await?;
+	Ok(Json(StandingDto {
+		calendar_id: s.calendar.id,
+		routing: s.calendar.settings.routing,
+		revision: s.revision.n,
+		revised_by: s.revision.by,
+		revised_at: s.revision.at,
+		counted_from: s.counted_from,
+		counted_to: s.counted_to,
+		assignments: s.total.assignments,
+		value: s.total.value,
+		picks: s.picks,
+		markers: s
+			.markers
+			.into_iter()
+			.map(|m| MarkerDto {
+				at: m.at,
+				by: m.by,
+				worker_id: m.worker,
+				changed: m.changed,
+			})
+			.collect(),
+		exploration: s
+			.exploration
+			.into_iter()
+			.map(|m| ExploredMonthDto {
+				month: m.month,
+				picks: m.picks,
+				explored: m.explored.into_iter().map(|(worker_id, n)| WorkerCount { worker_id, n }).collect(),
+				given_up_millicents: m.given_up_millicents,
+				given_up_per_pick_millicents: if m.picks == 0 { 0 } else { m.given_up_millicents / i64::from(m.picks) },
+			})
+			.collect(),
+		workers: s
+			.workers
+			.into_iter()
+			.map(|w| WorkerStandingDto {
+				worker_id: w.member.worker,
+				name: w.name,
+				active: w.member.active,
+				coverage: w.member.coverage,
+				priority_bp: w.member.priority_bp,
+				rank: w.rank,
+				assignments: w.scored.assignments,
+				value: w.scored.value,
+				ev_millicents: w.scored.ev_millicents,
+				score_millicents: w.scored.score_millicents,
+				done: w.done,
+				no_show: w.no_show,
+				open: w.open,
+				paid: w.paid,
+				done_unpaid: w.done_unpaid,
+				explored_assignments: w.explored.assignments,
+				explored_value: w.explored.value,
+				shares: w.shares.into(),
+				weeks: w.weeks.into_iter().map(|(week, s)| WeekDto { week, shares: s.into() }).collect(),
+				operator_assigns: w.operator_assigns,
+			})
+			.collect(),
+	}))
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct PreviewQuery {
+	start_at: Timestamp,
+	/// The lead's area; absent: a lead that said none.
+	postal_code: Option<PostalCode>,
+	/// A what-if: this worker at `priority_bp` — both or neither.
+	worker_id: Option<i64>,
+	priority_bp: Option<u32>,
+}
+
+/// Who the next request at a start, from an area, would go to.
+#[derive(JsonSchema, Serialize)]
+#[schemars(rename = "RoutingPreview")]
+struct PreviewDto {
+	start_at: Timestamp,
+	end_at: Timestamp,
+	postal_code: Option<PostalCode>,
+	/// Why the request would be refused; null: it would be given.
+	refused: Option<Rejection>,
+	explore_bp: u32,
+	/// The calendar's record the evs are weighed against.
+	assignments: i64,
+	value: i64,
+	/// Ranked, each with the chance the pick would give them: the first is the pick outside the
+	/// random share.
+	candidates: Vec<Scored>,
+	excluded: Vec<Out>,
+	/// Asked a what-if: this request's candidates under it, and each worker's implied share of the
+	/// window's picks as they were and as they would have been.
+	what_if: Option<WhatIfDto>,
+}
+
+#[derive(JsonSchema, Serialize)]
+#[schemars(rename = "RoutingWhatIf")]
+struct WhatIfDto {
+	worker_id: i64,
+	priority_bp: u32,
+	candidates: Vec<Scored>,
+	implied: Vec<ImpliedDto>,
+}
+
+#[derive(JsonSchema, Serialize)]
+struct ImpliedDto {
+	worker_id: i64,
+	/// In millionths of a pick.
+	implied_ppm: u64,
+	what_if_ppm: u64,
+}
+
+/// Who a request from `postal_code` at `start_at` would go to now, and each eligible worker's
+/// chance; who could not take it, and why. With `worker_id` and `priority_bp`: how that priority
+/// would rank this request, and move the shares the window's picks implied.
+///
+/// 422 `invalid_calendar` for one of `worker_id`, `priority_bp` without the other, a priority out
+/// of range or a worker not of the calendar.
+async fn preview(State(panel): State<Panel>, Ids(CalendarPath { id }): Ids<CalendarPath>, Params(q): Params<PreviewQuery>) -> ApiResult<Json<PreviewDto>> {
+	let what_if = match (q.worker_id, q.priority_bp) {
+		(Some(w), Some(bp)) => Some((w, bp)),
+		(None, None) => None,
+		_ => return Err(CalendarError::Invalid(FieldErrors::from([("worker_id".to_owned(), "and priority_bp come together".to_owned())])).into()),
+	};
+	let p = panel.preview(id, q.start_at, q.postal_code, what_if, Timestamp::now()).await?;
+	let routing = panel.calendar(id).await?.ok_or(Refusal::new(Code::NotFound, "not found"))?.calendar.settings.routing;
+	Ok(Json(PreviewDto {
+		start_at: p.start,
+		end_at: p.end,
+		postal_code: p.area,
+		refused: p.refused,
+		explore_bp: routing.explore_bp,
+		assignments: p.eligible.total.assignments,
+		value: p.eligible.total.value,
+		candidates: p.eligible.ranking.map(|r| r.scored).unwrap_or_default(),
+		excluded: p.eligible.excluded,
+		what_if: p.what_if.map(|w| WhatIfDto {
+			worker_id: w.worker,
+			priority_bp: w.priority_bp,
+			candidates: w.candidates,
+			implied: w
+				.implied_ppm
+				.into_iter()
+				.map(|(worker_id, (implied_ppm, what_if_ppm))| ImpliedDto {
+					worker_id,
+					implied_ppm,
+					what_if_ppm,
+				})
+				.collect(),
+		}),
+	}))
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct WorkerPath {
+	id: i64,
+	worker: i64,
+}
+
+/// A worker's picks in a calendar and their ev over the window.
+#[derive(JsonSchema, Serialize)]
+#[schemars(rename = "WorkerPicks")]
+struct WorkerPicksDto {
+	/// Newest first.
+	picks: Vec<PickOutcomeDto>,
+	/// Oldest first: at each pick they were a candidate of, their ev and score then.
+	series: Vec<EvPointDto>,
+}
+
+#[derive(JsonSchema, Serialize)]
+struct PickOutcomeDto {
+	brand_id: String,
+	lead_id: String,
+	picked_at: Timestamp,
+	mode: Mode,
+	p_ppm: u32,
+	/// The lead's slot now; null once canceled without one.
+	start_at: Option<Timestamp>,
+	status: BookingStatus,
+	/// False: an operator gave the slot to another since.
+	still_theirs: bool,
+	/// Minor units of the calendar's routing currency.
+	commission: i64,
+	/// When its outcome counts toward their record: the slot's start plus the maturity.
+	matures_at: Option<Timestamp>,
+}
+
+#[derive(JsonSchema, Serialize)]
+struct EvPointDto {
+	at: Timestamp,
+	ev_millicents: i64,
+	score_millicents: i64,
+}
+
+/// The picks of the window that chose a worker, each with what became of its lead and when it
+/// counts; and their ev and score at each pick they were a candidate of.
+///
+/// 404 for a calendar not there or a worker not of it.
+async fn worker_picks(State(panel): State<Panel>, Ids(WorkerPath { id, worker }): Ids<WorkerPath>) -> ApiResult<Json<WorkerPicksDto>> {
+	let w = panel.worker_picks(id, worker, Timestamp::now()).await?;
+	let maturity = SignedDuration::from_hours(24 * i64::from(w.maturity_days));
+	Ok(Json(WorkerPicksDto {
+		picks: w
+			.picks
+			.into_iter()
+			.map(|o| PickOutcomeDto {
+				brand_id: o.brand,
+				lead_id: o.lead,
+				picked_at: o.at,
+				mode: o.mode,
+				p_ppm: o.p_ppm,
+				start_at: o.start_at,
+				status: o.status,
+				still_theirs: o.still_theirs,
+				commission: o.commission,
+				matures_at: o.start_at.map(|s| s + maturity),
+			})
+			.collect(),
+		series: w
+			.series
+			.into_iter()
+			.map(|(at, ev_millicents, score_millicents)| EvPointDto {
+				at,
+				ev_millicents,
+				score_millicents,
+			})
+			.collect(),
+	}))
 }
 
 /// `{id}/appointments/{brand}/{lead}`.
@@ -561,6 +947,8 @@ struct FreeWorkerDto {
 	name: String,
 	/// Within their hours, clear of time off and buffers; false: an operator's call past them.
 	fits: bool,
+	/// Whether they cover the lead's area; false: an operator's call past it.
+	covers: bool,
 }
 
 /// The calendar's workers with no other appointment over a lead's slot (at `start_at`, else where
@@ -579,6 +967,7 @@ async fn free_workers(State(panel): State<Panel>, Ids(AppointmentPath { id, bran
 				worker_id: w.worker,
 				name: w.name,
 				fits: w.fits,
+				covers: w.covers,
 			})
 			.collect(),
 	}))
@@ -818,13 +1207,18 @@ pub(crate) async fn live(State(panel): State<Panel>, Path((brand, slug)): Path<(
 	let Some(days) = q.get("days").and_then(|d| d.parse::<u32>().ok()).filter(|d| (1..=LIMITS.max_slot_days).contains(d)) else {
 		return bad("days is 1 to 31");
 	};
-	if q.keys().any(|k| k != "from" && k != "days") {
-		return bad("only from and days");
+	if q.keys().any(|k| !["from", "days", "postal_code"].contains(&k.as_str())) {
+		return bad("only from, days and postal_code");
 	}
+	let area = match q.get("postal_code").map(|c| PostalCode::parse(c)) {
+		Some(Err(_)) => return bad("postal_code is five digits"),
+		Some(Ok(c)) => Some(c),
+		None => None,
+	};
 	let (Ok(brand), Ok(slug)) = (BrandId::parse(&brand), LocationId::parse(&slug)) else {
 		return Json(json!({})).into_response();
 	};
-	match panel.slots(&brand, &slug, from, days, Timestamp::now()).await {
+	match panel.slots(&brand, &slug, from, days, area.as_ref(), Timestamp::now()).await {
 		Ok(LiveSlots::Slots(s)) => Json(s).into_response(),
 		Ok(LiveSlots::None) => Json(json!({})).into_response(),
 		Ok(LiveSlots::Withdrawn) => (StatusCode::NOT_FOUND, Json(json!({ "error": "not_found" }))).into_response(),

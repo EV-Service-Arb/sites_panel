@@ -47,8 +47,9 @@ crates/panel_core/                   no I/O: no database, network, clock or rand
                                      the cent
   src/booking.rs                     providers, a place's booking config and its URL rule, a
                                      lead's booking folded
-  src/calendar.rs                    a calendar's settings, its grid of starts, who is free and
-                                     who gets a slot
+  src/calendar.rs                    a calendar's settings, its grid of starts, who is free
+  src/routing.rs                     coverage by postal code, a worker's ev and score, the ranking,
+                                     the pick and its why
   src/phone.rs                       a typed phone number as the funnel reads it (E.164)
 crates/panel/                        the engine
   src/lib.rs                         the `Panel` facade: ingest under a grant, PII, rebuild
@@ -74,6 +75,9 @@ crates/panel/                        the engine
                                      PullSource), matching, the leased pull
   src/calendar.rs                    calendars and workers changed, the slots, a native request's
                                      worker, an operator's assign, a worker's jobs, lapsed holds
+  src/routing.rs                     who of a calendar is eligible, the records from leads and
+                                     payments; the standing, the preview and a worker's picks
+  src/store/routing.rs               the counted assignments, routing_picks
   src/deposit.rs                     a held slot's deposit: the pay token, a payment journaled and
                                      what became of its slot (booked, given back, refunded)
   src/invoices.rs                    invoices issued through banking, mirrored, confirmed
@@ -273,6 +277,9 @@ PUT    /calendars/{id}
 DELETE /calendars/{id}
 GET    /calendars/{id}/{history,appointments,slots}
 GET    /calendars/{id}/appointments/{brand}/{lead}/free
+GET    /calendars/{id}/routing
+GET    /calendars/{id}/routing/preview
+GET    /calendars/{id}/routing/workers/{worker}
 PUT    /calendars/{id}/workers/{worker}
 GET    /workers
 POST   /workers
@@ -843,12 +850,15 @@ no default (`panel_core::calendar::Settings`):
 ```text
 duration_minutes 5–720   step_minutes 5–720   buffer_minutes 0–240   notice_minutes 0–43200
 horizon_days 1–366 (today and the days after, local)   prepay {amount_cents, currency} | null
+routing {explore_bp 0–10000, window_days 1–366, maturity_days ≤ window_days, prior_assignments, currency}
 ```
 
 Workers are people (name, email lowercase, phone E.164), one across calendars, never deleted (the
 journal names them); the first user assertion carrying the email with `email_verified` binds its
 `sub` (on a `sa:sites:jobs:own` request). In a calendar each has a week (the places' `hours` shape
-and rule, in the calendar's zone), time off as instants `[{from, to}]`, and `active`. Tables
+and rule, in the calendar's zone), time off as instants `[{from, to}]`, `active`, the areas they
+cover (`coverage`: `"all"`, or ≤ 500 five-digit postal codes) and the operator's `priority_bp`
+(0–100 000, 10 000 = 1×); at most 64 workers a calendar. Tables
 `calendars` (deleted softly), `calendar_places`, `workers`, `calendar_workers`; every change of a
 calendar or of a worker's standing in it goes to append-only `calendar_changes` in its write
 transaction, under `expected_updated_at` (409 `stale`), as places' settings do.
@@ -863,10 +873,10 @@ transaction, under `expected_updated_at` (409 `stale`), as places' settings do.
 - **The pick**, in the transaction that journals a native `booking.requested` (BEGIN IMMEDIATE, so
   two visitors never take one slot): its lead booked already → `already_booked`; its place in no
   calendar → `native_without_calendar`; off the grid → `slot_off_grid`; sooner than the notice or
-  past the horizon → `slot_out_of_range`; else of the active workers free then, the one with the
-  fewest appointments that local day (every calendar), then the lowest id, given it by
-  `booking.assigned` (kind booking, id derived from the request's, `occurred_at` after it); none →
-  `slot_taken`. A rejection journals neither event: the page offers another start. With
+  past the horizon → `slot_out_of_range`; no active worker covering the lead's postal code (a lead
+  without one: those covering `all`) → `area_not_covered`; none of them free then → `slot_taken`;
+  else [Routing](#routing) picks, given it by `booking.assigned` (kind booking, id derived from the
+  request's, `occurred_at` after it, `routing` its why). A rejection journals neither event: the page offers another start. With
   `prepay` the slot is `held` 15 minutes (`hold_until`, never past the start) until
   `booking.paid`; the slots read treats a lapsed hold as free at once, and a pass every minute
   cancels it (`booking.status_changed{canceled}`, kind booking) if it is still held then.
@@ -898,10 +908,11 @@ transaction, under `expected_updated_at` (409 `stale`), as places' settings do.
   lead, so the fold reads it last.
 
 ```text
-GET /api/internal/brands/{brand}/locations/{slug}/slots?from=YYYY-MM-DD&days=1..31
+GET /api/internal/brands/{brand}/locations/{slug}/slots?from=YYYY-MM-DD&days=1..31[&postal_code=63000]
      no assertion, with the places' reads (32 at once, 3 s)
-     200 {time_zone, duration_minutes, prepay, days: [{date, starts: ["HH:MM", …]}]}: the starts
-     some active worker is free at, no sooner than the notice, none past the horizon; {} for a place
+     200 {time_zone, duration_minutes, prepay, days: [{date, starts: ["HH:MM", …]}], covered?}: the
+     starts some active worker covering the postal code (none asked: covering all) is free at, no
+     sooner than the notice, none past the horizon; covered only when a postal code was asked; {} for a place
      in no calendar, unknown, or a brand or slug that cannot be one; 404 only when withdrawn;
      400 for another query
 ```
@@ -916,6 +927,42 @@ start with the workers free at it), and a worker's own (`sa:sites:jobs:own`): `G
 who they are and their slots only, each with its calendar's `time_zone` and the customer's name,
 phone, address, need and locality, and `POST /jobs/{brand}/{lead}/status {done|no_show}` (404 for
 one not theirs). The `booked` note names the worker.
+
+### Routing
+
+```text
+native request ─▶ members ─ active? covers the lead's postal code? free at the start? ─▶ eligible | excluded{why}
+records: the calendar's leads with a worker, slot started in [now − window_days, now − maturity_days),
+         not canceled; value = their payments' commission in routing.currency
+ev_w    = (v_w·N + k·V) / ((n_w + k)·N)       n_w, v_w theirs; N, V the calendar's; k prior_assignments
+score_w = ev_w · priority_bp / 10 000         exploit order: score ↓, that day's load ↑, id ↑
+draw    = HMAC(PANEL_DATA_KEY-derived, request id) mod 2^53
+          draw mod 10 000 < explore_bp ─▶ explore: eligible by id, the (draw / 10 000) mod n-th
+          else                         ─▶ exploit: the first
+p_w     = (10 000 − explore_bp)·[first] + explore_bp / n   (journaled per candidate, in millionths)
+```
+
+Coverage is by postal code because a landing knows no point, only what the visitor types
+(`postalCodeOf`; five digits — France's and the US' shape, the one this assumes). Every
+`booking.assigned` the panel makes carries `routing` (`RoutingPick`: the area, the mode, the draw,
+explore_bp, the calendar's record, every candidate with its record, ev, priority, score, load and
+p, every member left out and why), projected to `routing_picks`. A payment in another currency
+than the calendar routes by is refused when an operator records it (422) and fails a read that
+would count it (500): a record never silently leaves one out. The migration that brought routing
+took each calendar's currency from its brand's pricing, else its prepay, and refused a calendar
+with neither.
+
+Reads (`…:work:read`): `GET …/routing` — the settings and their revision, each worker's record,
+ev, score and rank, counted outcomes (done, no-show, open, paid, done unpaid), received against
+implied (Σp) with Σp(1−p) for the band, overall and by local week, the changes that moved it
+(`calendar_changes`: settings, a worker joined, active, coverage, priority), and the random
+share by month (random picks per worker, ev given up against always the first);
+`GET …/routing/preview?start_at&postal_code&worker_id&priority_bp` — who a request would go to now
+and each one's chance; with a what-if priority, that ranking under it and the window's implied
+shares as recorded and as they would have been (re-ranked from each pick's journaled candidates);
+`GET …/routing/workers/{worker}` — the window's picks that chose them with their lead's outcome and
+when it matures, and their ev and score at each pick they were a candidate of. Demand by area is
+the leads' postal codes, journaled whatever their booking did.
 
 ## Invariants
 
@@ -963,6 +1010,10 @@ one not theirs). The `booked` note names the worker.
   events of one lead: every transaction that writes begins `BEGIN IMMEDIATE`, taking SQLite's
   one write lock up front, so writers queue (up to `busy_timeout`, 10 s) and readers, in WAL,
   go on reading the last commit. Calls and payments are one row per event.
+- **A pick is journaled with its inputs and never recomputed.** Who a native request went to, and
+  why, is decided once, under the write lock, and journaled on its `booking.assigned`; the rebuild
+  and every read take the journaled why, never a ranking made again from today's records,
+  priorities or key.
 - **Stages move forward** through created → contacted → quoted → won → completed → paid; a
   `lead.lost` moves a lead to `lost` from anywhere, and later progress reopens it. Stage times
   are when each stage was first reached.
@@ -1028,3 +1079,4 @@ one not theirs). The `booked` note names the worker.
   on an empty volume. One writer: one replica, rolled out with `Recreate`, never two pods on
   the volume at once. No init container: `serve` migrates on start, so rolling out an image
   with a new migration applies it, and rolling the image back does not undo it.
+

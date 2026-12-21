@@ -293,6 +293,9 @@ vocabulary! {
 	pub enum Rejection, "not a booking rejection" {
 		/// No worker of the calendar is free at that start any more.
 		SlotTaken => "slot_taken",
+		/// No active worker of the calendar covers the lead's postal code (or, for a lead without
+		/// one, covers `all`).
+		AreaNotCovered => "area_not_covered",
 		/// Not a start of the calendar's grid (its step from the local midnight).
 		SlotOffGrid => "slot_off_grid",
 		/// Sooner than the calendar's notice, or past its horizon.
@@ -309,6 +312,7 @@ impl Rejection {
 	pub fn reason(self) -> Invalid {
 		let why = match self {
 			Self::SlotTaken => "no worker of the calendar is free at properties.start_at",
+			Self::AreaNotCovered => "no active worker of the calendar covers the lead's postal code",
 			Self::SlotOffGrid => "properties.start_at is not on the calendar's grid",
 			Self::SlotOutOfRange => "properties.start_at is sooner than the calendar's notice or past its horizon",
 			Self::NativeWithoutCalendar => "the lead's place is in no calendar",

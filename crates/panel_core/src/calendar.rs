@@ -1,6 +1,6 @@
 //! A calendar — a brand's set of places, the category in a city cluster — and its workers' time,
 //! without I/O: its settings checked, the grid of starts in its time zone, whether a worker is
-//! free at a start and who gets it, and the free starts of its days. The time zone comes in
+//! free at a start (who of them gets it is [`crate::routing`]'s), and the free starts of its days. The time zone comes in
 //! resolved; `now` is an argument.
 //!
 //! A start is on the grid when its wall-clock minute since the local midnight is a multiple of
@@ -21,6 +21,7 @@ use crate::{
 	booking::Rejection,
 	fact::Currency,
 	place::{DayOfWeek, FieldErrors, OpeningHours},
+	routing::Routing,
 };
 
 pub const LIMITS: Limits = Limits {
@@ -35,6 +36,7 @@ pub const LIMITS: Limits = Limits {
 	max_time_off: 100,
 	max_slot_days: 31,
 	hold_minutes: 15,
+	max_members: 64,
 };
 
 /// What a calendar may say.
@@ -57,6 +59,8 @@ pub struct Limits {
 	pub max_slot_days: u32,
 	/// How long a slot waiting for its deposit is held.
 	pub hold_minutes: i64,
+	/// Workers in one calendar: a pick's why names each.
+	pub max_members: usize,
 }
 
 /// A deposit asked before a slot is booked: integer minor units of the currency.
@@ -69,12 +73,12 @@ pub struct Prepay {
 	pub currency: String,
 }
 
-/// How a calendar's slots are cut and offered. Every field is said: there is no default.
+/// How a calendar's slots are cut, offered and given. Every field is said: there is no default.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(
 	rename = "CalendarSettings",
-	extend("required" = ["duration_minutes", "step_minutes", "buffer_minutes", "notice_minutes", "horizon_days", "prepay"])
+	extend("required" = ["duration_minutes", "step_minutes", "buffer_minutes", "notice_minutes", "horizon_days", "prepay", "routing"])
 )] // `#[schemars(required)]` on an Option drops its null
 pub struct Settings {
 	/// One appointment.
@@ -90,6 +94,8 @@ pub struct Settings {
 	/// Null: booked at once.
 	#[serde(deserialize_with = "Option::deserialize")]
 	pub prepay: Option<Prepay>,
+	/// Who of the workers free at a start gets it.
+	pub routing: Routing,
 }
 
 impl Settings {
@@ -115,6 +121,7 @@ impl Settings {
 				bad.insert("prepay.currency".into(), e.0);
 			}
 		}
+		bad.extend(self.routing.check("routing."));
 		bad
 	}
 
@@ -185,6 +192,10 @@ pub struct Slots {
 	/// The deposit a slot waits for; null: booked at once.
 	pub prepay: Option<Prepay>,
 	pub days: Vec<SlotDay>,
+	/// Asked for a postal code: whether an active worker covers it. Absent when none was asked.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[ts(optional)]
+	pub covered: Option<bool>,
 }
 
 /// A day's free starts, `HH:MM`, in order; none on a day past the horizon or all taken.
@@ -255,18 +266,6 @@ impl Grid {
 		let off = member.time_off.iter().any(|o| o.from < until && start < o.to);
 		let taken = busy.iter().any(|b| b.worker == member.worker && b.start < until && start < b.end + self.settings.buffer());
 		in_hours && !off && !taken
-	}
-
-	/// Who gets a slot at `start`: of the members free then, the one with the fewest
-	/// appointments that local day, then the lowest worker id. `None`: nobody is free.
-	pub fn pick(&self, members: &[Member], busy: &[Busy], start: Timestamp) -> Option<i64> {
-		let day = start.to_zoned(self.tz.clone()).date();
-		let that_day = |w: i64| busy.iter().filter(|b| b.worker == w && b.start.to_zoned(self.tz.clone()).date() == day).count();
-		members
-			.iter()
-			.filter(|m| self.is_free(m, busy, start))
-			.min_by_key(|m| (that_day(m.worker), m.worker))
-			.map(|m| m.worker)
 	}
 
 	/// The free starts of `days` local days from `from`, as of `now`: a start some member is free

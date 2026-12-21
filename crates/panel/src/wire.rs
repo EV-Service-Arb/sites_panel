@@ -13,6 +13,7 @@ use panel_core::{
 	experiment::{Declaration, Patch, check_declared, label},
 	fact::{AnalyticsId, CallOutcome, ContactChannel, Fact, LeadChannel, LeadOffer, LeadSuspect, MessageRef, Messenger, bounded, day, instant},
 	ids::{JobId, LeadId, LocationId, parse_event_id},
+	routing::{Excluded, Mode, Out, PostalCode, Scored, Why},
 };
 use sa_auth::SourceKind;
 use sa_wire::ids::BrandId;
@@ -194,6 +195,11 @@ pub fn check(key: &TypeKey, kind: SourceKind, properties: &Value, subject: &Subj
 				offer: LeadOffer::parse(p.flow.as_deref(), p.quoted_cents, p.pricing_valid_from.as_deref(), p.estimate_inputs)?,
 				analytics_id: p.analytics_id.as_deref().map(AnalyticsId::parse).transpose()?,
 				message_ref: p.message_ref.as_deref().map(MessageRef::parse).transpose()?,
+				postal_code: p
+					.postal_code
+					.as_deref()
+					.map(|c| PostalCode::parse(c).map_err(|e| Invalid::new(format!("properties.postal_code {e}"))))
+					.transpose()?,
 			})
 		}),
 		("lead.messaged", 1) => props::<v1::LeadMessagedV1>(key, properties).and_then(|p| {
@@ -306,7 +312,14 @@ pub fn check(key: &TypeKey, kind: SourceKind, properties: &Value, subject: &Subj
 			}
 			Ok(Fact::BookingStatusChanged(closed))
 		}),
-		("booking.assigned", 1) => props::<v1::BookingAssignedV1>(key, properties).and_then(|p| Fact::assigned(p.worker_id, &p.start_at, &p.end_at, p.hold_until.as_deref())),
+		("booking.assigned", 1) => props::<v1::BookingAssignedV1>(key, properties).and_then(|p| {
+			// The panel's own pick says why; an operator's is the operator's call.
+			if p.routing.is_some() && kind != SourceKind::Booking {
+				return Err(Invalid::new("properties.routing is the panel's pick's (source.kind booking) only"));
+			}
+			let routing = p.routing.map(why).transpose()?;
+			Fact::assigned(p.worker_id, &p.start_at, &p.end_at, p.hold_until.as_deref(), routing)
+		}),
 		("booking.paid", 1) => props::<v1::BookingPaidV1>(key, properties)
 			.and_then(|p| Fact::deposit(&p.external_ref, p.amount_cents, &p.currency).map(|(external_ref, amount)| Fact::BookingPaid { external_ref, amount })),
 		("booking.refunded", 1) => props::<v1::BookingRefundedV1>(key, properties)
@@ -322,6 +335,49 @@ pub fn check(key: &TypeKey, kind: SourceKind, properties: &Value, subject: &Subj
 		Ok(f) => Checked::Registered(f),
 		Err(e) => Checked::Invalid(e),
 	}
+}
+
+/// A pick's why as the wire carries it.
+fn why(r: v1::RoutingPick) -> Result<Why, Invalid> {
+	Ok(Why {
+		calendar_id: r.calendar_id,
+		area: r
+			.area
+			.as_deref()
+			.map(|a| PostalCode::parse(a).map_err(|e| Invalid::new(format!("properties.routing.area {e}"))))
+			.transpose()?,
+		mode: Mode::parse(&r.mode).map_err(|e| Invalid::new(format!("properties.routing.{e}")))?,
+		draw: r.draw,
+		explore_bp: r.explore_bp,
+		prior_assignments: r.prior_assignments,
+		currency: r.currency,
+		calendar_assignments: r.calendar_assignments,
+		calendar_value: r.calendar_value,
+		candidates: r
+			.candidates
+			.into_iter()
+			.map(|c| Scored {
+				worker_id: c.worker_id,
+				assignments: c.assignments,
+				value: c.value,
+				ev_millicents: c.ev_millicents,
+				priority_bp: c.priority_bp,
+				score_millicents: c.score_millicents,
+				day_load: c.day_load,
+				p_ppm: c.p_ppm,
+			})
+			.collect(),
+		excluded: r
+			.excluded
+			.into_iter()
+			.map(|x| {
+				Ok(Out {
+					worker_id: x.worker_id,
+					why: Excluded::parse(&x.why).map_err(|e| Invalid::new(format!("properties.routing.excluded: {e}")))?,
+				})
+			})
+			.collect::<Result<_, Invalid>>()?,
+	})
 }
 
 /// What the journal should not hold, or what would cost too much to keep, refused here per
@@ -461,6 +517,7 @@ mod tests {
 				offer: LeadOffer::default(),
 				analytics_id: None,
 				message_ref: None,
+				postal_code: None,
 			})
 		);
 	}
@@ -483,6 +540,7 @@ mod tests {
 					offer: LeadOffer::default(),
 					analytics_id: None,
 					message_ref: None,
+					postal_code: None,
 				})
 			);
 		}

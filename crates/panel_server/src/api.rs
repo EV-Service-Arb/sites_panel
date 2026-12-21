@@ -31,6 +31,7 @@ use panel_core::{
 	ids::{JobId, LeadId, LocationId},
 	lead::Stage,
 	pricing::InputId,
+	routing::PostalCode,
 };
 use sa_auth::{Analysis, Catalog, Denied, Gate, Leads, PermissionSet, Pii as SeesPii, Service, SourceKind, User, Work};
 use sa_wire::ids::BrandId;
@@ -431,6 +432,8 @@ struct LeadDto {
 	channel: Option<LeadChannel>,
 	/// The ref the customer carries into a messenger (`AQ-7K3F`), when the landing made one.
 	message_ref: Option<String>,
+	/// Where the job is: what routes a native booking to the workers covering it.
+	postal_code: Option<PostalCode>,
 	/// When the customer first wrote on a messenger, and on which; null while they have not.
 	messaged_at: Option<Timestamp>,
 	messaged_channel: Option<Messenger>,
@@ -529,6 +532,7 @@ fn lead_dto(v: LeadView, now: Timestamp) -> LeadDto {
 		stage: r.stage,
 		channel: r.channel,
 		message_ref: r.message_ref,
+		postal_code: r.postal_code,
 		messaged_at: r.messaged.map(|(at, _)| at),
 		messaged_channel: r.messaged.map(|(_, m)| m),
 		suspect: r.suspect,
@@ -759,6 +763,8 @@ struct CreateLead {
 	/// A customer who called (`phone_inbound`, when absent), or wrote on a messenger without the
 	/// landing.
 	channel: Option<ManualChannel>,
+	/// Where the job is, five digits.
+	postal_code: Option<PostalCode>,
 }
 
 #[derive(JsonSchema, Serialize)]
@@ -778,6 +784,7 @@ async fn create_lead(State(panel): State<Panel>, caller: Caller, IdempotencyKey(
 		need: b.need,
 		phone: b.phone,
 		channel: b.channel.unwrap_or(ManualChannel::PhoneInbound),
+		postal_code: b.postal_code,
 	};
 	let brand = new.brand.clone();
 	let done = panel.create_lead_once(caller.by, new, Timestamp::now(), key.as_deref()).await?;

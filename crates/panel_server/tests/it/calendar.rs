@@ -15,7 +15,7 @@ use uuid::Uuid;
 const LEAD: &str = "lead-7-0a1b2c3d";
 
 fn settings() -> Value {
-	json!({"duration_minutes": 60, "step_minutes": 30, "buffer_minutes": 0, "notice_minutes": 60, "horizon_days": 14, "prepay": null})
+	json!({"duration_minutes": 60, "step_minutes": 30, "buffer_minutes": 0, "notice_minutes": 60, "horizon_days": 14, "prepay": null, "routing": {"explore_bp": 0, "window_days": 90, "maturity_days": 14, "prior_assignments": 5, "currency": "EUR"}})
 }
 
 #[tokio::test]
@@ -62,12 +62,14 @@ async fn an_operator_runs_a_calendar_and_a_worker_sees_their_jobs() {
 	let (status, body) = admin
 		.put(
 			&member,
-			json!({"hours": [{"days": ["Monday"], "opens": "18:00", "closes": "08:00"}], "time_off": [], "active": true}),
+			json!({"hours": [{"days": ["Monday"], "opens": "18:00", "closes": "08:00"}], "time_off": [], "active": true, "coverage": "all", "priority_bp": 10000}),
 		)
 		.await;
 	assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
 	assert!(body["error"].as_str().unwrap().contains("hours[0].closes"), "{body}");
-	let (status, body) = admin.put(&member, json!({"hours": every_day, "time_off": [], "active": true})).await;
+	let (status, body) = admin
+		.put(&member, json!({"hours": every_day, "time_off": [], "active": true, "coverage": "all", "priority_bp": 10000}))
+		.await;
 	assert_eq!(status, StatusCode::OK, "{body}");
 	assert_eq!(body["workers"][0]["name"], "Ana");
 	let stale = json!({"name": "x", "time_zone": "Europe/Paris", "settings": settings(), "places": ["royat"], "expected_updated_at": "2020-01-01T00:00:00Z"});

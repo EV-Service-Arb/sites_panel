@@ -46,6 +46,7 @@ async fn the_runtime_does_its_work_on_a_fresh_database() {
 			need: "a boiler".into(),
 			phone: None,
 			channel: panel_core::fact::ManualChannel::PhoneInbound,
+			postal_code: None,
 		};
 		let (lead, _) = panel.create_lead(by, new_lead(), now).await.unwrap();
 		let brand = BrandId::parse("aquafix").unwrap();

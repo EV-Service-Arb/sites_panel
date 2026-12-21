@@ -152,7 +152,7 @@ async fn hook(app: &Router, body: &str, signature: &str) -> (StatusCode, String)
 /// A deposit-asking calendar of royat, booking natively, with Ana every day 08:00–20:00; the
 /// slot three days on at 10:00 in Paris.
 async fn deposit_calendar(admin: &Client<'_>) -> Timestamp {
-	let settings = json!({"duration_minutes": 60, "step_minutes": 30, "buffer_minutes": 0, "notice_minutes": 60, "horizon_days": 14, "prepay": {"amount_cents": 2000, "currency": "EUR"}});
+	let settings = json!({"duration_minutes": 60, "step_minutes": 30, "buffer_minutes": 0, "notice_minutes": 60, "horizon_days": 14, "prepay": {"amount_cents": 2000, "currency": "EUR"}, "routing": {"explore_bp": 0, "window_days": 90, "maturity_days": 14, "prior_assignments": 5, "currency": "EUR"}});
 	let (status, made) = admin
 		.post(
 			"/api/v1/calendars",
@@ -163,7 +163,13 @@ async fn deposit_calendar(admin: &Client<'_>) -> Timestamp {
 	let (_, worker) = admin.post("/api/v1/workers", json!({"name": "Ana", "email": "ana@example.com"})).await;
 	let every_day = json!([{"days": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"], "opens": "08:00", "closes": "20:00"}]);
 	let member = format!("/api/v1/calendars/{}/workers/{}", made["id"], worker["id"]);
-	assert_eq!(admin.put(&member, json!({"hours": every_day, "time_off": [], "active": true})).await.0, StatusCode::OK);
+	assert_eq!(
+		admin
+			.put(&member, json!({"hours": every_day, "time_off": [], "active": true, "coverage": "all", "priority_bp": 10000}))
+			.await
+			.0,
+		StatusCode::OK
+	);
 	let native = json!({"settings": {"booking": {"default": "native", "providers": {}}, "phone": "+33473000000"}});
 	assert_eq!(admin.put("/api/v1/places/aquafix/royat/settings", native).await.0, StatusCode::OK);
 	let paris = TimeZone::get("Europe/Paris").unwrap();
@@ -219,7 +225,7 @@ async fn a_calendar_asks_a_deposit_only_where_stripe_takes_it() {
 		conductor: &conductor,
 		who: As::user(alias("sa:admin")),
 	};
-	let settings = json!({"duration_minutes": 60, "step_minutes": 30, "buffer_minutes": 0, "notice_minutes": 60, "horizon_days": 14, "prepay": {"amount_cents": 2000, "currency": "EUR"}});
+	let settings = json!({"duration_minutes": 60, "step_minutes": 30, "buffer_minutes": 0, "notice_minutes": 60, "horizon_days": 14, "prepay": {"amount_cents": 2000, "currency": "EUR"}, "routing": {"explore_bp": 0, "window_days": 90, "maturity_days": 14, "prior_assignments": 5, "currency": "EUR"}});
 	let (status, body) = admin
 		.post(
 			"/api/v1/calendars",

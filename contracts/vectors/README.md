@@ -12,6 +12,7 @@ booking/          a place's booking config and its URL rule; booking.requested's
 place.json        a place's live settings, field by field: what is kept, what is refused and why
 phone.json        a typed phone number → E.164, or null
 message-ref.json  a message ref as an operator types it → the ref, or null
+postal-code.json  a postal code as a visitor types it → what lead.created carries, or null
 overrides.json    an experiment override's weights and holdout: taken or dropped
 ids.json          the ids and refs a lead's events carry: opaque ids, analytics ids, message refs
 ingest/           the bodies a site sends (`siteEvent`), byte for byte, each accepted by the panel;

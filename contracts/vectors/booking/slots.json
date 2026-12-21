@@ -304,5 +304,81 @@
       ]
     },
     "slots": null
+  },
+  {
+    "what": "a postal code asked, someone covers it",
+    "answer": {
+      "time_zone": "Europe/Paris",
+      "duration_minutes": 60,
+      "prepay": null,
+      "days": [
+        {
+          "date": "2026-12-08",
+          "starts": [
+            "09:00"
+          ]
+        }
+      ],
+      "covered": true
+    },
+    "slots": {
+      "time_zone": "Europe/Paris",
+      "duration_minutes": 60,
+      "prepay": null,
+      "days": [
+        {
+          "date": "2026-12-08",
+          "starts": [
+            "09:00"
+          ]
+        }
+      ],
+      "covered": true
+    }
+  },
+  {
+    "what": "a postal code asked, nobody covers it: no start",
+    "answer": {
+      "time_zone": "Europe/Paris",
+      "duration_minutes": 60,
+      "prepay": null,
+      "days": [
+        {
+          "date": "2026-12-08",
+          "starts": []
+        }
+      ],
+      "covered": false
+    },
+    "slots": {
+      "time_zone": "Europe/Paris",
+      "duration_minutes": 60,
+      "prepay": null,
+      "days": [
+        {
+          "date": "2026-12-08",
+          "starts": []
+        }
+      ],
+      "covered": false
+    }
+  },
+  {
+    "what": "covered not a boolean",
+    "answer": {
+      "time_zone": "Europe/Paris",
+      "duration_minutes": 60,
+      "prepay": null,
+      "days": [
+        {
+          "date": "2026-12-08",
+          "starts": [
+            "09:00"
+          ]
+        }
+      ],
+      "covered": "yes"
+    },
+    "slots": null
   }
 ]

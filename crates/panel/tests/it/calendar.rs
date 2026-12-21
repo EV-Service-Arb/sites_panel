@@ -21,6 +21,7 @@ use panel_core::{
 	ids::{LeadId, LocationId},
 	notify::Locale,
 	place::{Editor, PlaceSettings},
+	routing::{Coverage, Everywhere},
 };
 use sa_auth::SourceKind;
 use sa_wire::ids::BrandId;
@@ -56,6 +57,7 @@ fn editor() -> Editor {
 fn settings(prepay: Option<Value>) -> Settings {
 	serde_json::from_value(json!({
 		"duration_minutes": 60, "step_minutes": 30, "buffer_minutes": 15, "notice_minutes": 60, "horizon_days": 14, "prepay": prepay,
+		"routing": {"explore_bp": 0, "window_days": 90, "maturity_days": 14, "prior_assignments": 5, "currency": "EUR"},
 	}))
 	.unwrap()
 }
@@ -98,6 +100,8 @@ async fn calendar(panel: &Panel, prepay: Option<Value>) -> (i64, i64, i64) {
 			hours: json!([{"days": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"], "opens": "09:00", "closes": "18:00"}]),
 			time_off: vec![],
 			active: true,
+			coverage: Coverage::All(Everywhere::All),
+			priority_bp: 10_000,
 		};
 		panel.set_member(&editor(), c.calendar.id, w.id, week, None, now()).await.unwrap();
 		workers.push(w.id);
@@ -141,7 +145,7 @@ async fn slot_of(panel: &Panel, n: u32) -> (BookingStatus, Option<i64>, Option<T
 }
 
 async fn starts(panel: &Panel, at: Timestamp) -> Vec<String> {
-	let LiveSlots::Slots(s) = panel.slots(&brand(), &royat(), "2026-12-08".parse().unwrap(), 1, at).await.unwrap() else {
+	let LiveSlots::Slots(s) = panel.slots(&brand(), &royat(), "2026-12-08".parse().unwrap(), 1, None, at).await.unwrap() else {
 		panic!("royat has a calendar")
 	};
 	s.days[0].starts.clone()

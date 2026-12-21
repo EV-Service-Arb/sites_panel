@@ -162,6 +162,7 @@ async fn a_new_lead_is_one_note_with_and_without_its_pii_and_its_buttons_call_ba
 		need: "a tap".into(),
 		phone: None,
 		channel: ManualChannel::PhoneInbound,
+		postal_code: None,
 	};
 	panel.create_lead(Actor(by), lead, now).await.unwrap();
 	assert_eq!(panel.fan_out(now, Locale::Ru).await.unwrap(), 1);
@@ -307,6 +308,7 @@ async fn each_key_s_last_receipt() {
 				need: "a tap".into(),
 				phone: None,
 				channel: ManualChannel::PhoneInbound,
+				postal_code: None,
 			},
 			now,
 		)

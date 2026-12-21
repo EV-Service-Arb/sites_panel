@@ -12,11 +12,13 @@ use crate::{
 	event::Subject,
 	experiment::{Declaration, Patch},
 	pricing::InputId,
+	routing::{PostalCode, Why},
 };
 
 pub const LIMITS: Limits = Limits {
 	analytics_id: "^[A-Za-z0-9._:-]{1,128}$",
 	message_ref: "^[A-Z]{2,4}-[0-9A-HJKMNP-TV-Z]{4,8}$",
+	postal_code: crate::routing::LIMITS.postal_code,
 	max_estimate_inputs: MAX_ESTIMATE_INPUTS,
 };
 
@@ -58,6 +60,8 @@ pub struct Limits {
 	pub analytics_id: &'static str,
 	/// [`MessageRef`].
 	pub message_ref: &'static str,
+	/// [`PostalCode`].
+	pub postal_code: &'static str,
 	/// `estimate_inputs`' pairs, at most.
 	pub max_estimate_inputs: usize,
 }
@@ -303,6 +307,8 @@ pub enum Fact {
 		analytics_id: Option<AnalyticsId>,
 		/// The reference the customer carries into a messenger ([`MessageRef`]).
 		message_ref: Option<MessageRef>,
+		/// Where the job is: what routes it to a worker covering it.
+		postal_code: Option<PostalCode>,
 	},
 	/// The customer actually wrote the brand on a messenger (`lead.messaged`). Its subject
 	/// names the lead, or the ref does and the panel finds the lead as it journals the event.
@@ -358,6 +364,8 @@ pub enum Fact {
 		start_at: Timestamp,
 		end_at: Timestamp,
 		hold_until: Option<Timestamp>,
+		/// The panel's pick: why this worker. `None`: an operator's, or a deposit's slot given back.
+		routing: Option<Why>,
 	},
 	/// A held slot's deposit paid (`booking.paid`): the payment provider's id of it.
 	BookingPaid {
@@ -412,9 +420,9 @@ impl Fact {
 		Ok((start, end))
 	}
 
-	/// `booking.assigned`: a worker id, a slot that ends after it starts, and a hold that lapses
-	/// before the slot.
-	pub fn assigned(worker_id: i64, start: &str, end: &str, hold_until: Option<&str>) -> Result<Self, Invalid> {
+	/// `booking.assigned`: a worker id, a slot that ends after it starts, a hold that lapses
+	/// before the slot, and a why that names the worker.
+	pub fn assigned(worker_id: i64, start: &str, end: &str, hold_until: Option<&str>, routing: Option<Why>) -> Result<Self, Invalid> {
 		if worker_id < 1 {
 			return Err(Invalid::new("properties.worker_id is not a worker's id"));
 		}
@@ -424,11 +432,15 @@ impl Fact {
 		if hold_until.is_some_and(|h| h >= start_at) {
 			return Err(Invalid::new("properties.hold_until is not before properties.start_at"));
 		}
+		if let Some(why) = &routing {
+			why.check(worker_id)?;
+		}
 		Ok(Self::BookingAssigned {
 			worker_id,
 			start_at,
 			end_at,
 			hold_until,
+			routing,
 		})
 	}
 

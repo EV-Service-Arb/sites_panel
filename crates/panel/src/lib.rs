@@ -13,7 +13,7 @@
 //! [`notifications`] the notes the conductor's Telegram sends; [`capture`] what PostHog is told of the leads' lives, sent
 //! from an outbox; [`place`] the places' live settings the sites read and the panel edits;
 //! [`pricing`] the brands' price lists, the same; [`calendar`] the calendars, their workers, the
-//! free starts the landings offer and who a `native` slot is given to; [`experiment`] the brands' experiments as
+//! free starts the landings offer and who a `native` slot is given to, by [`routing`]; [`experiment`] the brands' experiments as
 //! configuration; [`booking`] the leads' bookings, the providers' seam and the matching of
 //! their bookings to leads; [`live`] the bus that tells the conductor's feed what changed,
 //! published here after each commit.
@@ -30,6 +30,7 @@ pub mod operator;
 pub mod place;
 pub mod posthog;
 pub mod pricing;
+pub mod routing;
 pub mod seal;
 pub mod store;
 #[cfg(feature = "testing")]

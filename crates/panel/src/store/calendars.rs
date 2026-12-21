@@ -1,6 +1,6 @@
 //! The calendars: `calendars` (name, time zone, settings; deleted softly), `calendar_places` (a
 //! place in one at most), `workers`, `calendar_workers` (a worker's week, time off and standing in
-//! one) and `calendar_changes` (their append-only history). Writes take a transaction from
+//! one, the areas they cover there and their priority) and `calendar_changes` (their append-only history). Writes take a transaction from
 //! [`super::begin_write`], so a read of what stands and the write after it are one.
 
 use eyre::WrapErr;
@@ -9,6 +9,7 @@ use panel_core::{
 	calendar::{Busy, Settings, TimeOff},
 	ids::LocationId,
 	place::{OpeningHours, check_hours},
+	routing::Coverage,
 };
 use sa_wire::ids::BrandId;
 use serde_json::Value;
@@ -19,7 +20,7 @@ use super::{from_db, places::By, to_db};
 
 type CalendarRow = (i64, String, String, String, Json<Settings>, i64, String, Option<i64>);
 
-type MemberRow = (i64, Json<Value>, Json<Vec<TimeOff>>, bool, i64);
+type MemberRow = (i64, Json<Value>, Json<Vec<TimeOff>>, bool, Json<Coverage>, u32, i64);
 
 type WorkerRow = (i64, String, String, Option<String>, bool, i64);
 
@@ -44,6 +45,10 @@ pub struct StoredMember {
 	pub hours: Vec<OpeningHours>,
 	pub time_off: Vec<TimeOff>,
 	pub active: bool,
+	/// The areas they serve in it.
+	pub coverage: Coverage,
+	/// The operator's priority, 10 000 being 1×.
+	pub priority_bp: u32,
 	pub updated_at: Timestamp,
 }
 
@@ -197,7 +202,7 @@ pub async fn set_places(conn: &mut SqliteConnection, id: i64, brand: &BrandId, p
 
 /// A calendar's workers, by worker id.
 pub async fn members(conn: &mut SqliteConnection, calendar: i64) -> eyre::Result<Vec<StoredMember>> {
-	let rows: Vec<MemberRow> = sqlx::query_as("SELECT worker_id, hours, time_off, active, updated_at FROM calendar_workers WHERE calendar_id = $1 ORDER BY worker_id")
+	let rows: Vec<MemberRow> = sqlx::query_as("SELECT worker_id, hours, time_off, active, coverage, priority_bp, updated_at FROM calendar_workers WHERE calendar_id = $1 ORDER BY worker_id")
 		.bind(calendar)
 		.fetch_all(&mut *conn)
 		.await
@@ -207,15 +212,17 @@ pub async fn members(conn: &mut SqliteConnection, calendar: i64) -> eyre::Result
 
 pub async fn set_member(conn: &mut SqliteConnection, calendar: i64, m: &StoredMember) -> eyre::Result<()> {
 	sqlx::query(
-		"INSERT INTO calendar_workers (calendar_id, worker_id, hours, time_off, active, updated_at) VALUES ($1, $2, $3, $4, $5, $6) \
+		"INSERT INTO calendar_workers (calendar_id, worker_id, hours, time_off, active, coverage, priority_bp, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) \
 		 ON CONFLICT (calendar_id, worker_id) DO UPDATE SET hours = EXCLUDED.hours, time_off = EXCLUDED.time_off, active = EXCLUDED.active, \
-		 updated_at = EXCLUDED.updated_at",
+		 coverage = EXCLUDED.coverage, priority_bp = EXCLUDED.priority_bp, updated_at = EXCLUDED.updated_at",
 	)
 	.bind(calendar)
 	.bind(m.worker)
 	.bind(Json(&m.hours))
 	.bind(Json(&m.time_off))
 	.bind(m.active)
+	.bind(Json(&m.coverage))
+	.bind(m.priority_bp)
 	.bind(to_db(m.updated_at))
 	.execute(&mut *conn)
 	.await
@@ -470,12 +477,14 @@ async fn with_places(conn: &mut SqliteConnection, rows: Vec<CalendarRow>) -> eyr
 	Ok(out)
 }
 
-fn member((worker, Json(hours), Json(time_off), active, updated_at): MemberRow) -> eyre::Result<StoredMember> {
+fn member((worker, Json(hours), Json(time_off), active, Json(coverage), priority_bp, updated_at): MemberRow) -> eyre::Result<StoredMember> {
 	Ok(StoredMember {
 		worker,
 		hours: check_hours(&hours).map_err(|p| eyre::eyre!("stored hours of worker {worker} refused: {p:?}"))?,
 		time_off,
 		active,
+		coverage,
+		priority_bp,
 		updated_at: from_db(updated_at)?,
 	})
 }

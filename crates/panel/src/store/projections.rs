@@ -1,5 +1,6 @@
-//! The projections — `leads`, `calls`, `payments`, the brands' [`super::experiments`], and
-//! the bookings of [`super::bookings`] — derived from registered events only.
+//! The projections — `leads`, `calls`, `payments`, the brands' [`super::experiments`], the
+//! bookings of [`super::bookings`] and the picks of [`super::routing`] — derived from registered
+//! events only.
 //!
 //! A lead is never patched: every event about it recomputes its row from all of its
 //! events ([`panel_core::lead::fold`]), inside the transaction that journaled the event. That
@@ -111,6 +112,10 @@ pub async fn insert_row(conn: &mut SqliteConnection, e: &Recorded) -> eyre::Resu
 			.await
 			.wrap_err("projecting a payment")?;
 		}
+		Fact::BookingAssigned { worker_id, routing: Some(why), .. } => {
+			bookings::insert_event_row(conn, e).await?;
+			super::routing::insert_pick(conn, e, *worker_id, why).await?;
+		}
 		Fact::BookingRequested { .. }
 		| Fact::BookingAssigned { .. }
 		| Fact::BookingPaid { .. }
@@ -181,7 +186,7 @@ pub fn registered(e: Stored) -> Option<Recorded> {
 /// waits for it to commit rather than writing into a half-built state, and readers keep
 /// seeing the projections as they were until then.
 pub async fn clear(conn: &mut SqliteConnection) -> eyre::Result<()> {
-	sqlx::raw_sql("DELETE FROM leads; DELETE FROM calls; DELETE FROM payments; DELETE FROM experiments; DELETE FROM bookings; DELETE FROM booking_events")
+	sqlx::raw_sql("DELETE FROM leads; DELETE FROM calls; DELETE FROM payments; DELETE FROM experiments; DELETE FROM bookings; DELETE FROM booking_events; DELETE FROM routing_picks")
 		.execute(&mut *conn)
 		.await
 		.wrap_err("clearing the projections")?;
@@ -212,6 +217,7 @@ async fn booking_of(conn: &mut SqliteConnection, brand: &BrandId, lead: &LeadId,
 					start_at,
 					end_at,
 					hold_until,
+					..
 				} => BookingItem::Assigned {
 					worker: *worker_id,
 					start: *start_at,
@@ -239,9 +245,9 @@ async fn upsert_lead(conn: &mut SqliteConnection, s: &LeadState, b: &BookingStat
 		 created_at, contacted_at, quoted_at, won_at, completed_at, paid_at, lost_at, lost_reason, last_event_id, last_event_at, suspect, \
 		 flow, quoted_cents, pricing_valid_from, estimate_inputs, booking_status, booking_provider, booking_start_at, booking_end_at, \
 		 booking_external_ref, booking_match, booking_preferred_date, booking_preferred_part, message_ref, messaged_at, messaged_channel, \
-		 booking_worker, booking_hold_until) \
+		 booking_worker, booking_hold_until, postal_code) \
 		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, \
-		 $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35) \
+		 $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36) \
 		 ON CONFLICT (brand_id, lead_id) DO UPDATE SET \
 		 location_id = EXCLUDED.location_id, job_id = EXCLUDED.job_id, stage = EXCLUDED.stage, channel = EXCLUDED.channel, manual = EXCLUDED.manual, \
 		 created_at = EXCLUDED.created_at, contacted_at = EXCLUDED.contacted_at, quoted_at = EXCLUDED.quoted_at, won_at = EXCLUDED.won_at, \
@@ -253,7 +259,7 @@ async fn upsert_lead(conn: &mut SqliteConnection, s: &LeadState, b: &BookingStat
 		 booking_match = EXCLUDED.booking_match, booking_preferred_date = EXCLUDED.booking_preferred_date, \
 		 booking_preferred_part = EXCLUDED.booking_preferred_part, message_ref = EXCLUDED.message_ref, \
 		 messaged_at = EXCLUDED.messaged_at, messaged_channel = EXCLUDED.messaged_channel, \
-		 booking_worker = EXCLUDED.booking_worker, booking_hold_until = EXCLUDED.booking_hold_until",
+		 booking_worker = EXCLUDED.booking_worker, booking_hold_until = EXCLUDED.booking_hold_until, postal_code = EXCLUDED.postal_code",
 	)
 	.bind(s.brand_id.as_str())
 	.bind(s.lead_id.as_str())
@@ -290,6 +296,7 @@ async fn upsert_lead(conn: &mut SqliteConnection, s: &LeadState, b: &BookingStat
 	.bind(s.messaged.map(|(_, m)| m.as_str()))
 	.bind(b.worker)
 	.bind(t(b.hold_until))
+	.bind(s.postal_code.as_ref().map(|c| c.as_str()))
 	.execute(&mut *conn)
 	.await
 	.wrap_err_with(|| format!("writing lead {}/{}", s.brand_id, s.lead_id))?;
