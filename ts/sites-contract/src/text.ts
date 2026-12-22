@@ -8,15 +8,7 @@ export const trim = (s: string): string => s.replace(EDGES, "");
 /** In Unicode scalar values, as Rust's `chars().count()`. */
 export const charCount = (s: string): number => [...s].length;
 
-export const hasControl = (s: string): boolean => /\p{Cc}/u.test(s);
-
-export const hasWhitespace = (s: string): boolean => /\p{White_Space}/u.test(s);
-
-export type Json = Record<string, unknown>;
-
-export const isObject = (v: unknown): v is Json => typeof v === "object" && v !== null && !Array.isArray(v);
-
-export const at = (path: string, key: string | number): string => (typeof key === "number" ? `${path}[${key}]` : path === "" ? key : `${path}.${key}`);
+export const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 /** `YYYY-MM-DD` of ASCII digits, and a day the (proleptic Gregorian) calendar has. */
 export function isDate(v: unknown): v is string {

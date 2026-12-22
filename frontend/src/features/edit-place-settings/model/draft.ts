@@ -1,4 +1,5 @@
-import { type Commune, MESSENGERS, type Messenger, type PlaceProblem, checkPlaceLive } from "@evinvest/sites-contract";
+import { type Commune, MESSENGERS, type Messenger } from "@evinvest/sites-contract";
+import { type PlaceProblem, checkPlaceLive } from "@evinvest/sites-contract/checks";
 
 import { type EditedFields, type PlaceSettings, messengerOn } from "@/entities/place";
 

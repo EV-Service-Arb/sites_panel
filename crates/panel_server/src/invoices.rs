@@ -12,7 +12,7 @@ use panel::{
 	invoices::{Invoice, InvoiceError, LedgerError, NewInvoice},
 	operator::Actor,
 };
-use panel_core::invoice::{AMOUNT_PATTERN, CURRENCY, InvoiceState, MAX_EXPIRES_IN_DAYS, MAX_MEMO_CHARS};
+use panel_core::invoice::{AMOUNT_PATTERN, CURRENCY, InvoiceState, MAX_EXPIRES_IN_DAYS, MAX_MEMO_CHARS, MEMO_PATTERN};
 use sa_auth::{Gate, Invoices, Work};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -130,13 +130,13 @@ impl From<Invoice> for InvoiceDto {
 #[serde(deny_unknown_fields)]
 #[schemars(rename = "NewInvoice")]
 struct CreateBody {
-	/// Decimal USDT as a string, a JSON number would round it: whole USDT up to 999 999 999, at
-	/// most 6 decimals.
+	/// Decimal USDT as a string, a JSON number would round it, in canonical form (`12.5`, not
+	/// `12.50`): whole USDT up to 999 999 999, at most 6 decimals.
 	#[schemars(regex(pattern = AMOUNT_PATTERN))]
 	amount: String,
-	/// Banking refuses links.
+	/// One line; banking refuses links.
 	#[serde(default)]
-	#[schemars(length(max = MAX_MEMO_CHARS))]
+	#[schemars(length(max = MAX_MEMO_CHARS), regex(pattern = MEMO_PATTERN))]
 	memo: String,
 	#[schemars(range(min = 1, max = MAX_EXPIRES_IN_DAYS))]
 	expires_in_days: u32,

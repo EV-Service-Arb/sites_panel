@@ -6,6 +6,9 @@
 //! keeps a row per invoice it asked for, so a retry finds the first attempt and the list needs
 //! no call to banking.
 
+use std::sync::LazyLock;
+
+use regex::Regex;
 use uuid::Uuid;
 
 use crate::Invalid;
@@ -24,12 +27,15 @@ pub const CURRENCY: &str = "USDT";
 pub const MAX_MEMO_CHARS: usize = 140;
 /// Banking refuses an `expires_at` further ahead than this.
 pub const MAX_EXPIRES_IN_DAYS: u32 = 30;
-/// The panel's own bound on an amount typed by hand: whole USDT up to 999 999 999, and at
-/// most 6 decimals (a micro-USDT). Banking would take 18; nobody bills a fraction finer.
-pub const MAX_INTEGER_DIGITS: usize = 9;
-pub const MAX_FRACTION_DIGITS: usize = 6;
-/// What [`canonical_amount`] answers: 1–9 digits, no leading zero, at most 6 decimals without a trailing zero, never zero.
+/// Banking's canonical decimal, within the panel's own bound on an amount typed by hand: whole USDT
+/// up to 999 999 999 without a leading zero, at most 6 decimals (a micro-USDT; banking would take
+/// 18) without a trailing zero, never zero. ECMAScript's and Rust's alike.
 pub const AMOUNT_PATTERN: &str = r"^([1-9][0-9]{0,8}(\.[0-9]{0,5}[1-9])?|0\.[0-9]{0,5}[1-9])$";
+/// A memo is one line: no control character (U+0000–U+001F, U+007F–U+009F). ECMAScript's and Rust's alike.
+pub const MEMO_PATTERN: &str = r"^[^\x00-\x1F\x7F-\x9F]*$";
+
+static AMOUNT: LazyLock<Regex> = LazyLock::new(|| Regex::new(AMOUNT_PATTERN).expect("a constant"));
+static MEMO: LazyLock<Regex> = LazyLock::new(|| Regex::new(MEMO_PATTERN).expect("a constant"));
 
 vocabulary! {
 	/// Where an invoice stands, as the panel stores it.
@@ -69,36 +75,24 @@ impl InvoiceState {
 /// The idempotency key of opening [`ACCOUNT_LABEL`]: one for good, as the account is.
 pub const OPEN_ACCOUNT_KEY: &str = "sa-panel:open-account:sa:invoices";
 
-/// `raw` as banking's canonical decimal (`1000`, `0.5`, `12.05`): digits, an optional point
-/// and fraction, no sign or exponent, no leading zeros but a lone `0`, no trailing zeros after
-/// the point. Strictly positive, within [`MAX_INTEGER_DIGITS`] and [`MAX_FRACTION_DIGITS`].
-pub fn canonical_amount(raw: &str) -> Result<String, Invalid> {
-	let bad = || {
-		Invalid::new(format!(
-			"amount is a positive {CURRENCY} amount like 12.5, at most {MAX_INTEGER_DIGITS} digits before the point and {MAX_FRACTION_DIGITS} after"
-		))
-	};
-	let raw = raw.trim();
-	let (int, frac) = raw.split_once('.').unwrap_or((raw, ""));
-	if (int.is_empty() && frac.is_empty()) || !int.bytes().chain(frac.bytes()).all(|b| b.is_ascii_digit()) {
-		return Err(bad());
+/// An amount as [`AMOUNT_PATTERN`] has it, canonical already: `12.50` is refused, not read as `12.5`.
+pub fn check_amount(amount: &str) -> Result<(), Invalid> {
+	if AMOUNT.is_match(amount) {
+		Ok(())
+	} else {
+		Err(Invalid::new(format!(
+			"amount is a positive {CURRENCY} amount in canonical form like 12.5 (no leading or trailing zeros), at most 9 digits before the point and 6 after"
+		)))
 	}
-	let int = int.trim_start_matches('0');
-	let frac = frac.trim_end_matches('0');
-	if int.len() > MAX_INTEGER_DIGITS || frac.len() > MAX_FRACTION_DIGITS || (int.is_empty() && frac.is_empty()) {
-		return Err(bad());
-	}
-	let int = if int.is_empty() { "0" } else { int };
-	Ok(if frac.is_empty() { int.to_owned() } else { format!("{int}.{frac}") })
 }
 
-/// The memo the payer reads: at most [`MAX_MEMO_CHARS`] characters, no control characters.
-/// Banking checks it again, and also refuses a link in it.
+/// The memo the payer reads: at most [`MAX_MEMO_CHARS`] characters, [`MEMO_PATTERN`]'s. Banking
+/// checks it again, and also refuses a link in it.
 pub fn check_memo(memo: &str) -> Result<(), Invalid> {
 	if memo.chars().count() > MAX_MEMO_CHARS {
 		return Err(Invalid::new(format!("memo is longer than {MAX_MEMO_CHARS} characters")));
 	}
-	if memo.chars().any(char::is_control) {
+	if !MEMO.is_match(memo) {
 		return Err(Invalid::new("memo is plain text on one line, without control characters"));
 	}
 	Ok(())
@@ -129,27 +123,14 @@ mod tests {
 	use super::*;
 
 	#[test]
-	fn amounts_come_out_canonical() {
-		let pattern = regex::Regex::new(AMOUNT_PATTERN).expect("a regex");
-		for (raw, canonical) in [
-			("12.5", "12.5"),
-			("12.50", "12.5"),
-			("0012.050", "12.05"),
-			("1000", "1000"),
-			("1000.", "1000"),
-			(".5", "0.5"),
-			("0.000001", "0.000001"),
-			(" 7 ", "7"),
-			("999999999.999999", "999999999.999999"),
+	fn only_canonical_amounts_pass() {
+		for ok in ["12.5", "12.05", "1000", "0.5", "0.000001", "999999999.999999"] {
+			assert!(check_amount(ok).is_ok(), "{ok}");
+		}
+		for bad in [
+			"", ".", "0", "0.0", "00", "12.50", "0012.05", "1000.", ".5", " 7 ", "-1", "+1", "1e3", "1,5", "1.2.3", "0.0000001", "1000000000", "١٢", "1 000", "NaN",
 		] {
-			assert_eq!(canonical_amount(raw).as_deref(), Ok(canonical), "{raw}");
-			assert!(pattern.is_match(canonical), "{canonical} is AMOUNT_PATTERN's");
-		}
-		for written in ["12.50", "0012.05", "0", "0.0", ".5", "1000000000", "0.0000001"] {
-			assert!(!pattern.is_match(written), "{written:?} is not canonical");
-		}
-		for raw in ["", ".", "0", "0.0", "00", "-1", "+1", "1e3", "1,5", "1.2.3", "0.0000001", "1000000000", "١٢", "1 000", "NaN"] {
-			assert!(canonical_amount(raw).is_err(), "{raw:?} is refused");
+			assert!(check_amount(bad).is_err(), "{bad:?} is refused");
 		}
 	}
 
@@ -158,7 +139,10 @@ mod tests {
 		assert!(check_memo("").is_ok());
 		assert!(check_memo(&"я".repeat(MAX_MEMO_CHARS)).is_ok(), "counted in characters, not bytes");
 		assert!(check_memo(&"я".repeat(MAX_MEMO_CHARS + 1)).is_err());
-		assert!(check_memo("two\nlines").is_err());
+		for control in ["two\nlines", "\0", "tab\t", "del\u{7f}", "c1\u{9f}"] {
+			assert!(check_memo(control).is_err(), "{control:?}");
+		}
+		assert!(check_memo("\u{a0}non-breaking, ok").is_ok());
 	}
 
 	#[test]

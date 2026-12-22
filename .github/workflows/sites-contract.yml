@@ -1,12 +1,12 @@
 # @evinvest/sites-contract against the vectors panel_core is held to (contracts/vectors), built
-# as it is published.
+# as it is published; its checks (crates/panel_checks) built from this revision first.
 name: sites-contract
 on:
   push:
     branches: [main]
-    paths: ["ts/sites-contract/**", "contracts/**", ".github/workflows/sites-contract.yml"]
+    paths: ["ts/sites-contract/**", "contracts/**", "crates/panel_core/**", "crates/panel_checks/**", "Cargo.lock", "flake.nix", ".github/workflows/sites-contract.yml"]
   pull_request:
-    paths: ["ts/sites-contract/**", "contracts/**", ".github/workflows/sites-contract.yml"]
+    paths: ["ts/sites-contract/**", "contracts/**", "crates/panel_core/**", "crates/panel_checks/**", "Cargo.lock", "flake.nix", ".github/workflows/sites-contract.yml"]
 permissions:
   contents: read
 jobs:
@@ -17,6 +17,12 @@ jobs:
         working-directory: ts/sites-contract
     steps:
       - uses: actions/checkout@v5
+      - uses: DeterminateSystems/nix-installer-action@main
+        with:
+          extra-conf: |
+            extra-substituters = https://valeratrades.cachix.org
+            extra-trusted-public-keys = valeratrades.cachix.org-1:gXVwhzO5YB+BaiEJYT48qZgzdaErGQew6xtZcz4Fo1Q=
+      - run: nix run .#checks-wasm
       - uses: actions/setup-node@v5
         with:
           node-version: "24"

@@ -2,6 +2,7 @@
 resolver = "3"
 members = [
     "crates/panel",
+    "crates/panel_checks",
     "crates/panel_contracts",
     "crates/panel_core",
     "crates/panel_gen",
@@ -66,7 +67,15 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 ts-rs = { version = "12", features = ["uuid-impl"] }
 url = "2"
 uuid = "1"
+wasm-bindgen = "0.2"
 zeroize = "1"
+
+# crates/panel_checks: `nix run .#checks-wasm`
+[profile.wasm]
+inherits = "release"
+opt-level = "z"
+lto = true
+codegen-units = 1
 
 [workspace.lints.clippy]
 float_cmp = "allow"

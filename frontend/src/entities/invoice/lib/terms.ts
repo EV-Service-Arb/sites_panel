@@ -1,18 +1,17 @@
 import openapi from "@/shared/api/openapi.json";
 
-// The bounds the document holds an invoice to. The form checks them so that the operator sees the
-// problem before the request; the backend checks them again.
+// The form tests the document's own patterns, so the operator sees a problem before the request.
 const { amount, memo, expires_in_days } = openapi.components.schemas.NewInvoice.properties;
 const AMOUNT = new RegExp(amount.pattern);
+const MEMO = new RegExp(memo.pattern);
 /** Banking counts the memo in characters (code points), not in bytes or UTF-16 units. */
 export const MAX_MEMO_CHARS = memo.maxLength;
 export const MIN_EXPIRES_IN_DAYS = expires_in_days.minimum;
 export const MAX_EXPIRES_IN_DAYS = expires_in_days.maximum;
 
 /**
- * `raw` as banking's canonical decimal (`12.5`, `0.5`, `1000`), or null when the backend would
- * refuse it. One comma reads as the decimal point: a Russian keyboard types `12,5`, and the
- * backend takes only a point.
+ * What a person typed as the canonical decimal the backend takes (`12.5`, `0.5`, `1000`), or null.
+ * One comma reads as the decimal point: a Russian keyboard types `12,5`.
  */
 export function canonicalAmount(raw: string): string | null {
   const text = raw.trim().replace(",", ".");
@@ -24,10 +23,9 @@ export function canonicalAmount(raw: string): string | null {
   return AMOUNT.test(canonical) ? canonical : null;
 }
 
-/** The memo the payer reads: within the length, on one line, without control characters. */
-export function memoProblem(memo: string): "too_long" | "control" | null {
+export function memoProblem(memo: string): "too_long" | "pattern" | null {
   if ([...memo].length > MAX_MEMO_CHARS) return "too_long";
-  if (/[\u0000-\u001F\u007F-\u009F]/.test(memo)) return "control";
+  if (!MEMO.test(memo)) return "pattern";
   return null;
 }
 

@@ -17,7 +17,7 @@ describe("canonicalAmount", () => {
     [" 7 ", "7"],
     ["999999999.999999", "999999999.999999"],
     ["12,5", "12.5"],
-  ])("reads %j as %j, like the backend", (raw, canonical) => {
+  ])("reads %j as %j", (raw, canonical) => {
     expect(canonicalAmount(raw)).toBe(canonical);
   });
 
@@ -38,7 +38,8 @@ describe("memoProblem", () => {
   });
 
   it("refuses a line break", () => {
-    expect(memoProblem("a\nb")).toBe("control");
+    expect(memoProblem("a\nb")).toBe("pattern");
+    expect(memoProblem("c1\u009f")).toBe("pattern");
   });
 });
 
@@ -65,7 +66,7 @@ describe("invoiceFrom", () => {
   });
 
   it("names every problem at once", () => {
-    expect(invoiceFrom({ amount: "0", memo: "a\nb", days: "31" })).toEqual({ ok: false, problems: ["amount", "memo_control", "days"] });
+    expect(invoiceFrom({ amount: "0", memo: "a\nb", days: "31" })).toEqual({ ok: false, problems: ["amount", "memo_pattern", "days"] });
     expect(invoiceFrom({ amount: "1", memo: "я".repeat(141), days: "1" })).toEqual({ ok: false, problems: ["memo_too_long"] });
   });
 });

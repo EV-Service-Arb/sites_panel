@@ -2035,6 +2035,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "panel_checks"
+version = "0.1.0"
+dependencies = [
+ "panel_core",
+ "serde_json",
+ "uuid",
+ "wasm-bindgen",
+]
+
+[[package]]
 name = "panel_contracts"
 version = "0.1.0"
 dependencies = [

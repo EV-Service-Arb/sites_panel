@@ -7,7 +7,7 @@ export interface InvoiceDraft {
   days: string;
 }
 
-export type DraftProblem = "amount" | "memo_too_long" | "memo_control" | "days";
+export type DraftProblem = "amount" | "memo_too_long" | "memo_pattern" | "days";
 
 export type DraftOutcome = { ok: true; invoice: NewInvoice } | { ok: false; problems: DraftProblem[] };
 
@@ -20,7 +20,7 @@ export function invoiceFrom(draft: InvoiceDraft): DraftOutcome {
   const problems: DraftProblem[] = [];
   if (amount === null) problems.push("amount");
   if (memoIssue === "too_long") problems.push("memo_too_long");
-  if (memoIssue === "control") problems.push("memo_control");
+  if (memoIssue === "pattern") problems.push("memo_pattern");
   if (days === null) problems.push("days");
   if (amount === null || days === null || problems.length > 0) return { ok: false, problems };
   return { ok: true, invoice: { amount, expires_in_days: days, ...(memo === "" ? {} : { memo }) } };

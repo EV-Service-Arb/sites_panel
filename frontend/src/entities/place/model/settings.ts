@@ -1,4 +1,5 @@
-import { type PlaceLive as ContractLive, checkBookingConfig } from "@evinvest/sites-contract";
+import type { PlaceLive as ContractLive } from "@evinvest/sites-contract";
+import { checkBookingConfig } from "@evinvest/sites-contract/checks";
 
 import type { PlaceLive } from "@/shared/api/schema";
 

@@ -11,6 +11,7 @@ readme.workspace = true
 [dependencies]
 ev_lib = { workspace = true, features = ["architecture"] }
 jiff.workspace = true
+regex.workspace = true
 sa_alerts.workspace = true
 sa_auth.workspace = true
 sa_wire.workspace = true
@@ -22,7 +23,6 @@ ts-rs.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
-regex.workspace = true
 uuid = { workspace = true, features = ["v7"] }
 
 [lints]

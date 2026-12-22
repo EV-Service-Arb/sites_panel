@@ -1,4 +1,8 @@
+import { ready } from "@evinvest/sites-contract/checks";
+
 import { settleHost } from "@/shared/config/host";
+
+await ready();
 
 // What a host's attributes would settle: `api()` joins the document's paths onto it.
 settleHost({ api: "/api/sites", base: "/sites", csrfCookie: "sa_csrf", coverageHref: "/?coverage={calendar}" });

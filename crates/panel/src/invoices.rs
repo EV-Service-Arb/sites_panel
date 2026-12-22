@@ -155,9 +155,10 @@ impl Panel {
 	/// Issues the invoice `by` asks for, at most once per their idempotency `key`: the first
 	/// call asks banking (`replayed: false`), a retry is answered with what the first stored.
 	pub async fn issue_invoice_once(&self, ledger: &impl Ledger, by: Actor, new: NewInvoice, key: &str, now: Timestamp) -> Result<Done<Invoice>, InvoiceError> {
-		let amount = rules::canonical_amount(&new.amount)?;
+		rules::check_amount(&new.amount)?;
 		rules::check_memo(&new.memo)?;
 		rules::check_expires_in_days(new.expires_in_days)?;
+		let amount = new.amount;
 		let lifetime = SignedDuration::from_hours(24 * i64::from(new.expires_in_days));
 		let id = idempotent_id(by, "invoice", key);
 

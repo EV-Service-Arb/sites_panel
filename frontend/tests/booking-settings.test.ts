@@ -1,4 +1,5 @@
-import { BOOKING_CODES, PLACE_CODES, checkBookingConfig } from "@evinvest/sites-contract";
+import { BOOKING_CODES, PLACE_CODES } from "@evinvest/sites-contract";
+import { checkBookingConfig } from "@evinvest/sites-contract/checks";
 import { describe, expect, it } from "vitest";
 
 import { bookingText } from "@/entities/place/lib/booking";

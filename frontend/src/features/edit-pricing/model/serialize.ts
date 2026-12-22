@@ -1,4 +1,5 @@
-import { PRICING_CURRENCY, PRICING_FORMAT, type PricingCode, type PricingModel, checkPricingModel } from "@evinvest/sites-contract";
+import { PRICING_CURRENCY, PRICING_FORMAT, type PricingCode, type PricingModel } from "@evinvest/sites-contract";
+import { checkPricingModel } from "@evinvest/sites-contract/checks";
 
 import { parseHundredths } from "@/entities/pricing";
 

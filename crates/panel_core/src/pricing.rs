@@ -273,19 +273,19 @@ impl PricingModel {
 	pub fn parse(value: &Value) -> Result<Self, Vec<Problem>> {
 		let mut c = Check::default();
 		let Some(v) = value.as_object() else {
-			c.fail("", Code::Object, "an object");
+			c.fail("", Code::Object, []);
 			return Err(c.problems);
 		};
 		c.keys("", v, &["format", "currency", "validFrom", "roundToCents", "minimumCents", "inputs", "needs"]);
 		if v.get("format").and_then(safe_integer) != Some(FORMAT) {
-			c.fail("format", Code::Format, FORMAT.to_string());
+			c.fail("format", Code::Format, [("format", FORMAT.into())]);
 		}
 		if v.get("currency").and_then(Value::as_str) != Some(CURRENCY) {
-			c.fail("currency", Code::Currency, CURRENCY);
+			c.fail("currency", Code::Currency, [("currency", CURRENCY.into())]);
 		}
 		let valid_from = v.get("validFrom").and_then(Value::as_str).filter(|d| is_date(d));
 		if valid_from.is_none() {
-			c.fail("validFrom", Code::Date, "a date, YYYY-MM-DD");
+			c.fail("validFrom", Code::Date, []);
 		}
 		let round_to_cents = c.int("roundToCents", v.get("roundToCents"), 1, LIMITS.max_price_cents);
 		let minimum_cents = c.int("minimumCents", v.get("minimumCents"), 0, LIMITS.max_price_cents);
@@ -294,15 +294,15 @@ impl PricingModel {
 		c.unique("inputs", inputs.iter().map(PricingInput::id));
 		let mut needs = BTreeMap::new();
 		match v.get("needs").and_then(Value::as_object) {
-			None => c.fail("needs", Code::Object, "an object by need slug"),
+			None => c.fail("needs", Code::Object, []),
 			Some(entries) => {
 				if entries.len() > LIMITS.max_needs {
-					c.fail("needs", Code::List, format!("at most {}", LIMITS.max_needs));
+					c.fail("needs", Code::List, [("min", 0.into()), ("max", LIMITS.max_needs.into())]);
 				}
 				for (slug, need) in entries {
 					let path = format!("needs.{slug}");
 					if InputId::parse(slug).is_err() {
-						c.fail(&path, Code::Slug, "the need must be a slug, [a-z0-9_-]{1,40}");
+						c.fail(&path, Code::Slug, []);
 					}
 					if let Some(pricing) = c.need(&path, need, &inputs) {
 						needs.insert(slug.clone(), pricing);
@@ -349,7 +349,7 @@ impl PricingModel {
 					out.push(Problem {
 						path: format!("{path}.labels.{locale}"),
 						code: Code::LabelMissing,
-						why: format!("no \"{locale}\" label"),
+						vars: BTreeMap::from([("locale", locale.as_str().into())]),
 					});
 				}
 			}
@@ -395,14 +395,50 @@ vocabulary! {
 }
 
 /// One thing wrong with a model: where (`inputs[0].options[2].addCents`, `""` for the model
-/// itself), the code both checkers agree on, and why in words.
-#[derive(Clone, Debug, Eq, PartialEq, thiserror::Error)]
-#[error("{}: {why}", if path.is_empty() { "model" } else { path })]
+/// itself), the code, and what the code's words need (`{min, max}`, `{id}`, `{locale}`).
+#[derive(Clone, Debug, PartialEq)]
 pub struct Problem {
 	pub path: String,
 	pub code: Code,
-	pub why: String,
+	pub vars: BTreeMap<&'static str, Value>,
 }
+
+impl Problem {
+	pub fn why(&self) -> String {
+		let var = |k: &str| match self.vars.get(k).expect("set with the code") {
+			Value::String(s) => s.clone(),
+			v => v.to_string(),
+		};
+		match self.code {
+			Code::Object => "an object".into(),
+			Code::Missing => "missing".into(),
+			Code::UnknownField => "unknown field".into(),
+			Code::Format => var("format"),
+			Code::Currency => var("currency"),
+			Code::Date => "a date, YYYY-MM-DD".into(),
+			Code::Int => format!("an integer from {} to {}", var("min"), var("max")),
+			Code::Slug => "a slug, [a-z0-9_-]{1,40}".into(),
+			Code::Labels => "an object of labels by locale, at least one".into(),
+			Code::Locale => "not a locale (fr, en, fr-FR)".into(),
+			Code::Label => format!("a label of 1 to {} characters", var("max")),
+			Code::List => format!("a list of {} to {}", var("min"), var("max")),
+			Code::Duplicate => format!("\"{}\" is listed twice", var("id")),
+			Code::Kind => "add, multiply or discount".into(),
+			Code::NeedKind => "estimate or fixed".into(),
+			Code::NoInput => format!("no input \"{}\"", var("id")),
+			Code::Dearest => format!("its dearest combination passes {} cents", var("max")),
+			Code::LabelMissing => format!("no \"{}\" label", var("locale")),
+		}
+	}
+}
+
+impl std::fmt::Display for Problem {
+	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+		write!(f, "{}: {}", if self.path.is_empty() { "model" } else { &self.path }, self.why())
+	}
+}
+
+impl std::error::Error for Problem {}
 
 /// `YYYY-MM-DD` of ASCII digits, and a day the (proleptic Gregorian) calendar has.
 pub fn is_date(s: &str) -> bool {
@@ -566,11 +602,11 @@ struct Check {
 }
 
 impl Check {
-	fn fail(&mut self, path: impl Into<String>, code: Code, why: impl Into<String>) {
+	fn fail<const N: usize>(&mut self, path: impl Into<String>, code: Code, vars: [(&'static str, Value); N]) {
 		self.problems.push(Problem {
 			path: path.into(),
 			code,
-			why: why.into(),
+			vars: BTreeMap::from(vars),
 		});
 	}
 
@@ -578,12 +614,12 @@ impl Check {
 	fn keys(&mut self, path: &str, v: &Map<String, Value>, required: &[&str]) {
 		for key in required {
 			if !v.contains_key(*key) {
-				self.fail(at(path, key), Code::Missing, "missing");
+				self.fail(at(path, key), Code::Missing, []);
 			}
 		}
 		for key in v.keys() {
 			if !required.contains(&key.as_str()) {
-				self.fail(at(path, key), Code::UnknownField, "unknown field");
+				self.fail(at(path, key), Code::UnknownField, []);
 			}
 		}
 	}
@@ -592,7 +628,7 @@ impl Check {
 		match v.and_then(safe_integer) {
 			Some(n) if (min..=max).contains(&n) => n,
 			_ => {
-				self.fail(path, Code::Int, format!("an integer from {min} to {max}"));
+				self.fail(path, Code::Int, [("min", min.into()), ("max", max.into())]);
 				min
 			}
 		}
@@ -602,7 +638,7 @@ impl Check {
 		match v.and_then(Value::as_str) {
 			Some(s) if InputId::parse(s).is_ok() => s.to_owned(),
 			_ => {
-				self.fail(path, Code::Slug, "a slug, [a-z0-9_-]{1,40}");
+				self.fail(path, Code::Slug, []);
 				String::new()
 			}
 		}
@@ -610,20 +646,20 @@ impl Check {
 
 	fn labels(&mut self, path: &str, v: Option<&Value>) -> Labels {
 		let Some(m) = v.and_then(Value::as_object).filter(|m| !m.is_empty()) else {
-			self.fail(path, Code::Labels, "an object of labels by locale, at least one");
+			self.fail(path, Code::Labels, []);
 			return Labels::new();
 		};
 		let mut out = Labels::new();
 		for (locale, text) in m {
 			if LocaleTag::parse(locale).is_err() {
-				self.fail(at(path, locale), Code::Locale, "not a locale (fr, en, fr-FR)");
+				self.fail(at(path, locale), Code::Locale, []);
 				continue;
 			}
 			match text.as_str() {
 				Some(t) if !t.trim().is_empty() && js_len(t) <= LIMITS.max_label => {
 					out.insert(locale.clone(), t.to_owned());
 				}
-				_ => self.fail(at(path, locale), Code::Label, format!("a label of 1 to {} characters", LIMITS.max_label)),
+				_ => self.fail(at(path, locale), Code::Label, [("max", LIMITS.max_label.into())]),
 			}
 		}
 		out
@@ -633,7 +669,7 @@ impl Check {
 		match v.and_then(Value::as_array) {
 			Some(a) if (min..=max).contains(&a.len()) => a,
 			_ => {
-				self.fail(path, Code::List, format!("a list of {min} to {max}"));
+				self.fail(path, Code::List, [("min", min.into()), ("max", max.into())]);
 				&[]
 			}
 		}
@@ -642,20 +678,20 @@ impl Check {
 	fn unique<'a>(&mut self, path: &str, ids: impl IntoIterator<Item = &'a str>) {
 		let mut seen = BTreeSet::new();
 		if let Some(dup) = ids.into_iter().filter(|id| !id.is_empty()).find(|id| !seen.insert(*id)) {
-			self.fail(path, Code::Duplicate, format!("\"{dup}\" is listed twice"));
+			self.fail(path, Code::Duplicate, [("id", dup.into())]);
 		}
 	}
 
 	fn input(&mut self, path: &str, v: &Value) -> Option<PricingInput> {
 		let Some(v) = v.as_object() else {
-			self.fail(path, Code::Object, "an object");
+			self.fail(path, Code::Object, []);
 			return None;
 		};
 		self.keys(path, v, &["id", "kind", "labels", "options"]);
 		let id = self.slug(&at(path, "id"), v.get("id"));
 		let labels = self.labels(&at(path, "labels"), v.get("labels"));
 		let Some(kind) = v.get("kind").and_then(Value::as_str).and_then(|k| InputKind::parse(k).ok()) else {
-			self.fail(at(path, "kind"), Code::Kind, "add, multiply or discount");
+			self.fail(at(path, "kind"), Code::Kind, []);
 			return None;
 		};
 		let effect = kind.effect_field();
@@ -663,7 +699,7 @@ impl Check {
 		for (i, o) in self.list(&at(path, "options"), v.get("options"), 1, LIMITS.max_options).iter().enumerate() {
 			let there = format!("{path}.options[{i}]");
 			let Some(o) = o.as_object() else {
-				self.fail(&there, Code::Object, "an object");
+				self.fail(&there, Code::Object, []);
 				options.push((String::new(), Labels::new(), 0));
 				continue;
 			};
@@ -680,7 +716,7 @@ impl Check {
 
 	fn need(&mut self, path: &str, v: &Value, inputs: &[PricingInput]) -> Option<NeedPricing> {
 		let Some(v) = v.as_object() else {
-			self.fail(path, Code::Object, "an object");
+			self.fail(path, Code::Object, []);
 			return None;
 		};
 		match v.get("kind").and_then(Value::as_str) {
@@ -692,7 +728,7 @@ impl Check {
 			}
 			Some("estimate") => {}
 			_ => {
-				self.fail(at(path, "kind"), Code::NeedKind, "estimate or fixed");
+				self.fail(at(path, "kind"), Code::NeedKind, []);
 				return None;
 			}
 		}
@@ -703,7 +739,7 @@ impl Check {
 		self.unique(&at(path, "inputs"), ids.iter().map(String::as_str));
 		for (i, id) in ids.iter().enumerate() {
 			if !id.is_empty() && !inputs.iter().any(|input| input.id() == id) {
-				self.fail(format!("{path}.inputs[{i}]"), Code::NoInput, format!("no input \"{id}\""));
+				self.fail(format!("{path}.inputs[{i}]"), Code::NoInput, [("id", id.as_str().into())]);
 			}
 		}
 		Some(NeedPricing::Estimate { base_cents, inputs: ids })
@@ -729,7 +765,7 @@ impl Check {
 			over |= total > LIMITS.max_price_cents;
 		}
 		if over {
-			self.fail(path, Code::Dearest, format!("its dearest combination passes {} cents", LIMITS.max_price_cents));
+			self.fail(path, Code::Dearest, [("max", LIMITS.max_price_cents.into())]);
 		}
 	}
 }

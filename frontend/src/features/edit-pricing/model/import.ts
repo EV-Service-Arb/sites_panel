@@ -1,4 +1,5 @@
-import { type PricingModel, type PricingProblem, checkPricingModel } from "@evinvest/sites-contract";
+import type { PricingModel } from "@evinvest/sites-contract";
+import { type PricingProblem, checkPricingModel } from "@evinvest/sites-contract/checks";
 
 export type ImportResult = { kind: "ok"; model: PricingModel } | { kind: "not_json" } | { kind: "invalid"; problems: PricingProblem[] };
 

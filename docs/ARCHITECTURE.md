@@ -15,7 +15,7 @@ providers ───────────────────────�
 browser ─────────────────── through the conductor ─────▶ /mfe/*                (its /mfe/sites/*)
 ```
 
-A cargo workspace of four crates; dependencies point inwards only.
+A cargo workspace of six crates; dependencies point inwards only.
 
 ```text
 contracts/proto/sa/v1/events.proto   sa.funnel.v1: the Event envelope, the ingest request and
@@ -51,6 +51,10 @@ crates/panel_core/                   no I/O: no database, network, clock or rand
   src/routing.rs                     coverage by postal code, a worker's ev and score, the ranking,
                                      the pick and its why
   src/phone.rs                       a typed phone number as the funnel reads it (E.164)
+crates/panel_checks/                 panel_core's checks of a place's settings, a pricing model and a
+                                     booking config, JSON in and out, compiled to wasm (`nix run
+                                     .#checks-wasm`) into ts/sites-contract/src/checks/generated,
+                                     committed
 crates/panel/                        the engine
   src/lib.rs                         the `Panel` facade: ingest under a grant, PII, rebuild
   src/wire.rs                        protojson → the core: one event decoded and checked; the
@@ -126,7 +130,9 @@ crates/panel_gen/                    `nix run .#gen` (ev_lib `ts_gen`), committe
                                      the protos as protojson)
 ts/sites-contract/                   @evinvest/sites-contract (npm): the contract's one TS form
                                      — what the sites build against, the front end imports by
-                                     path; released by an `@evinvest/sites-contract-v*` tag
+                                     path; released by an `@evinvest/sites-contract-v*` tag;
+                                     `./checks` (its own subpath, so no page bundles it):
+                                     panel_checks' wasm, `await ready()` then the checks
 sa_auth (the conductor's crate)      the `sa` permissions and the assertion: verified here
 sa_wire (the conductor's crate)      what both sides name alike: BrandId and its slug, the feeds'
                                      paths and pages
@@ -152,18 +158,22 @@ numbers, and every ingest event a site writes — has one source here and one TS
 ```text
 panel_core + contracts/proto/sa/v1 ── panel_gen ──▶ ts/sites-contract/src/generated
                                                     shapes, vocabularies, limits, the wire
-panel_core's checks and arithmetic ◀─ contracts/vectors ─▶ ts/sites-contract/src/*.ts
-                                                    the same rules, once in TS
+panel_core's checks ── panel_checks, wasm ─────────▶ ts/sites-contract/src/checks (./checks)
+                                                    the place, pricing and booking checks
+panel_core's arithmetic ◀─ contracts/vectors ─▶ ts/sites-contract/src/*.ts
+                                                    priceOf and the builders, again in TS
 @evinvest/sites-contract ──npm──▶ sites-tools ──▶ the brands
                          ──path─▶ frontend/
 ```
 
-- **Shapes exist once, logic twice.** A type, a vocabulary, a limit, a protojson message is
-  written in Rust (or a proto) and generated. What a browser and the panel both run — the
-  checks, `priceOf`, a phone number, the ingest builders — exists exactly twice, in
-  `panel_core` and in the package, and both suites read the same vector files in place. An
-  override's validity is what the landings' `applyOverrides` takes: its TS form is
-  `@evinvest/experiments`', re-exported by the package.
+- **Shapes once, the checks once, `priceOf` and the builders twice.** A type, a vocabulary, a
+  limit, a protojson message is written in Rust (or a proto) and generated. The checks of a
+  place's settings, a pricing model and a booking config are `panel_core`'s, compiled to wasm
+  (`@evinvest/sites-contract/checks`: the editor and the sites' servers, never a page). What a
+  page runs itself — `priceOf` on its first paint, a phone number, the ingest builders — exists
+  exactly twice, in `panel_core` and in the package's TS, and both suites read the same vector
+  files in place. An override's validity is what the landings' `applyOverrides` takes: its TS
+  form is `@evinvest/experiments`', re-exported by the package.
 - **Problems are codes.** A check answers `{path, code}` (`PRICING_CODES`, `BOOKING_CODES`,
   `PLACE_CODES`): a site logs them, the editor says each in its own words; the Rust also keeps
   an English `why` for the CLI and a 422's text.
@@ -574,8 +584,8 @@ and restore, a hand registration, its GMB link, and `GET /gmbs`.
   held as opaque; unique among places, nullable). Not journaled in `place_changes` (that holds
   settings); the change is published as `places`.
 
-- **One rule per field, two readings.** `PlaceLive::check` and the package's `checkPlaceLive`
-  run the same rules (`contracts/vectors/place.json`): a phone is E.164, hours close after they
+- **One rule per field, two readings.** `PlaceLive::check` (the package's `checkPlaceLive`,
+  compiled; `contracts/vectors/place.json`): a phone is E.164, hours close after they
   open (a night across midnight is two rows), a day once per row, texts trimmed and one line. A
   site drops a field that breaks one, so a page never fails on it; the panel names it in a 422,
   so the editor sees why. A site also keeps a landmark only when it has every locale it
@@ -597,8 +607,8 @@ the brand (sites-tools' `createPricingSource`: every 10 minutes at most, 3 s, th
 on any failure or on a model it refuses). Its shape, rules and arithmetic are normative in
 `contracts/vectors/pricing/README.md` (format 1, EUR TTC, integer cents, basis points, every
 intermediate product rounded half up to the cent, the total to `roundToCents`, then
-`minimumCents`; a `fixed` need as is): `panel_core::pricing` and the package's
-`checkPricingModel` / `priceOf` are held to its vectors.
+`minimumCents`; a `fixed` need as is): `panel_core::pricing` (the package's
+`checkPricingModel`, compiled) and the package's `priceOf` are held to its vectors.
 
 - **A brand's locales.** Every input's and option's label must be in each locale the brand's
   sites speak, or a site refuses the whole model; the panel refuses to save one
@@ -758,8 +768,8 @@ client certificate (mTLS) and by a `typ=service` token minted over the same chan
 FORM-VARIANTS-SPEC, "Booking providers contract" (2026-10-04). Providers, a closed set:
 `manual | link | google_calendar | cal_com | native` (`calendly` next, same seams); `native` is ours
 ([Calendars](#calendars)). The rules are
-normative in `contracts/vectors/booking/README.md`: `panel_core::booking::check_config` and the
-package's `checkBookingConfig` are held to `valid/`, `invalid/` and `urls.json`, the registry
+normative in `contracts/vectors/booking/README.md`: `panel_core::booking::check_config` (the
+package's `checkBookingConfig`, compiled) is held to `valid/`, `invalid/` and `urls.json`, the registry
 (`crates/panel/tests/it/booking.rs`) and `bookingRequested` to `requested/`. Which provider a
 visitor is offered and the link a page opens are the site's (sites-tools).
 
@@ -1062,7 +1072,7 @@ held ─ operator: hold {until} (past the hold, before the start, ≤ 23 h ahead
 
 - **The site ↔ panel contract has one source.** `panel_core` and `contracts/proto/sa/v1` are the
   only source of what the sites read from the panel and send to it; `@evinvest/sites-contract`
-  is its only TS form (generated, and the logic held to `contracts/vectors`). Nothing re-types
+  is its only TS form (generated, its checks compiled from panel_core, priceOf held to contracts/vectors). Nothing re-types
   it — not the front end, not sites-tools, not a brand. A wire change is accepted by a panel in
   production before any site sends it.
 - **Sites trusts only the conductor's assertion.** Every route that reads or writes the

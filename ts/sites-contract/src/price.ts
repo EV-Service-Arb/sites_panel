@@ -8,7 +8,7 @@ export type PricingInputs = Readonly<Record<string, string>>;
 export type PricingLabels = PricingInput["labels"];
 
 /** The effect of each option of an input, in the unit its kind says. */
-export function effects(input: PricingInput): { id: string; effect: number }[] {
+function effects(input: PricingInput): { id: string; effect: number }[] {
   switch (input.kind) {
     case "add":
       return input.options.map(o => ({ id: o.id, effect: o.addCents }));

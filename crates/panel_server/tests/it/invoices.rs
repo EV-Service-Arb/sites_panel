@@ -222,7 +222,7 @@ async fn issue(b: &Client<'_>, key: Option<&str>, body: Value) -> (StatusCode, V
 }
 
 fn terms() -> Value {
-	json!({"amount": "12.50", "memo": "Window cleaning, 3 rooms", "expires_in_days": 7})
+	json!({"amount": "12.5", "memo": "Window cleaning, 3 rooms", "expires_in_days": 7})
 }
 
 #[tokio::test]
@@ -238,6 +238,7 @@ async fn an_invoice_is_issued_once_per_key_and_read_back() {
 	assert_eq!((status, e["error"].as_str()), (StatusCode::BAD_REQUEST, Some("Idempotency-Key is required")));
 	for bad in [
 		json!({"amount": "-1", "expires_in_days": 7}),
+		json!({"amount": "12.50", "expires_in_days": 7}),
 		json!({"amount": "1", "expires_in_days": 31}),
 		json!({"amount": "1", "memo": "a\nb", "expires_in_days": 7}),
 		json!({"amount": 12.5, "expires_in_days": 7}),
@@ -249,7 +250,7 @@ async fn an_invoice_is_issued_once_per_key_and_read_back() {
 	let (status, first) = issue(&b, Some("k-1"), terms()).await;
 	assert_eq!(status, StatusCode::CREATED, "{first}");
 	assert_eq!(first["invoice_id"], "inv-0");
-	assert_eq!(first["amount"], "12.5", "canonical");
+	assert_eq!(first["amount"], "12.5");
 	assert_eq!(first["currency"], "USDT");
 	assert_eq!(first["state"], "open");
 	assert_eq!(first["pay_url"], "https://evinvest.ltd/pay/inv-0");

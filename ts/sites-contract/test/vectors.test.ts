@@ -6,10 +6,6 @@ import {
   LEAD_LIMITS,
   bookingRejection,
   bookingRequested,
-  checkBookingConfig,
-  checkBookingUrl,
-  checkPlaceLive,
-  checkPricingModel,
   declarationProblem,
   ingestBody,
   isLeadRef,
@@ -25,8 +21,8 @@ import {
   validHoldout,
   validWeights,
   type ExperimentDeclaration,
-  type PageProvider,
   type PricingInputs,
+  type PricingModel,
   type SiteEventKey,
   type SiteProperties,
   type Subject,
@@ -40,47 +36,16 @@ const each = (dir: string): [string, any][] => {
   return files.map(f => [f, read(join(dir, f))]);
 };
 const list = (file: string) => read(file) as any[];
-type Problem = { path: string; code: string };
-const set = (problems: readonly Problem[]) => problems.map(p => `${p.path} ${p.code}`).sort();
 
 describe("pricing", () => {
-  it.each(each("pricing/valid"))("%s is accepted and written back unchanged", (_, model) => {
-    const checked = checkPricingModel(model);
-    expect(checked.problems).toEqual([]);
-    expect(checked.model).toEqual(model);
-  });
-
-  it.each(each("pricing/invalid"))("%s is refused for what it says", (_, v) => {
-    expect(set(checkPricingModel(v.model).problems)).toEqual(set(v.problems));
-  });
-
-  it.each(list("pricing/locales.json").map(c => [c.name, c]))("%s", (_, c) => {
-    expect(set(checkPricingModel(c.model, c.locales).problems)).toEqual(set(c.problems));
-  });
-
   it.each(list("pricing/cases.json").map(c => [c.name, c]))("%s is priced to the cent", (_, c) => {
-    const { model } = checkPricingModel(c.model);
-    const price = priceOf(model!, c.need, c.inputs as PricingInputs);
+    const price = priceOf(c.model as PricingModel, c.need, c.inputs as PricingInputs);
     expect(price?.cents ?? null).toBe(c.cents);
     if (price) expect(price.breakdown.reduce((sum, line) => sum + line.cents, 0)).toBe(price.cents);
   });
 });
 
 describe("booking", () => {
-  it.each(each("booking/valid"))("%s is kept as it came", (_, config) => {
-    expect(checkBookingConfig(config)).toEqual({ problems: [], config });
-  });
-
-  it.each(each("booking/invalid"))("%s is refused for what it says", (_, v) => {
-    const checked = checkBookingConfig(v.config);
-    expect(checked.config).toBeNull();
-    expect(set(checked.problems)).toEqual(set(v.problems));
-  });
-
-  it.each(list("booking/urls.json").map(u => [`${u.provider} ${u.url}`, u]))("%s", (_, u) => {
-    expect(checkBookingUrl(u.provider as PageProvider, u.url)).toBe(u.problem);
-  });
-
   it.each(each("booking/requested/valid"))("requested %s is taken", (_, props) => {
     expect(bookingRequested(props)).toEqual(props);
   });
@@ -115,14 +80,6 @@ describe("an override a landing takes or drops", () => {
   });
   it.each(o.holdout.map(v => [v.value, v.ok]))("holdout %d: %s", (value, ok) => {
     expect(validHoldout(value) !== undefined).toBe(ok);
-  });
-});
-
-describe("place", () => {
-  it.each(list("place.json").map(c => [c.name, c]))("%s", (_, c) => {
-    const { live, problems } = checkPlaceLive(c.settings);
-    expect(live).toEqual(c.live);
-    expect(set(problems)).toEqual(set(c.problems));
   });
 });
 

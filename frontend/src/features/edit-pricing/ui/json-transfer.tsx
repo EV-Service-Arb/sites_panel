@@ -1,4 +1,5 @@
-import type { PricingModel, PricingProblem } from "@evinvest/sites-contract";
+import type { PricingModel } from "@evinvest/sites-contract";
+import type { PricingProblem } from "@evinvest/sites-contract/checks";
 import { Alert, AlertDescription, Button, Field, FieldDescription, FieldLabel, Textarea, toast } from "@evinvest/uikit";
 import { ClipboardCopy, ClipboardPaste } from "lucide-react";
 import { useId, useState } from "react";

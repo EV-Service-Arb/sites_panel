@@ -1,4 +1,5 @@
-import { DAYS, type DayOfWeek, type OpeningHours, type PlaceProblem, checkPlaceLive } from "@evinvest/sites-contract";
+import { DAYS, type DayOfWeek, type OpeningHours } from "@evinvest/sites-contract";
+import { type PlaceProblem, checkPlaceLive } from "@evinvest/sites-contract/checks";
 
 import { minutesOf } from "@/shared/lib/clock";
 

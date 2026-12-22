@@ -60,7 +60,7 @@ export function CreateInvoiceForm({ onCreated }: { onCreated: (invoice: Invoice)
       </Field>
       <Field className="flex flex-col gap-1">
         <FieldLabel htmlFor={`${id}-memo`}>{t("invoices.memo")}</FieldLabel>
-        <Input id={`${id}-memo`} size={size} autoComplete="off" aria-invalid={has("memo_too_long") || has("memo_control")} aria-describedby={`${id}-memo-hint`} value={draft.memo} onChange={set("memo")} />
+        <Input id={`${id}-memo`} size={size} autoComplete="off" aria-invalid={has("memo_too_long") || has("memo_pattern")} aria-describedby={`${id}-memo-hint`} value={draft.memo} onChange={set("memo")} />
         <FieldDescription id={`${id}-memo-hint`}>{t("invoices.memo.hint", { n: MAX_MEMO_CHARS })}</FieldDescription>
       </Field>
       <Field className="flex flex-col gap-1">
@@ -71,7 +71,7 @@ export function CreateInvoiceForm({ onCreated }: { onCreated: (invoice: Invoice)
       <Button type="submit" size={button()} className="md:mt-6" disabled={write.busy || !outcome.ok}>
         {t("invoices.create")}
       </Button>
-      {(has("memo_too_long") || has("memo_control")) && <FieldError className="md:col-span-full">{t(has("memo_too_long") ? "invoices.memo.tooLong" : "invoices.memo.control", { n: MAX_MEMO_CHARS })}</FieldError>}
+      {(has("memo_too_long") || has("memo_pattern")) && <FieldError className="md:col-span-full">{t(has("memo_too_long") ? "invoices.memo.tooLong" : "invoices.memo.control", { n: MAX_MEMO_CHARS })}</FieldError>}
     </form>
   );
 }

@@ -4,7 +4,6 @@ import { DAY_PARTS, type DayPart } from "./generated/day-parts.js";
 import { PAGE_PROVIDERS } from "./generated/page-providers.js";
 import type { BookingProvider, PageProvider } from "./generated/types.js";
 import type { BookingRequestedV1 } from "./generated/wire.js";
-import { isInstant } from "./place.js";
 import { isDate, isObject } from "./text.js";
 
 export const isBookingProvider = (v: unknown): v is BookingProvider => BOOKING_PROVIDERS.some(p => p === v);
@@ -17,6 +16,18 @@ export const isLeadRef = (v: unknown): v is string => typeof v === "string" && L
 
 /** `booking.requested@1`'s properties, their vocabularies as the panel checks them. */
 export type BookingRequested = BookingRequestedV1 & { provider: BookingProvider; preferred_part?: DayPart };
+
+/**
+ * An RFC 3339 instant: `YYYY-MM-DDTHH:MM:SS`, an optional fraction of 1 to 9 digits, and `Z`
+ * or `±HH:MM` — on a day the calendar has, at a time the clock has (no leap second), at an
+ * offset of less than a day.
+ */
+function isInstant(s: string): boolean {
+  const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,9})?(?:Z|[+-](\d{2}):(\d{2}))$/.exec(s);
+  if (!m || !isDate(m[1])) return false;
+  const [hour, minute, second, offsetHours, offsetMinutes] = m.slice(2).map(n => (n === undefined ? 0 : Number(n)));
+  return hour! <= 23 && minute! <= 59 && second! <= 59 && offsetHours! <= 23 && offsetMinutes! <= 59;
+}
 
 const isDayPart = (v: unknown): v is DayPart => DAY_PARTS.some(p => p === v);
 

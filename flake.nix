@@ -119,6 +119,36 @@
           auditable = false; # cargo-auditable doesn't support edition 2024
         };
 
+        # The CLI must be the lock's `wasm-bindgen`: a skew is a hard error at bindgen time.
+        wasmBindgen = (lib.findFirst (p: p.name == "wasm-bindgen") (throw "Cargo.lock holds no wasm-bindgen") (lib.importTOML ./Cargo.lock).package).version;
+        wasm-bindgen-cli =
+          let cli = pkgs."wasm-bindgen-cli_${lib.replaceStrings [ "." ] [ "_" ] wasmBindgen}" or (throw "nixpkgs has no wasm-bindgen-cli ${wasmBindgen}, the lock's wasm-bindgen"); in
+          assert lib.assertMsg (cli.version == wasmBindgen) "wasm-bindgen-cli ${cli.version} is not the lock's wasm-bindgen ${wasmBindgen}";
+          cli;
+        # `nix run .#checks-wasm`: crates/panel_checks into ts/sites-contract/src/checks/generated,
+        # committed (npm publishes it as committed): wasm-bindgen's module, and the wasm as base64 in a
+        # JS module, so no bundler or Node resolves a .wasm file. The shell's cargo: the lock carries
+        # the Epic's path patches, which a sandboxed build cannot reach.
+        checksWasm = pkgs.writeShellApplication {
+          name = "checks-wasm";
+          runtimeInputs = [ rust wasm-bindgen-cli pkgs.binaryen pkgs.stdenv.cc pkgs.mold pkgs.gitMinimal pkgs.jq pkgs.coreutils ];
+          text = ''
+            cd "$(git rev-parse --show-toplevel)"
+            cargo build -q --profile wasm -p panel_checks --target wasm32-unknown-unknown
+            target="$(cargo metadata --format-version 1 --no-deps | jq -r .target_directory)"
+            tmp="$(mktemp -d)"
+            trap 'rm -rf "$tmp"' EXIT
+            wasm-bindgen --target web --omit-default-module-path --out-dir "$tmp" --out-name panel_checks "$target/wasm32-unknown-unknown/wasm/panel_checks.wasm"
+            wasm-opt -Oz --enable-bulk-memory --enable-nontrapping-float-to-int "$tmp/panel_checks_bg.wasm" -o "$tmp/panel_checks.wasm"
+            dir=ts/sites-contract/src/checks/generated
+            rm -rf "$dir"
+            mkdir -p "$dir"
+            cp "$tmp/panel_checks.js" "$tmp/panel_checks.d.ts" "$dir"/
+            printf 'export default "%s";\n' "$(base64 -w0 "$tmp/panel_checks.wasm")" > "$dir/panel_checks_wasm.js"
+            printf 'declare const wasm: string;\nexport default wasm;\n' > "$dir/panel_checks_wasm.d.ts"
+          '';
+        };
+
         # The front end's bundle (`npm run build` → dist/: mfe-sites.js, mfe-sites.css and hashed
         # chunks), served by `sites_panel serve` at /mfe/* from PANEL_MFE_DIR.
         frontend = pkgs.buildNpmPackage {
@@ -276,6 +306,8 @@
                                               tag the next vX.Y.Z and push it: CI ships the image
             nix run .#gen                     the TS mirror of the Rust types: the front end's
                                               and @evinvest/sites-contract's (pre-commit runs it)
+            nix run .#checks-wasm             panel_core's checks as wasm into
+                                              ts/sites-contract/src/checks/generated (commit it)
             git tag @evinvest/sites-contract-vX.Y.Z && git push origin <tag>
                                               publish ts/sites-contract (its package.json at X.Y.Z)
             nix run .#help                    this
@@ -326,6 +358,7 @@
           help = { type = "app"; program = lib.getExe help; };
           publish = { type = "app"; program = lib.getExe publish; };
           gen = { type = "app"; program = lib.getExe gen; };
+          checks-wasm = { type = "app"; program = lib.getExe checksWasm; };
         };
 
         packages = {
